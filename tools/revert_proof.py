@@ -14,7 +14,12 @@ back at the merge base. Tests that fail are the proof. Tests that pass are print
     tools/revert_proof.py                  against origin/main, else main
     tools/revert_proof.py --base main
 
-The working tree is restored at the end, from a copy taken first, even on failure.
+The working tree is restored at the end, from a copy taken first, even on failure,
+and on SIGTERM, SIGINT or SIGHUP. Nothing can catch SIGKILL, which is what a harness
+that kills a slow command sends: the run takes some seconds, so run it in the
+background, and if it is killed the tree is reverted but not lost, because the run
+refuses to start unless tracked files are clean: `git checkout -- .` restores it.
+
 Exit 0 means every new test failed without the change; 1 means at least one did not;
 2 means the check could not run.
 
