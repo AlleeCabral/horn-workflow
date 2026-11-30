@@ -38,18 +38,37 @@ def is_decided(state) -> bool:
     return last_decision(state) is not None
 
 
-def last_decision(state):
-    """The decision in force, or ``None``."""
+def last_decision(container):
+    """The decision in force, or ``None``.
+
+    ``container`` may be a whole state (``decision_log``) or a validation block
+    (``decisions``): the report used to read the second with its own copy of this
+    loop, so the two could disagree (review of #22).
+
+    Two shapes count as a decision.  Task 14 writes ``event: "decision"`` with a
+    ``kind``; the runs decided under `main` wrote the kind itself as the event
+    (``event: "accept_unvalidated"``).  Both are one decision, and a run decided
+    before Task 14 must keep refusing a second one.
+    """
     found = None
-    for entry in (state or {}).get("decision_log") or []:
+    for entry in _decision_entries(container):
         event = str(entry.get("event") or "")
-        if event == "decision":
-            found = entry
-        elif event == "decision_superseded":
+        if event == "decision_superseded":
             found = None
+        elif event == "decision" or event in DECISION_KINDS:
+            # the pre-Task-14 entry carries no ``kind``; its event is the kind
+            found = entry if entry.get("kind") else {**entry, "kind": event}
     if found is not None and found.get("superseded"):
         return None
     return found
+
+
+def _decision_entries(container) -> list:
+    """Every decision entry, from a state dict or from a validation block."""
+    if not isinstance(container, dict):
+        return []
+    return list(container.get("decision_log") or container.get("decisions") or [])
+
 
 
 def outcome_label(bem_state, *, decided: bool = False, tolerance_db=None) -> tuple:

@@ -1184,4 +1184,96 @@ def test_only_the_shell_and_its_assets_are_served_without_a_run(tmp_path,
     assert status == 200 and '"view_schema"' in body
     status, js = srv.get_text("/viewer/ui/app.js")
     assert status == 200 and "acc-head" in js
+# --------------------------------------------------------------------------- #
+#  9. review of #22: one decision reader, an honest accept flag, a closed stage
+# --------------------------------------------------------------------------- #
+def _write_old_decision(project, run_id):
+    """Write the pre-Task-14 decision shape: the event *is* the kind (S8)."""
+    entry = {"utc": "2026-11-29T10:00:00Z", "stage": "FINAL_DECISION",
+             "event": "accept_unvalidated", "kind": "accept_unvalidated",
+             "reason": ACCEPT_REASONS[0], "note": "", "actor": "owner",
+             "bem_state": "GUI_REQUIRED", "superseded": False}
+
+    def apply(st):
+        st.decision_log.append(dict(entry))
+        st.validation.setdefault("decisions", []).append(dict(entry))
+        st.validation["accepted_unvalidated"] = True
+
+    update_state(project[0] / "runs" / run_id / "state.json", apply)
+    return entry
+
+
+def test_an_old_format_decision_still_reads_as_decided(project):
+    """``event: accept_unvalidated`` was the decision; only Task 14 renamed it."""
+    from hornflow.workflow import decisions
+
+    old = {"decision_log": [{"event": "accept_unvalidated",
+                             "kind": "accept_unvalidated",
+                             "utc": "2026-11-29T10:00:00Z"}]}
+    found = decisions.last_decision(old)
+    assert found is not None and found["kind"] == "accept_unvalidated"
+    assert decisions.is_decided(old) is True
+
+
+def test_a_run_decided_under_main_refuses_a_second_decision(project):
+    proj, run_id = project
+    a = _actions(project)
+    _write_old_decision(project, run_id)
+    v = a.view()
+    assert v["mode"] == "decided"
+    assert v["outcome"]["decided"] is True
+    with pytest.raises(ApiError) as exc:
+        a.decision(run_id=run_id, kind="accept_unvalidated",
+                   reason=ACCEPT_REASONS[0])
+    assert exc.value.code == "already_decided"
+
+
+def test_the_report_reads_the_same_decision_reader():
+    """The report used its own copy of the reader, so it could disagree (S8)."""
+    from hornflow.reporting import markdown
+
+    v = {"decisions": [{"event": "accept_unvalidated", "kind": "accept_unvalidated",
+                        "actor": "owner", "reason": "no BEM source",
+                        "utc": "2026-11-29T10:00:00Z"}]}
+    text = markdown.render_uncertainties(v)
+    assert "decision recorded: **accept_unvalidated**" in text
+
+
+def test_unvalidated_accepted_clears_when_the_decision_is_superseded(project):
+    """The warning is about the decision in force, not a flag that never clears."""
+    from hornflow.workflow import decisions
+
+    proj, run_id = project
+    a = _actions(project)
+    a.decision(run_id=run_id, kind="accept_unvalidated", reason=ACCEPT_REASONS[0])
+    assert a.view()["unvalidated_accepted"] is True
+
+    def supersede(st):
+        prior = decisions.last_decision({"decision_log": st.decision_log})
+        prior["superseded"] = True
+        st.decision_log.append({"utc": "2026-11-30T00:00:00Z",
+                                "stage": "FINAL_DECISION", "by": "test",
+                                "event": "decision_superseded"})
+
+    update_state(a.run_dir / "state.json", supersede)
+    v = a.view()
+    assert v["outcome"]["decided"] is False
+    assert v["unvalidated_accepted"] is False
+    assert v["outcome"]["allowed_decisions"]     # a new decision is offered again
+
+
+def test_a_closed_rejected_stage_is_closed_not_current(project):
+    """A rejected BEM result closes its stage; it is not the stage to work on."""
+    proj, run_id = project
+    a = _actions(project)
+    update_state(a.run_dir / "state.json",
+                 lambda st: st.validation.__setitem__(
+                     "bem_manual", {"state": "BEM_REJECTED"}))
+    v = a.view()
+    stages = v["workflow_stages"]
+    stage = {s["id"]: s for s in stages}["verification_bem"]
+    assert stage["status"] == "closed_rejected"
+    assert stage["open_by_default"] is False
+    complete = sum(1 for s in stages if s["status"] == "complete")
+    assert v["current_state"]["stages_complete"] == complete + 1
 

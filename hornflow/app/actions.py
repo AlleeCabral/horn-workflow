@@ -476,6 +476,10 @@ class AppActions:
                 "the .vips spectra into deliverables/bem/export, then import",
                 status=409)
         result = bem_import.import_into_run(run_dir, folder, tolerance_db=tolerance_db)
+        # The import changed the authoritative state; rebuild the page and the
+        # report here, in the app layer, instead of the workflow importing the
+        # app back (review of #22).  Each artifact is refreshed on its own.
+        self._refresh_outputs(run_dir)
         return {"ok": bool((result.get("validation") or {}).get("passed")),
                 "state": result.get("state"),
                 "stored_state": result.get("stored_state"),
@@ -550,20 +554,12 @@ class AppActions:
 
         Both artifacts are projections of ``state.json``, so a decision or an
         import must refresh them now rather than leave them stale until the next
-        pipeline run.  A run with no scene yet keeps whatever it has.
+        pipeline run.  ``emit.refresh_run`` refreshes each on its own: a run with
+        no scene yet keeps whatever it has.
         """
         from . import emit
 
-        out = {"view": None, "report": None}
-        try:
-            out["view"] = emit.emit_ui_for_run(run_dir)["files"]
-        except FileNotFoundError:
-            pass
-        try:
-            out["report"] = str(emit.refresh_report_for_run(run_dir))
-        except FileNotFoundError:
-            pass
-        return out
+        return emit.refresh_run(run_dir)
 
 
 # --------------------------------------------------------------------------- #

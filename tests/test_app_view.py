@@ -617,3 +617,16 @@ def test_emit_ui_requires_a_run(tmp_path):
     except FileNotFoundError as exc:
         assert "state.json" in str(exc)
 
+def test_refresh_run_keeps_the_report_when_the_viewer_cannot_be_rebuilt(tmp_path):
+    """Either output may be missing; neither may stop the other (review of #22)."""
+    from hornflow.app import emit as emit_mod
+
+    s = run_pipeline(EXAMPLE, out_root=tmp_path, limits={"wall_mm": 18.0})
+    run_dir = Path(s["run_dir"])
+    (run_dir / "deliverables" / "viewer" / "scene.glb").unlink()
+
+    res = emit_mod.refresh_run(run_dir)
+    assert res["viewer"] is None
+    assert res["errors"] and res["errors"][0]["part"] == "viewer"
+    assert res["report"] and Path(res["report"]).is_file()
+

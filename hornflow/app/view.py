@@ -348,7 +348,8 @@ def _workflow_stages(questions: list, gates: list, *, run_exists: bool,
 
     # the first stage that still needs work and is not locked - opened by default
     current = next((r["id"] for r in rows
-                    if not r["complete"] and not r["locked"]), None)
+                    if not r["complete"] and not r["locked"]
+                    and r["status"] != "closed_rejected"), None)
     for r in rows:
         r["open_by_default"] = (r["id"] == current)
     return rows
@@ -727,7 +728,8 @@ def _outcome(bem: dict, state: dict, findings: list) -> dict:
         # the model owns the verdict wording; the page renders these two
         "label": label,
         "tone": tone,
-        "allowed_decisions": sorted(decisions.allowed_decisions(bem_state)),
+        "allowed_decisions": ([] if decided else
+                              sorted(decisions.allowed_decisions(bem_state))),
         "hard_gates": bool(final.get("hard_gates_passed")),
         "validation_passed": bem.get("validation_passed"),
         "checks": list(bem.get("checks") or []),
@@ -788,7 +790,9 @@ def _current_state(state: dict, bem_state: str, gates: list, questions: list,
                           {"id": current["id"], "name": current["name"],
                            "status": current["status"],
                            "order": current["order"]}),
-        "stages_complete": sum(1 for r in (stages or []) if r.get("complete")),
+        "stages_complete": sum(1 for r in (stages or [])
+                               if r.get("complete")
+                               or r.get("status") == "closed_rejected"),
         "stages_total_workflow": len(stages or []),
     }
 
@@ -945,12 +949,18 @@ def _rerun(gates: list) -> dict:
 def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
                runs_available=None, host: str = "static", logs=None) -> dict:
     """Build the read-only app view model from authoritative run artifacts."""
+    from ..workflow import decisions as _decisions
+
     s = _as_dict(state)
     run_rec = s.get("run") or {}
     validation = s.get("validation") or {}
     bem = validation.get("bem_manual") or {}
-    validation = s.get("validation") or {}
-    accepted_unvalidated = validation.get("accepted_unvalidated") is True
+    # The warning belongs to the decision in force.  It used to read a
+    # validation flag that nothing ever cleared, so it stayed true after the
+    # decision was superseded or replaced by a validated acceptance (#22).
+    current_decision = _decisions.last_decision(s)
+    accepted_unvalidated = bool(current_decision
+                                and current_decision.get("kind") == "accept_unvalidated")
     bem_state = str(bem.get("state") or "INPUTS_GENERATED")
     first_run = not run_rec.get("run_id")
 

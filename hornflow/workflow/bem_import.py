@@ -287,13 +287,7 @@ def import_into_run(run_dir, folder, *, tolerance_db: float | None = None,
     result["stored_state"] = applied["held"]
     result["attempt_passed"] = accepted
     result["report"] = str(applied["report"])
-    # An import changes what the page and report must say, so rebuild both now
-    # rather than leaving "pending" next to a decided run (audit S10, S12).
-    try:
-        from ..app import emit
-
-        emit.emit_ui_for_run(run_dir)
-        emit.refresh_report_for_run(run_dir)
-    except FileNotFoundError:
-        pass
+    # An import changes what the page and report must say.  Refreshing them is
+    # the caller's job (the app layer and the CLI do it), so the workflow never
+    # imports the app back (review of #22).
     return result

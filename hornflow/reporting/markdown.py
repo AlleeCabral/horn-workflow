@@ -153,14 +153,10 @@ def render_uncertainties(validation) -> str:
 
 
 def _decision_in_force(validation) -> dict | None:
-    found = None
-    for entry in (validation or {}).get("decisions") or []:
-        event = str(entry.get("event") or "")
-        if event == "decision":
-            found = entry
-        elif event == "decision_superseded":
-            found = None
-    return found if found is not None and not found.get("superseded") else None
+    """The decision in force, read by the one reader the app also uses (S8)."""
+    from ..workflow.decisions import last_decision
+
+    return last_decision(validation)
 
 
 def replace_uncertainties(report_text: str, validation) -> str:

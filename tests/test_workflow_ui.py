@@ -450,3 +450,18 @@ def test_rendered_dom_marks_locked_stages_with_a_reason(tmp_path):
         assert r["open_by_default"] is False
     assert ">locked<" in dom
 
+def test_ui_never_reads_verdict_field():
+    """The page renders the model's label, tone and allowed set (S9, S10).
+
+    Task 14's owner scope: ``app.js`` stops deriving verdicts.  It used to read
+    ``outcome.verdict`` (a field that does not exist, so the accept button never
+    appeared) and to build its own banner from ``outcome.bem``.
+    """
+    js = (ROOT / "hornflow" / "viz" / "viewer" / "ui" / "app.js").read_text(
+        encoding="utf-8")
+    assert ".verdict" not in js
+    assert "oc.allowed_decisions" in js
+    assert "oc.label" in js and "oc.tone" in js
+    assert "s === 'closed_rejected'" in js
+    assert "'Imported and compared: BEM_VALIDATED'" not in js
+

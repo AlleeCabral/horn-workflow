@@ -62,6 +62,22 @@
     } catch (e) { /* private mode: degrade silently */ }
     return null;
   }
+  // The model names every decision it allows; the page only renders them.
+  var DECISION_TEXT = {
+    accept_unvalidated: {
+      text: 'Accept as unvalidated',
+      title: 'Records a decision. It does NOT validate the acoustic result.'
+    },
+    accept_validated: {
+      text: 'Accept as validated',
+      title: 'Records that the BEM-validated result is accepted.'
+    },
+    reject_design: {
+      text: 'Reject the design',
+      title: 'Records that this candidate is rejected and a new one is needed.'
+    }
+  };
+
   function band(title, chip) {
     var body = h('div', { class: 'body' });
     var head = h('header', {}, [h('h2', { text: title })]);
@@ -457,27 +473,35 @@
       btns.appendChild(imp);
     }
 
-    if ((view.outcome || {}).verdict === 'BEM_REJECTED') {
-      var sel = h('select', { class: 'finput', id: 'acc-reason',
-                              'aria-label': 'reason for accepting unvalidated' });
-      (view.accept_reasons || []).forEach(function (r) {
-        sel.appendChild(h('option', { value: r }, [r]));
+    // The model says which decisions this run allows, and stops saying so once a
+    // decision is in force (S9, S10).  Reading a verdict field here was the bug:
+    // it does not exist, so the accept button never appeared (review of #22).
+    var oc = view.outcome || {};
+    (oc.allowed_decisions || []).forEach(function (kind) {
+      var spec = DECISION_TEXT[kind];
+      if (!spec) return;
+      var sel = null;
+      if (kind === 'accept_unvalidated') {
+        sel = h('select', { class: 'finput', id: 'acc-reason',
+                            'aria-label': 'reason for accepting unvalidated' });
+        (view.accept_reasons || []).forEach(function (r) {
+          sel.appendChild(h('option', { value: r }, [r]));
+        });
+        btns.appendChild(sel);
+      }
+      var btn = h('button', { class: 'btn', type: 'button', text: spec.text,
+                              title: spec.title });
+      btn.addEventListener('click', function () {
+        var body = { run_id: currentRunId(), kind: kind };
+        if (sel) body.reason = sel.value;
+        post('/api/decision', body).then(function (out) {
+          applyView(out.view);
+          note((out.view.outcome || {}).label || 'Decision recorded.',
+               (out.view.outcome || {}).tone || 'warn');
+        }).catch(function (e) { note('Decision failed: ' + e.message, 'bad'); });
       });
-      var acc = h('button', { class: 'btn', type: 'button',
-                              text: 'Accept as unvalidated',
-                              title: 'Records a decision. It does NOT validate the '
-                                     + 'acoustic result.' });
-      acc.addEventListener('click', function () {
-        post('/api/decision', { run_id: currentRunId(), kind: 'accept_unvalidated',
-                                reason: sel.value })
-          .then(function (out) {
-            applyView(out.view);
-            note('Decision recorded. The acoustic result stays unvalidated.', 'warn');
-          }).catch(function (e) { note('Decision failed: ' + e.message, 'bad'); });
-      });
-      btns.appendChild(sel);
-      btns.appendChild(acc);
-    }
+      btns.appendChild(btn);
+    });
     box.appendChild(btns);
     box.appendChild(h('div', { class: 'muted', style: 'margin-top:4px',
       text: 'Start run calls the pipeline in this process - no shell, and no command '
@@ -572,6 +596,7 @@
   // ---------------------------------------------------------------- accordion
   function stageChipCls(s) {
     return s === 'complete' ? 'passed'
+      : s === 'closed_rejected' ? 'rejected'
       : (s === 'blocked' || s === 'failed') ? 'failed'
       : s === 'needs_input' ? 'attention'
       : s === 'locked' ? 'locked' : 'running';
@@ -580,6 +605,7 @@
   function stageStatusWord(s) {
     return s === 'needs_input' ? 'needs input'
       : s === 'in_progress' ? 'in progress'
+      : s === 'closed_rejected' ? 'closed'
       : (s || 'pending');
   }
 
@@ -822,22 +848,20 @@
     var oc = view.outcome || {};
     var chain = (view.manual_bem && view.manual_bem.chain) || [];
     var open = order(chain, oc.bem) >= order(chain, 'VIPS_IMPORTED');
-    var classes = { BEM_VALIDATED: 'validated', BEM_REJECTED: 'rejected' };
+    var toneCls = { ok: 'validated', warn: 'optional', bad: 'rejected' };
     var b = band('W7 \u00b7 validation outcome', open
-      ? { text: oc.bem, cls: classes[oc.bem] || 'optional' }
+      ? { text: oc.label || oc.bem || '', cls: toneCls[oc.tone] || 'optional' }
       : { text: 'locked', cls: 'locked' });
     if (!open) {
       b.body.appendChild(h('div', { class: 'muted',
         text: 'Unlocks at BEM_COMPARISON_COMPLETED, i.e. after a validated import.' }));
       return b.root;
     }
+    // The model owns the verdict wording and its tone (S9); the page used to
+    // build the banner from the raw BEM state and show it as a running chip.
     var banner = h('div', { class: 'na' });
-    if (oc.bem === 'BEM_VALIDATED') {
-      banner.appendChild(h('div', { class: 'lbl',
-        text: 'Validated against the 1-D reference' }));
-    } else if (oc.bem === 'BEM_REJECTED') {
-      banner.appendChild(h('div', { class: 'lbl',
-        text: 'Compared, but outside tolerance' }));
+    banner.appendChild(h('div', { class: 'lbl', text: oc.label || 'Awaiting the import' }));
+    if (oc.bem === 'BEM_REJECTED') {
       var mm0 = oc.metrics || {};
       if (mm0.mean_diff_db !== undefined) {
         banner.appendChild(h('div', { class: 'why', text:
@@ -845,8 +869,6 @@
           + fmt(mm0.worst_diff_db, 2) + ' dB vs ' + fmt(oc.tolerance_db, 1)
           + ' dB tolerance' }));
       }
-    } else {
-      banner.appendChild(h('div', { class: 'lbl', text: 'Awaiting the import' }));
     }
     b.body.appendChild(banner);
 
