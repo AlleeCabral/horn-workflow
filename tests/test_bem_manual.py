@@ -528,8 +528,14 @@ def test_bem_import_resumes_and_validates_the_run(tmp_path):
     assert after["validation"]["bem_status"] == "validated"
     assert (run_dir / "deliverables" / "bem" / "bem_manual_report.md").is_file()
     assert Path(res["report"]).is_file()
-    log = (run_dir / "logs.jsonl").read_text()
-    assert "bem_import" in log
+    # The import records itself, but in the run's own decision log (state.json), not
+    # in logs.jsonl: the assertion that stood here passed only because pytest's
+    # tmp_path name appeared inside an absolute artifact path in the log (HORN-44,
+    # whole-phase review item 3).
+    events = [entry for entry in after.get("decision_log") or []
+              if entry.get("event") == "bem_import"]
+    assert events, "the import records an event"
+    assert events[-1].get("state") == "BEM_VALIDATED"
 
 
 def test_bem_import_rejects_a_bad_export_without_validating(tmp_path):
