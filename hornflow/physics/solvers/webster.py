@@ -32,9 +32,11 @@ class WebsterSolver:
 
     def solve(self, master=None, grid=None, drive: float | None = None,
               boundary: str | None = None, candidate_id: str | None = None,
-              **kw) -> SimulationRun:
+              result=None, **kw) -> SimulationRun:
         p = self.params
-        r = _response.simulate(p)
+        # ``result`` lets a caller that already solved this exact parameter set
+        # (the live preview) build the run without solving it twice.
+        r = result if result is not None else _response.simulate(p)
         f = np.asarray(r.f, dtype=float)
         w = 2.0 * np.pi * f
         sd = p.driver.Sd

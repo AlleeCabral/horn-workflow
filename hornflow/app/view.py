@@ -995,6 +995,12 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
               if sim_runs else None)
     headline = (_headline(s, excursion) if sim_runs else [])
 
+    # The bench: the slider table and the run's own values, so the page starts
+    # from what was simulated instead of from hard-coded numbers (Task 4).
+    from .preview import SLIDERS as _SLIDERS, current_values as _current_values
+    bench = {"sliders": _SLIDERS,
+             "values": ({} if first_run else _current_values(run_dir, state))}
+
     return {
         "view_schema": VIEW_SCHEMA,
         "generated_utc": now or now_utc(),
@@ -1028,6 +1034,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "rerun": _rerun(gates),
         "curves": curves,
         "headline": headline,
+        "bench": bench,
         "artifacts": _artifacts(run_dir),
         "annotations": annotations_for(s),
         "viewer": {
