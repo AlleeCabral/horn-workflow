@@ -159,3 +159,31 @@ def test_a_configured_highpass_does_not_move_the_level_curve(pipeline_run):
     hp = curves_from_run(run, params, analysis=with_hp)
     assert hp["spl_db"] == plain["spl_db"]
     assert max(hp["excursion_peak_hp_mm"]) < max(hp["excursion_peak_mm"])
+
+
+def test_the_highpass_headline_says_configured_when_one_is_configured(pipeline_run):
+    """A configured corner is not a recommendation (batch A verdict, minor)."""
+    state, run, params = _run_and_params(pipeline_run)
+    analysis = _stored_analysis(state, params)
+    plain = headline(state.to_dict(), analysis)
+    assert plain[2]["label"] == "recommended DSP high-pass"
+    with_hp = dict(analysis)
+    with_hp["highpass"] = {"fc_hz": 45.0, "order": 4}
+    configured = headline(state.to_dict(), with_hp)
+    assert configured[2]["label"] == "configured DSP high-pass"
+    assert configured[2]["value"] == pytest.approx(45.0)
+    assert "configured" in configured[2]["detail"]
+
+
+def test_the_travel_goes_through_the_domain_conversion(monkeypatch, pipeline_run):
+    """The rms to peak step is domain.excursion's, not an inline factor."""
+    from hornflow.app import curves as C
+
+    calls = []
+    real = C.rms_to_peak
+    monkeypatch.setattr(C, "rms_to_peak",
+                        lambda value: calls.append(1) or real(value))
+    state, run, params = _run_and_params(pipeline_run)
+    analysis = _stored_analysis(state, params)
+    C.curves_from_run(run, params, analysis=analysis)
+    assert calls, "the travel did not go through domain.excursion.rms_to_peak"
