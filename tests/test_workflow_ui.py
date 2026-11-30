@@ -343,11 +343,13 @@ def _render(tmp_path, view):
     return Path(out["viewer"])
 
 
-def _dump_dom(url, budget=4000):
-    res = subprocess.run(
-        [_chrome(), "--headless=new", "--disable-gpu", "--no-sandbox",
-         "--virtual-time-budget=%d" % budget, "--dump-dom", url],
-        capture_output=True, text=True, timeout=240)
+def _dump_dom(url, budget=4000, width=None):
+    args = [_chrome(), "--headless=new", "--disable-gpu", "--no-sandbox",
+            "--virtual-time-budget=%d" % budget]
+    if width:
+        args.append("--window-size=%d,2000" % width)
+    args += ["--dump-dom", url]
+    res = subprocess.run(args, capture_output=True, text=True, timeout=240)
     return res.stdout
 
 
@@ -495,6 +497,123 @@ def test_results_tab_draws_three_charts_and_the_xmax_line(tmp_path, pipeline_run
     assert "chart-hline xmax" in pane
     assert "One-way peak travel (mm)" in pane
     assert "On-axis level (dB)" in pane
+
+
+def test_the_bench_is_the_mockup_layout(tmp_path, pipeline_run):
+    """Item 6: Tune on the left; tiles, both charts and the changes on the right."""
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    view["host"] = "local"          # the live pane is the one with the layout
+    pane = _rendered_pane(_dom(_render(tmp_path, view), tab="bench"), "pane-bench")
+
+    assert 'class="bench-tune"' in pane and 'class="bench-main"' in pane
+    assert pane.count('class="tile"') >= 4
+    assert "On-axis level (dB)" in pane and "Cone travel" in pane
+    assert "chart-legend" in pane and "your band" in pane
+    assert "What changed against " + view["run"]["run_id"] in pane
+
+
+def test_the_diary_puts_the_timeline_beside_the_comparison(tmp_path, pipeline_run):
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    pane = _rendered_pane(_dom(_render(tmp_path, view), tab="diary"), "pane-diary")
+
+    assert 'class="diary-side"' in pane and 'class="diary-main"' in pane
+    assert "Timeline" in pane and "This run" not in pane
+
+
+def test_the_two_column_layout_is_a_desktop_grid():
+    css = CSS.read_text(encoding="utf-8")
+    assert ".bench { grid-template-columns: 320px minmax(0, 1fr); }" in css
+    assert ".diary { grid-template-columns: 360px minmax(0, 1fr); }" in css
+
+
+# ---------------------------------------------------------------------------
+#  whole-phase review, item 6, second round: a control with room to drag, tiles
+#  that follow the preview, and screenshots from the live app
+# ---------------------------------------------------------------------------
+def _dom_at(html_path, tab, width, budget=15000):
+    from urllib.parse import quote
+
+    return _dump_dom("file://" + quote(str(html_path)) + "?tab=" + tab, budget,
+                     width=width)
+
+
+def test_bench_controls_are_at_least_150_px_wide_at_1280(tmp_path,
+                                                         pipeline_run):
+    """A slider that collapses shows only its thumb, and a drag lands on the
+    minimum: at 1440 px every control in the Tune panel was a few pixels wide.
+
+    The panel lays each control out as the label and value on one row and the
+    input, full width, below it (mockup 01-bench).
+    """
+    _skip_without_browser()
+    probe = ("window.addEventListener('load', function () {"
+             " setTimeout(function () {"
+             "  var pane = document.getElementById('pane-bench');"
+             "  var nodes = pane ? pane.querySelectorAll("
+             "    'input[type=\"range\"], select') : [];"
+             "  var out = [];"
+             "  for (var i = 0; i < nodes.length; i += 1) {"
+             "    out.push(Math.round("
+             "      nodes[i].getBoundingClientRect().width)); }"
+             "  var d = document.createElement('div');"
+             "  d.id = 'control-widths';"
+             "  d.textContent = out.join(',');"
+             "  document.body.appendChild(d);"
+             " }, 600); });")
+    view = _local_view(pipeline_run)
+    html = _render_with(tmp_path, view, probe, at_end=True)
+    dom = _dom_at(html, "bench", 1280)
+
+    m = re.search(r'id="control-widths">([^<]*)<', dom)
+    assert m, "the width probe did not run"
+    widths = [int(w) for w in m.group(1).split(",") if w]
+    assert len(widths) == len(view["bench"]["sliders"]), (widths, view["bench"])
+    assert min(widths) >= 150, widths
+
+
+def test_bench_tiles_follow_the_preview(tmp_path, pipeline_run):
+    """The four tiles stay on the saved run while the curve answers the preview:
+    the mean-level tile still reads the run's number after a drag."""
+    _skip_without_browser()
+    view = _local_view(pipeline_run)
+    saved_mean = [item["value"] for item in view["headline"]
+                  if "mean level" in item["label"].lower()]
+    assert saved_mean and saved_mean[0] != 118.0, saved_mean
+
+    script = _bench_fetch_script(_preview_body(118.0), action=DRAG_LENGTH,
+                                 when=None)
+    pane = _rendered_pane(_dom(_render_with(tmp_path, view, script,
+                                           at_end=True), tab="bench"),
+                          "pane-bench")
+    tiles = re.findall(r'tile-value">([^<]*)', pane)
+    assert "118.0" in tiles, tiles
+
+
+def test_the_static_bench_table_shows_labels_and_an_enum_as_text(tmp_path,
+                                                                pipeline_run):
+    """The static page is the screenshot of a run on disk: its table reads
+    `Cut-off frequency 62 Hz`, never `target.fc NaN`."""
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)          # no host: the static pane
+    pane = _rendered_pane(_dom(_render(tmp_path, view), tab="bench"), "pane-bench")
+
+    assert "Cut-off frequency" in pane
+    assert "Path length" in pane
+    assert "exponential" in pane
+    assert "NaN" not in pane
+
+
+def test_shoot_ui_shoots_the_bench_and_the_diary_from_the_live_app():
+    """A screenshot of the static page shows no sliders and no live tiles, so the
+    script starts the app, runs one fresh design and shoots over http."""
+    script = (ROOT / "tools" / "shoot_ui.sh").read_text(encoding="utf-8")
+    assert 'TABS="${TABS:-bench diary}"' in script
+    assert "hornflow.app" in script
+    assert "run_pipeline.py" in script
+    assert "http://127.0.0.1:" in script
+
 
 
 def test_a_value_that_does_not_exist_says_not_run_yet(tmp_path, pipeline_run):
@@ -751,9 +870,13 @@ def test_bench_resets_overrides_and_the_preview_on_a_run_change(tmp_path,
     pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
                                            script, at_end=True), tab="bench",
                                budget=15000), "pane-bench")
-    assert "No preview yet." in pane
-    assert "118.0" not in pane
+    # A new run carries nothing over: the old override is gone and the bench
+    # previews the new run once, with every slider where it left them (mockup
+    # 01-bench).  The fake answers every preview with 118.0 dB, so the number
+    # proves nothing here; the empty override list does.
     assert 'value="1800"' in pane
+    assert "Nothing: every slider is where the run left it." in pane
+    assert "What changed against run_other" in pane
 
 
 def _stale_script(older, newer):

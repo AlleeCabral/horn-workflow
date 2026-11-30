@@ -306,10 +306,51 @@ details.tb summary { cursor: pointer; color: var(--muted); }
 .dsp-note { margin-top: 12px; }
 
 /* ---- bench tab (Phase 1 Task 6) ----------------------------------------- */
-.bench { padding: 4px 2px 18px; }
-.bench-controls { display: grid; gap: 6px; margin-bottom: 10px; }
-.bench-row { display: grid; grid-template-columns: 170px 1fr 70px 46px;
-             align-items: center; gap: 8px; }
+/* ---- the bench and the diary: two columns, as mockups 01 and 04 ---------- */
+.bench, .diary {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px;
+  padding: 4px 2px 18px; align-items: start;
+}
+@media (min-width: 1000px) {
+  .bench { grid-template-columns: 320px minmax(0, 1fr); }
+  .diary { grid-template-columns: 360px minmax(0, 1fr); }
+}
+.bench-tune {
+  border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+  display: flex; flex-direction: column; gap: 12px; min-width: 0;
+}
+.bench-tune-head { display: flex; align-items: center; justify-content: space-between;
+                   gap: 8px; flex-wrap: wrap; }
+.bench-title { margin: 0; font-family: "Space Grotesk", "Inter", sans-serif;
+               font-size: 16px; }
+.bench-main, .diary-side, .diary-main {
+  min-width: 0; display: flex; flex-direction: column; gap: 12px;
+}
+.bench-main .tiles { display: grid; gap: 10px;
+                     grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 1400px) {
+  .bench-main .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.chart-box {
+  border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+}
+.chart-legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted);
+                font-size: 12px; }
+.chart-legend .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend .legend-swatch { width: 16px; height: 3px; display: inline-block;
+                               background: var(--model); border-radius: 2px; }
+.chart-legend .legend-swatch.ghost { background: var(--ghost); }
+.chart-legend .legend-swatch.band { height: 10px; background: rgba(242,163,58,.18); }
+.bench-changes-list { margin: 0; padding-left: 18px; display: flex;
+                      flex-direction: column; gap: 6px; }
+.bench-controls { display: grid; gap: 10px; margin-bottom: 10px; }
+/* One control = label and value on the first row, the input full width below it
+ * (mockup 01-bench).  Four columns in one row left the slider about zero pixels
+ * wide at 1440 px, so a drag landed on the minimum. */
+.bench-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+             align-items: baseline; column-gap: 8px; row-gap: 2px; }
+.bench-row .bench-input { grid-column: 1 / -1; width: 100%; }
 .bench-name { color: var(--muted); font-size: 12px; }
 .bench-input { width: 100%; }
 .bench-value { text-align: right; font-variant-numeric: tabular-nums; }
@@ -321,7 +362,6 @@ details.tb summary { cursor: pointer; color: var(--muted); }
 .badge.stale { background: var(--bad-soft); color: var(--bad-text); }
 
 /* ---- diary tab (Phase 1 Task 8) ----------------------------------------- */
-.diary { padding: 4px 2px 18px; }
 .diary-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px;
               margin-bottom: 12px; background: var(--panel); }
 .diary-list { display: grid; gap: 8px; margin: 6px 0 14px; }
