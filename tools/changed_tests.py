@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """The test files that name the modules a change touches, for `check.sh --fast`.
 
 Red/green runs only the tests that can see the change. Guessing which those are is
