@@ -24,6 +24,44 @@ def test_compare_figure_never_uses_the_global_pyplot_state():
     assert "FigureCanvasAgg" in block
 
 
+def test_imports_into_two_different_runs_both_answer(project, tmp_path):
+    """matplotlib's mathtext parser is process-global, not per figure.
+
+    The per-run lock only serializes one run; two runs still draw their
+    semilogx tick labels at the same time, and that is what broke (HORN-63).
+    """
+    import shutil
+
+    proj, run_id = project
+    first = _actions(project)
+    copy_exports(first.run_dir)
+    proj2 = tmp_path / "proj2"
+    shutil.copytree(proj, proj2)
+    second = _actions((proj2, run_id))
+    copy_exports(second.run_dir)
+
+    answers, errors = [], []
+
+    def one(actions):
+        try:
+            answers.append(actions.import_vips(run_id=run_id))
+        except Exception as exc:               # noqa: BLE001 - reported below
+            errors.append(exc)
+
+    threads = ([threading.Thread(target=one, args=(first,)) for _ in range(2)]
+               + [threading.Thread(target=one, args=(second,)) for _ in range(2)])
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert not errors, errors
+    assert len(answers) == 4
+    for actions in (first, second):
+        png = actions.run_dir / "deliverables" / "bem" / "compare.png"
+        assert png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
 def test_two_concurrent_imports_both_answer_and_leave_a_readable_figure(project):
     proj, run_id = project
     a = _actions(project)

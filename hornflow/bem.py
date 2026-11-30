@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import csv
 import math
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -968,36 +969,45 @@ def _onaxis_curve(best: dict) -> str:
     return next(iter(best["curves"]))
 
 
+# Drawing is serialized process-wide: matplotlib's mathtext parser (the log-axis
+# tick labels) keeps global state, so two figures drawn at once can raise
+# ParseException even though the figure object itself is per call.  The app can
+# import into two different runs at the same time, so a per-run lock is not
+# enough (HORN-63).
+_COMPARE_LOCK = threading.Lock()
+
+
 def compare_figure(params: Params, result: Result, best: dict, path) -> Path:
-    # The object-oriented API, not pyplot: pyplot keeps global figure state and
-    # is not thread-safe, and the app serves imports from two threads at once
-    # (HORN-63).
+    # The object-oriented API, not pyplot: pyplot keeps its own global figure
+    # state, which is a second, avoidable hazard (HORN-63).
     from matplotlib.figure import Figure
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib import colormaps
 
-    f = best["freq"]
-    fig = Figure(figsize=(9.5, 5.0), dpi=130)
-    FigureCanvasAgg(fig)
-    ax = fig.add_subplot(1, 1, 1)
-    ax.semilogx(result.f, result.spl, color="tab:blue", linewidth=1.6,
-                label="Stage 1 model (1P horn + LE driver)")
-    cmap = colormaps["plasma"]
-    names = list(best["curves"])
-    for i, name in enumerate(names):
-        ax.semilogx(f, best["curves"][name], linewidth=1.1, linestyle="--",
-                    color=cmap(i / max(len(names) - 1, 1)), label=f"BEM {name}")
-    ax.axvspan(params.target.f_low, params.target.f_high, color="tab:green", alpha=0.07,
-               label=f"band {params.target.f_low:.0f}-{params.target.f_high:.0f} Hz")
-    ax.axvline(result.design.fc, color="tab:red", linestyle=":", linewidth=0.9,
-               label=f"cut-off {result.design.fc:.0f} Hz")
-    ax.set_xlabel("frequency [Hz]")
-    ax.set_ylabel("SPL [dB]")
-    ax.set_title("Stage 1 (1P) vs Stage 2 (BEM)", fontsize=10)
-    ax.grid(alpha=0.3, linestyle=":")
-    ax.legend(fontsize=7, loc="lower right")
-    fig.tight_layout()
-    fig.savefig(path)
+    with _COMPARE_LOCK:
+        f = best["freq"]
+        fig = Figure(figsize=(9.5, 5.0), dpi=130)
+        FigureCanvasAgg(fig)
+        ax = fig.add_subplot(1, 1, 1)
+        ax.semilogx(result.f, result.spl, color="tab:blue", linewidth=1.6,
+                    label="Stage 1 model (1P horn + LE driver)")
+        cmap = colormaps["plasma"]
+        names = list(best["curves"])
+        for i, name in enumerate(names):
+            ax.semilogx(f, best["curves"][name], linewidth=1.1, linestyle="--",
+                        color=cmap(i / max(len(names) - 1, 1)), label=f"BEM {name}")
+        ax.axvspan(params.target.f_low, params.target.f_high, color="tab:green",
+                   alpha=0.07,
+                   label=f"band {params.target.f_low:.0f}-{params.target.f_high:.0f} Hz")
+        ax.axvline(result.design.fc, color="tab:red", linestyle=":", linewidth=0.9,
+                   label=f"cut-off {result.design.fc:.0f} Hz")
+        ax.set_xlabel("frequency [Hz]")
+        ax.set_ylabel("SPL [dB]")
+        ax.set_title("Stage 1 (1P) vs Stage 2 (BEM)", fontsize=10)
+        ax.grid(alpha=0.3, linestyle=":")
+        ax.legend(fontsize=7, loc="lower right")
+        fig.tight_layout()
+        fig.savefig(path)
     return path
 
 
