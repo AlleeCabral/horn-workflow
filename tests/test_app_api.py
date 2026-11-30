@@ -1422,11 +1422,36 @@ def test_a_variant_is_self_contained_but_its_driver_copy_is_not_runnable(project
     a = _actions(project, runner=lambda *args: {"run_id": "run_variant_4"})
     out = a.save_variant(run_id=run_id, overrides={"horn.length": 1650.0})
     generated = proj / ".hornflow" / "generated"
-    copies = sorted(generated.glob("*-driver.yaml"))
+    copies = sorted(generated.glob("*.driver.yaml"))
     assert len(copies) == 1, copies
     names = [entry["name"] for entry in a.brief.definitions()]
     assert copies[0].name not in names
     assert Path(out["definition"]).name in names
+
+
+def test_a_user_definition_ending_in_driver_is_still_listed(tmp_path):
+    """HORN-73: hiding the variant's driver copy by `-driver` also hid a user's own
+    definition named `something-driver.yaml`, which then vanished from the list."""
+    source = tmp_path / "params" / "something-driver.yaml"
+    shutil.copytree(ROOT / "params", source.parent)
+    shutil.copyfile(ROOT / "params" / "horn_jbl_1200b.yaml", source)
+    store = BriefStore(tmp_path, base_definition=source,
+                       definitions_dir=source.parent)
+
+    variant = store.write_variant(source, {"horn.length": 1650.0},
+                                  parent_run_id="run_x")
+    names = [entry["name"] for entry in store.definitions()]
+    generated = tmp_path / ".hornflow" / "generated"
+    copies = sorted(p.name for p in generated.glob("*.driver.yaml"))
+    written = yaml.safe_load(variant.read_text(encoding="utf-8"))
+
+    assert "something-driver.yaml" in names
+    assert variant.name in names
+    # the driver copy has a suffix no user definition can produce, and the old
+    # `-driver` one is gone
+    assert len(copies) == 1 and copies[0].endswith(".driver.yaml"), copies
+    assert Path(written["driver"]).name == copies[0]
+    assert not list(generated.glob("*-driver*"))
 
 
 def test_a_variant_keeps_the_driver_mapping_and_copies_an_absolute_one(tmp_path):
@@ -1456,7 +1481,7 @@ def test_a_variant_keeps_the_driver_mapping_and_copies_an_absolute_one(tmp_path)
     assert written["driver"]["rear_volume"] == 28.0
     assert not Path(written["driver"]["file"]).is_absolute()
     assert (variant.parent / written["driver"]["file"]).is_file()
-    assert (variant.parent / written["driver"]["file"]).name.endswith("-driver.yaml")
+    assert (variant.parent / written["driver"]["file"]).name.endswith(".driver.yaml")
 
 
 def test_two_variants_from_one_source_never_share_a_name(tmp_path):
