@@ -6,6 +6,7 @@ estimate can be mistaken for a simulation (a hard requirement of the spec).
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from enum import Enum
@@ -19,6 +20,75 @@ class EvidenceLabel(str, Enum):
     BEM_SIMULATION = "BEM_SIMULATION"
     FEM_SIMULATION = "FEM_SIMULATION"
     STRUCTURAL_SCREENING = "STRUCTURAL_SCREENING"
+
+
+# --------------------------------------------------------------------------- #
+#  the evidence ladder (Phase 1 Task 1)
+# --------------------------------------------------------------------------- #
+# How strong a label is, from a value someone typed to a value someone measured.
+# Two labels deliberately share a rank: a structural screening and an analytical
+# estimate are both closed-form, and a BEM and an FEM solve are both a 3-D
+# simulation.  An unknown label ranks exactly as an estimate, never higher: an
+# unrecognised string must not make a claim look stronger.
+EVIDENCE_RANK: dict[str, int] = {
+    EvidenceLabel.USER_INPUT.value: 0,
+    EvidenceLabel.ANALYTICAL_ESTIMATE.value: 1,
+    EvidenceLabel.STRUCTURAL_SCREENING.value: 1,
+    EvidenceLabel.ONE_DIMENSIONAL_SIMULATION.value: 2,
+    EvidenceLabel.BEM_SIMULATION.value: 3,
+    EvidenceLabel.FEM_SIMULATION.value: 3,
+    EvidenceLabel.MEASURED.value: 4,
+}
+
+# The badge text the UI shows.  Short on purpose: it sits beside a number.
+SHORT_LABELS: dict[str, str] = {
+    EvidenceLabel.USER_INPUT.value: "input",
+    EvidenceLabel.ANALYTICAL_ESTIMATE.value: "estimate",
+    EvidenceLabel.STRUCTURAL_SCREENING.value: "structural",
+    EvidenceLabel.ONE_DIMENSIONAL_SIMULATION.value: "1-D model",
+    EvidenceLabel.BEM_SIMULATION.value: "3-D BEM",
+    EvidenceLabel.FEM_SIMULATION.value: "FEM",
+    EvidenceLabel.MEASURED.value: "measured",
+}
+
+FALLBACK_LABEL = EvidenceLabel.ANALYTICAL_ESTIMATE.value
+
+
+def known_label(label) -> str:
+    """``label`` as one of the known labels; anything else is an estimate."""
+    text = str(getattr(label, "value", label) or "").strip()
+    return text if text in EVIDENCE_RANK else FALLBACK_LABEL
+
+
+def weakest(*labels: str) -> str:
+    """The lowest-ranked label; no labels, or only unknown ones, is an estimate."""
+    known = [known_label(label) for label in labels]
+    if not known:
+        return FALLBACK_LABEL
+    return min(known, key=lambda label: EVIDENCE_RANK[label])
+
+
+def short_label(label: str) -> str:
+    """The badge text for ``label`` ("1-D model", "3-D BEM", ...)."""
+    return SHORT_LABELS[known_label(label)]
+
+
+def labelled(value, unit: str, evidence: str) -> dict:
+    """One number with its unit, its evidence label and the badge the UI shows.
+
+    A NaN, an infinity or something that is not a number becomes ``None``: a
+    non-finite value is an unknown, and printing it as if it were a result is how
+    "nan dB" reached the report (audit U8).
+    """
+    label = known_label(evidence)
+    try:
+        number = float(value) if value is not None else None
+    except (TypeError, ValueError):
+        number = None
+    if number is not None and not math.isfinite(number):
+        number = None
+    return {"value": number, "unit": str(unit),
+            "evidence": label, "badge": SHORT_LABELS[label]}
 
 
 def now_utc() -> str:
