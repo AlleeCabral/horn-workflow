@@ -262,15 +262,18 @@
   function staticPane(view) {
     // A file:// page has no host to list the other runs, but the model still
     // knows the one it was written for: show it, and say what needs the host.
+    // Same two columns as the live page, so the layout is the mockup's either way.
     var diary = view.diary || {};
-    var box = el('div', { class: 'diary' }, [
+    var box = el('div', { class: 'diary' }, []);
+    var side = el('div', { class: 'diary-side', 'aria-label': 'Timeline' }, []);
+    var main = el('div', { class: 'diary-main', 'aria-label': 'Comparison' }, [
       el('div', { class: 'placeholder',
         text: 'Comparing runs and adding a note need the local host: open this '
               + 'run with python3 -m hornflow.app.' })
     ]);
     var card = currentCard(diary.current);
-    if (card) { box.appendChild(card); }
-    box.appendChild(el('div', { class: 'chart-title', text: 'This run' }));
+    if (card) { side.appendChild(card); }
+    side.appendChild(el('div', { class: 'chart-title', text: 'Timeline' }));
     var list = el('div', { class: 'diary-list' });
     (diary.timeline || []).forEach(function (row) {
       list.appendChild(timelineRow(row, false));
@@ -279,7 +282,9 @@
       list.appendChild(el('div', { class: 'muted',
         text: 'This page carries no run of its own.' }));
     }
-    box.appendChild(list);
+    side.appendChild(list);
+    box.appendChild(side);
+    box.appendChild(main);
     return box;
   }
 
@@ -290,23 +295,29 @@
     view = state.view || window.HornflowView || {};
     while (host.firstChild) { host.removeChild(host.firstChild); }
     if (view.host !== 'local') { host.appendChild(staticPane(view)); return; }
+    // Two columns, as mockup 04-diary: the timeline on the left, the comparison
+    // (what changed, the overlay, the note) on the right.
     var box = el('div', { class: 'diary' }, []);
+    var side = el('div', { class: 'diary-side', 'aria-label': 'Timeline' }, []);
+    var main = el('div', { class: 'diary-main', 'aria-label': 'Comparison' }, []);
     if (state.error) {
-      box.appendChild(el('div', { class: 'bench-status bad', text: state.error }));
+      main.appendChild(el('div', { class: 'bench-status bad', text: state.error }));
     }
     var data = state.data || {};
     var card = currentCard(data.current);
-    if (card) { box.appendChild(card); }
+    if (card) { side.appendChild(card); }
+    side.appendChild(el('div', { class: 'chart-title', text: 'Timeline' }));
     var list = el('div', { class: 'diary-list' });
     (data.timeline || []).forEach(function (row) {
       list.appendChild(timelineRow(row));
     });
-    box.appendChild(el('div', { class: 'chart-title', text: 'Timeline' }));
-    box.appendChild(list);
+    side.appendChild(list);
     var diff = diffTable(state.diff);
-    if (diff) { box.appendChild(diff); }
-    box.appendChild(overlayChart(state.overlay));
-    box.appendChild(noteBox(view));
+    if (diff) { main.appendChild(diff); }
+    main.appendChild(overlayChart(state.overlay));
+    main.appendChild(noteBox(view));
+    box.appendChild(side);
+    box.appendChild(main);
     host.appendChild(box);
   }
 

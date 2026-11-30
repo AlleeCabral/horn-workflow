@@ -62,6 +62,23 @@
     return Number(v).toFixed(digits === undefined ? 1 : digits);
   }
 
+  // A slider value as it reads: an enum is its own name, a number is rounded.
+  function show(v) {
+    if (v === null || v === undefined) { return 'n/a'; }
+    return (typeof v === 'number') ? fmt(v, 2) : String(v);
+  }
+
+  function legend(entries) {
+    var row = el('div', { class: 'chart-legend' });
+    entries.forEach(function (entry) {
+      row.appendChild(el('span', { class: 'legend-item' }, [
+        el('span', { class: 'legend-swatch ' + (entry.cls || '') }),
+        el('span', { text: entry.text })
+      ]));
+    });
+    return row;
+  }
+
   function paneNode() { return document.getElementById('pane-bench'); }
 
   function benchValues(view) { return ((view || {}).bench || {}).values || {}; }
@@ -98,19 +115,21 @@
     state.timer = null;
     var view = state.view;
     if (!view || !view.run || !view.run.run_id) { return; }
+    var runId = view.run.run_id;
     var seq = state.seq + 1;
     state.seq = seq;
-    post('/api/preview', { run_id: view.run.run_id, overrides: state.overrides })
+    post('/api/preview', { run_id: runId, overrides: state.overrides })
       .then(function (out) {
-        // A slower, older answer must never overwrite a newer curve.
-        if (seq <= state.drawn) { return; }
+        // A slower, older answer must never overwrite a newer curve, and an answer
+        // for the previous run must never paint on this one.
+        if (state.runId !== runId || seq <= state.drawn) { return; }
         state.drawn = seq;
         state.result = out;
         state.error = null;
         paint();
       })
       .catch(function (err) {
-        if (seq <= state.drawn) { return; }
+        if (state.runId !== runId || seq <= state.drawn) { return; }
         state.drawn = seq;
         state.result = null;
         state.error = err.message;
@@ -263,26 +282,103 @@
     while (box.firstChild) { box.removeChild(box.firstChild); }
     var ghost = (state.view || {}).curves;
     var live = state.result && state.result.curves;
-    var series = [];
-    if (ghost) {
-      series.push({ name: 'saved run', y: ghost.spl_db, style: 'ghost',
-                    tone: 'ghost' });
-    }
-    if (live) {
-      series.push({ name: 'preview', y: live.spl_db, style: 'solid',
-                    tone: 'model' });
-    }
-    box.appendChild(el('div', { class: 'chart-title', text: 'On-axis level (dB)' }));
-    if (series.length && window.HornflowCharts) {
-      window.HornflowCharts.line(box, {
-        x: (live || ghost).f_hz, xLog: true,
-        xLabel: 'Frequency (Hz)', yLabel: 'Level (dB)',
-        band: (ghost || live).band_hz, series: series, hLines: []
-      });
-    } else {
+    var source = live || ghost;
+    if (!source) {
+      box.appendChild(el('div', { class: 'chart-title', text: 'On-axis level (dB)' }));
       box.appendChild(el('div', { class: 'muted',
         text: 'Move a slider to see the preview curve.' }));
+      return;
     }
+    var series = [];
+    if (ghost) {
+      series.push({ name: 'ghost: the run as saved', y: ghost.spl_db,
+                    style: 'ghost', tone: 'ghost' });
+    }
+    if (live) {
+      series.push({ name: 'this tweak', y: live.spl_db, style: 'solid',
+                    tone: 'model' });
+    }
+    var band = source.band_hz;
+    box.appendChild(el('div', { class: 'chart-title', text: 'On-axis level (dB)' }));
+    box.appendChild(legend([
+      { cls: 'model', text: 'this tweak' },
+      { cls: 'ghost', text: 'ghost: the run as saved' },
+      { cls: 'band', text: 'your band ' + (band ? band[0] + ' to ' + band[1]
+                                                 : 'n/a') + ' Hz' }
+    ]));
+    if (window.HornflowCharts) {
+      window.HornflowCharts.line(box, {
+        x: source.f_hz, xLog: true,
+        xLabel: 'Frequency (Hz)', yLabel: 'Level (dB)',
+        band: band, series: series, hLines: []
+      });
+    }
+  }
+
+  // Cone travel against Xmax, with and without the high-pass: the one chart that
+  // says whether this tweak is safe to drive (mockup 01-bench).
+  function paintTravel(box) {
+    while (box.firstChild) { box.removeChild(box.firstChild); }
+    var ghost = (state.view || {}).curves;
+    var live = state.result && state.result.curves;
+    var source = live || ghost;
+    box.appendChild(el('div', { class: 'chart-title',
+                                text: 'Cone travel (one-way peak, mm)' }));
+    if (!source) {
+      box.appendChild(el('div', { class: 'muted', text: 'No travel curve in this run.' }));
+      return;
+    }
+    var series = [];
+    if (source.excursion_peak_hp_mm) {
+      series.push({ name: 'with high-pass', y: source.excursion_peak_hp_mm,
+                    style: 'solid', tone: 'model' });
+      box.appendChild(legend([{ cls: 'model', text: 'with high-pass' },
+                              { cls: 'ghost', text: 'without' }]));
+    }
+    series.push({ name: 'without the high-pass', y: source.excursion_peak_mm,
+                  style: 'ghost', tone: 'ghost' });
+    var hLines = [];
+    if (typeof source.xmax_one_way_peak_mm === 'number') {
+      hLines.push({ y: source.xmax_one_way_peak_mm,
+                    label: 'Xmax ' + fmt(source.xmax_one_way_peak_mm, 2) + ' mm',
+                    tone: 'xmax' });
+    }
+    if (window.HornflowCharts) {
+      window.HornflowCharts.line(box, {
+        x: source.f_hz, xLog: true, band: source.band_hz,
+        xLabel: 'Frequency (Hz)', yLabel: 'Travel (mm)',
+        series: series, hLines: hLines
+      });
+    }
+  }
+
+  // What this tweak changed, in the sliders' own words: the labels and the run's
+  // values come from the model, the comparison is formatting.
+  function paintChanges(node) {
+    while (node.firstChild) { node.removeChild(node.firstChild); }
+    var view = state.view || {};
+    var run = view.run || {};
+    node.appendChild(el('div', { class: 'chart-title',
+      text: 'What changed against ' + (run.run_id || 'the saved run') }));
+    var applied = (state.result && state.result.overrides) || {};
+    var keys = Object.keys(applied).sort();
+    if (!keys.length) {
+      node.appendChild(el('div', { class: 'muted',
+        text: state.result ? 'Nothing: every slider is where the run left it.'
+                           : 'No preview yet.' }));
+      return;
+    }
+    var sliders = (view.bench || {}).sliders || {};
+    var values = benchValues(view);
+    var list = el('ul', { class: 'bench-changes-list' });
+    keys.forEach(function (key) {
+      var spec = sliders[key] || {};
+      var unit = spec.unit ? ' ' + spec.unit : '';
+      list.appendChild(el('li', { text: (spec.label || key) + ': ' +
+                                        show(values[key]) + unit + ' -> ' +
+                                        show(applied[key]) + unit }));
+    });
+    node.appendChild(list);
   }
 
   function paint() {
@@ -290,7 +386,9 @@
     if (!nodes) { return; }
     paintStatus(nodes.status);
     paintReadout(nodes.readout);
-    paintChart(nodes.chart);
+    paintChart(nodes.level);
+    paintTravel(nodes.travel);
+    paintChanges(nodes.changes);
     Object.keys(nodes.rows).forEach(function (key) { nodes.rows[key].show(); });
   }
 
@@ -304,8 +402,6 @@
       rows[key] = row(key, bench.sliders[key]);
       controls.appendChild(rows[key].node);
     });
-    box.appendChild(controls);
-
     var resetBtn = el('button', { class: 'btn', type: 'button', text: 'Reset' });
     resetBtn.addEventListener('click', function () { reset(); });
     var save = el('button', { class: 'btn', type: 'button',
@@ -330,17 +426,43 @@
       save.setAttribute('title',
         'Saving a variant as a new run arrives next (HORN-56).');
     }
-    box.appendChild(el('div', { class: 'bench-actions' }, [resetBtn, save]));
+    // Two columns, as the mockup: the Tune panel on the left, and on the right the
+    // tiles, the level chart, the cone travel and what this tweak changed.  Every
+    // number is the model's; this file only places them.
+    var tune = el('aside', { class: 'bench-tune', 'aria-label': 'Tune' }, [
+      el('div', { class: 'bench-tune-head' }, [
+        el('h2', { class: 'bench-title', text: 'Tune' }),
+        el('span', { class: 'chip optional', text: 'live 1-D preview' })
+      ]),
+      controls,
+      el('div', { class: 'bench-actions' }, [resetBtn, save])
+    ]);
 
     var status = el('div', { class: 'muted bench-status', id: 'bench-status' });
     var readout = el('div', { class: 'muted bench-readout', hidden: 'hidden' });
-    var chart = el('div', { class: 'charts' });
-    box.appendChild(status);
-    box.appendChild(readout);
-    box.appendChild(chart);
+    var level = el('div', { class: 'chart-box', 'role': 'group',
+                           'aria-label': 'Level' });
+    var travel = el('div', { class: 'chart-box', 'role': 'group',
+                            'aria-label': 'Cone travel' });
+    var changes = el('div', { class: 'chart-box bench-changes',
+                              'role': 'group', 'aria-label': 'What changed' });
+    var main = el('div', { class: 'bench-main' }, []);
+    if (window.HornflowResults && window.HornflowResults.tiles) {
+      main.appendChild(window.HornflowResults.tiles(view));
+    }
+    main.appendChild(status);
+    main.appendChild(readout);
+    main.appendChild(level);
+    main.appendChild(travel);
+    main.appendChild(changes);
+
+    box.appendChild(tune);
+    box.appendChild(main);
     pane.appendChild(box);
     state.nodes = { pane: pane, rows: rows, status: status, readout: readout,
-                    chart: chart };
+                    level: level, travel: travel, changes: changes };
+    // The mockup's bench opens with a curve on it, so one preview runs on load.
+    if (!Object.keys(state.overrides).length) { schedule(); }
   }
 
   function render(pane, view) {

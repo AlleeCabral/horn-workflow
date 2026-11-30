@@ -497,6 +497,35 @@ def test_results_tab_draws_three_charts_and_the_xmax_line(tmp_path, pipeline_run
     assert "On-axis level (dB)" in pane
 
 
+def test_the_bench_is_the_mockup_layout(tmp_path, pipeline_run):
+    """Item 6: Tune on the left; tiles, both charts and the changes on the right."""
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    view["host"] = "local"          # the live pane is the one with the layout
+    pane = _rendered_pane(_dom(_render(tmp_path, view), tab="bench"), "pane-bench")
+
+    assert 'class="bench-tune"' in pane and 'class="bench-main"' in pane
+    assert pane.count('class="tile"') >= 4
+    assert "On-axis level (dB)" in pane and "Cone travel" in pane
+    assert "chart-legend" in pane and "your band" in pane
+    assert "What changed against " + view["run"]["run_id"] in pane
+
+
+def test_the_diary_puts_the_timeline_beside_the_comparison(tmp_path, pipeline_run):
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    pane = _rendered_pane(_dom(_render(tmp_path, view), tab="diary"), "pane-diary")
+
+    assert 'class="diary-side"' in pane and 'class="diary-main"' in pane
+    assert "Timeline" in pane and "This run" not in pane
+
+
+def test_the_two_column_layout_is_a_desktop_grid():
+    css = CSS.read_text(encoding="utf-8")
+    assert ".bench { grid-template-columns: 320px minmax(0, 1fr); }" in css
+    assert ".diary { grid-template-columns: 360px minmax(0, 1fr); }" in css
+
+
 def test_results_shows_no_acoustic_winner_verbatim(tmp_path):
     _skip_without_browser()
     st = _state()
@@ -680,9 +709,13 @@ def test_bench_resets_overrides_and_the_preview_on_a_run_change(tmp_path,
     pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
                                            script, at_end=True), tab="bench",
                                budget=15000), "pane-bench")
-    assert "No preview yet." in pane
-    assert "118.0" not in pane
+    # A new run carries nothing over: the old override is gone and the bench
+    # previews the new run once, with every slider where it left them (mockup
+    # 01-bench).  The fake answers every preview with 118.0 dB, so the number
+    # proves nothing here; the empty override list does.
     assert 'value="1800"' in pane
+    assert "Nothing: every slider is where the run left it." in pane
+    assert "What changed against run_other" in pane
 
 
 def _stale_script(older, newer):

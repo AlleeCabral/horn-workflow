@@ -183,7 +183,10 @@
     if (note) { pane.appendChild(note); }
   }
 
-  window.HornflowResults = { render: render };
+  // The Bench draws the same tiles as Results, so it uses this renderer rather
+  // than a second copy of the badge and colour rules.
+  window.HornflowResults = { render: render, tiles: tiles,
+                             evidenceClass: evidenceClass };
 
   // Register the pane with the shell's tab registry (app.js defines it).  The
   // registry re-renders when this tab is the one on screen, so the page works
