@@ -116,6 +116,33 @@ def test_headline_names_the_weakest_source(pipeline_run):
     assert badges[-1] == "3-D BEM" and items[-1]["value"] is None
 
 
+def test_every_level_headline_names_its_drive_and_its_distance(pipeline_run):
+    """The same run reads 123.1 dB here and 104.5 dB in the Diary: say why.
+
+    Results is at the gate voltage, the Diary at the simulation voltage, and both
+    at the model's own distance.  A bare number is the whole-phase review's item 4.
+    """
+    state, _run, _params = _run_and_params(pipeline_run)
+    items = headline(state.to_dict(), state.to_dict()["validation"]["excursion"])
+    levels = [item for item in items
+              if item.get("unit") == "dB" and item.get("value") is not None]
+
+    assert len(levels) >= 2
+    for item in levels:
+        assert "V rms" in item["detail"], item
+        assert "1 m" in item["detail"], item
+
+
+def test_the_diary_level_names_its_drive_and_its_distance(pipeline_run):
+    from hornflow.app import diary
+
+    state = load_state_file(pipeline_run / "state.json")
+    head = diary._headline(state.to_dict())
+
+    assert head["spl_mean_db"] is not None
+    assert head["spl_mean_label"] == "at 2.83 V, 1 m"
+
+
 def test_a_first_run_view_has_no_curves():
     v = V.first_run_view()
     assert v["curves"] is None and v["headline"] == []
