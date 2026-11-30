@@ -67,22 +67,63 @@ def test_unknown_key_is_rejected(tmp_path):
     ("driver.Mms", float("nan"), "must be finite"),
     ("simulation.observation_distance", 0, "must be > 0"),
     ("simulation.half_space", "false", "must be true or false"),
+    ("driver.ExpoLe", -1.0, "must be >= 0"),
 ])
 def test_bad_values_are_rejected(tmp_path, path, value, msg):
     with pytest.raises(ConfigError, match=msg):
         config.load(_copy_def(tmp_path, _set(path, value)))
 
 
+@pytest.mark.parametrize("path", ["driver.ExpoLe", "driver.rear_q", "ath.le"])
+def test_every_numeric_value_of_a_known_key_is_checked_for_finiteness(tmp_path, path):
+    """``ExpoLe: .nan`` passed straight into the physics: no numeric set held it.
+
+    The reviewer's probe: a NaN is never a definition the tool can honour, so a
+    key that carries a number is checked whatever list it is on.
+    """
+    with pytest.raises(ConfigError, match="must be finite"):
+        config.load(_copy_def(tmp_path, _set(path, float("nan"))))
+
+
+@pytest.mark.parametrize("path", ["simulation.segments", "simulation.n_frequencies",
+                                  "ath.mesh.angular_segments"])
+def test_an_integer_field_rejects_a_fraction(tmp_path, path):
+    """``segments: 200.5`` was silently truncated by ``int()``."""
+    with pytest.raises(ConfigError, match="whole number"):
+        config.load(_copy_def(tmp_path, _set(path, 200.5)))
+
+
+@pytest.mark.parametrize("path,value,msg", [
+    ("target.f_high", 40.0, "target.f_low must be below target.f_high"),
+    ("horn.profile", "expo", "horn.profile must be one of"),
+    ("driver.Xmax_convention", "sideways", "unknown Xmax convention"),
+])
+def test_a_rule_the_dataclass_owns_is_a_clean_cli_error(tmp_path, capsys, path, value, msg):
+    """A two-field rule or a closed enum used to print a traceback and exit 1.
+
+    ``f_high < f_low``, ``profile: expo`` and ``Xmax_convention: sideways`` all
+    raised plain ``ValueError`` out of ``build()``, past the CLI's
+    ``except ConfigError``.  They are definition errors like any other.
+    """
+    p = _copy_def(tmp_path, _set(path, value))
+    rc = cli.main([str(p), "--out", str(tmp_path / "runs")])
+    assert rc == 2
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 1 and err[0].startswith("error:"), err
+    assert msg in err[0]
+    assert not (tmp_path / "runs").exists()
+
+
 def test_the_cli_names_the_first_error_and_counts_the_rest(tmp_path):
-    """Every problem is counted; the first one is the line the user reads."""
+    """Every problem is counted; the whole report is one line (review of #19)."""
     edit = _set("simulation.observation_distance", 0)
     p = _copy_def(tmp_path, lambda d: (edit(d), d["horn"].update(lenght=1500)))
     with pytest.raises(ConfigError) as info:
         config.load(p)
     assert len(info.value.errors) == 2
     lines = config.error_lines(info.value)
-    assert lines[0] == f"error: {info.value.errors[0]}"
-    assert lines[1] == "(+1 more)"
+    assert lines == [f"error: {info.value.errors[0]} (+1 more)"]
+
 
 
 def test_both_example_definitions_load():

@@ -83,9 +83,18 @@ POSITIVE = {
 
 # numbers that may be zero but not negative
 NON_NEGATIVE = {
-    "driver.Le", "driver.rear_volume", "horn.throat_angle",
+    "driver.Le", "driver.ExpoLe", "driver.rear_volume", "horn.throat_angle",
     "ath.mesh.interface_offset", "ath.abec.sim_type", "ath.abec.sim_profile",
     "ath.abec.abscissa",
+}
+
+# numbers that must be whole: a fraction would be truncated by int() somewhere
+INTEGER_KEYS = {
+    "simulation.segments", "simulation.n_frequencies",
+    "ath.mesh.angular_segments", "ath.mesh.length_segments",
+    "ath.mesh.throat_resolution", "ath.mesh.mouth_resolution",
+    "ath.mesh.interface_resolution", "ath.mesh.subdomain_slices",
+    "ath.mesh.quadrants", "ath.abec.num_frequencies",
 }
 
 # numbers where the string "auto" is meaningful (None in the dataclass)
@@ -118,10 +127,10 @@ def error_lines(exc) -> list[str]:
     """
     errors = getattr(exc, "errors", None)
     if errors:
-        lines = [f"error: {errors[0]}"]
+        first = errors[0]
         if len(errors) > 1:
-            lines.append(f"(+{len(errors) - 1} more)")
-        return lines
+            first = f"{first} (+{len(errors) - 1} more)"
+        return [f"error: {first}"]
     return ["error: " + " ".join(str(exc).split())]
 
 
@@ -176,6 +185,11 @@ def _validate_block(section: str, block) -> list[str]:
             errors += _check_bool(dotted, value)
         elif dotted in NUMBER_KEYS:
             errors += _check_number(dotted, value)
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            # a known key that carries a number is checked for finiteness even
+            # when no numeric set names it: `ExpoLe: .nan` used to pass (P12)
+            if not math.isfinite(float(value)):
+                errors.append(f"'{dotted}': must be finite (got {value!r})")
     return errors
 
 
@@ -210,6 +224,8 @@ def _check_number(dotted: str, value) -> list[str]:
     if not math.isfinite(float(value)):
         return [f"'{dotted}': must be finite (got {value!r})"]
     errors = []
+    if dotted in INTEGER_KEYS and float(value) != int(float(value)):
+        errors.append(f"'{dotted}': must be a whole number (got {value!r})")
     low, high, message = RANGE_HINTS.get(dotted, (None, None, ""))
     if (low is not None and value < low) or (high is not None and value > high):
         errors.append(f"'{dotted}': {value:g} {message}")

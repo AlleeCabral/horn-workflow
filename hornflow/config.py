@@ -371,7 +371,15 @@ def load(path: str | Path, overrides: dict | None = None, *,
     errors = validate_raw(raw)
     if errors:
         raise ConfigError(errors)
-    return build(raw, source_path=path, snapshot=snapshot)
+    try:
+        return build(raw, source_path=path, snapshot=snapshot)
+    except ConfigError:
+        raise
+    except ValueError as exc:
+        # A rule that needs two fields at once (f_high > f_low) or a closed enum
+        # (profile, Xmax_convention) lives in the dataclass and raises ValueError.
+        # It is a definition error like any other, not a traceback (review of #19).
+        raise ConfigError([str(exc)]) from None
 
 
 def driver_reference(source_path: str | Path) -> str | None:
