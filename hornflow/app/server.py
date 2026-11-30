@@ -23,7 +23,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from .actions import ApiError, AppActions, safe_under
 
@@ -48,6 +48,12 @@ def _split_host(value: str) -> tuple[str, str]:
         return name, (rest[1:] if rest.startswith(":") else "")
     name, sep, port = value.partition(":")
     return name, (port if sep else "")
+
+
+def _first(query: dict, key: str) -> str | None:
+    """The first value of a query parameter, or ``None``."""
+    values = (query or {}).get(key) or []
+    return values[0] if values else None
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -152,10 +158,11 @@ class _Handler(BaseHTTPRequestHandler):
 
     # --------------------------------------------------------------- routes
     def do_GET(self):                                  # noqa: N802 - stdlib name
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path, query = parsed.path, parse_qs(parsed.query)
         try:
             self._guard(json_body=False)
-            return self._handle_get(path)
+            return self._handle_get(path, query)
         except ApiError as exc:
             return self._json(exc.to_dict(), exc.status)
         except Exception as exc:                        # noqa: BLE001
@@ -179,11 +186,21 @@ class _Handler(BaseHTTPRequestHandler):
             "code": "internal",
             "message": "the server hit an internal error; see the server log"}}, 500)
 
-    def _handle_get(self, path: str):
+    def _handle_get(self, path: str, query: dict | None = None):
+        query = query or {}
         if path == "/api/health":
             return self._json({"ok": True})
         if path == "/api/view":
             return self._json(self.actions.view())
+        if path == "/api/diary":
+            return self._json(self.actions.diary())
+        if path == "/api/diary/diff":
+            return self._json(self.actions.diary_diff(_first(query, "a"),
+                                                      _first(query, "b")))
+        if path == "/api/diary/overlay":
+            ids = [part for part in str(_first(query, "ids") or "").split(",")
+                   if part.strip()]
+            return self._json(self.actions.diary_overlay(ids))
         if path == "/api/progress":
             return self._json(self.actions.progress())
         if path == "/api/definitions":
@@ -213,6 +230,12 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/api/preview":
             out = self.actions.preview(run_id=body.get("run_id"),
                                        overrides=body.get("overrides") or {})
+
+
+
+        elif path == "/api/diary/note":
+            out = self.actions.diary_note(run_id=body.get("run_id"),
+                                          text=body.get("text"))
         elif path == "/api/decision":
             out = self.actions.decision(run_id=body.get("run_id"),
                                         kind=body.get("kind"),
