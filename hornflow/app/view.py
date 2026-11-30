@@ -715,8 +715,11 @@ def _recipe_path(bem: dict):
 
 def _import_panel(bem: dict, state: dict, export_dir) -> dict:
     run = state.get("run") or {}
+    inputs = run.get("inputs") or {}
     export = bem.get("export_dir") or (str(export_dir) if export_dir else None)
-    input_path = run.get("input_path") or "<definition.yaml>"
+    # The command is pasted by the owner: name the definition the run carries,
+    # not the absolute path of the machine that made it (HORN-66).
+    input_path = inputs.get("definition") or run.get("input_path") or "<definition.yaml>"
     command = None
     if export:
         command = f"python3 -m hornflow.cli {input_path} --bem-import {export}"
