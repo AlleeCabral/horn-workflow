@@ -28,8 +28,10 @@ def build_limit_impacts(params, master, feasibility=None) -> list:
         ),
         LimitImpact(
             name="Depth / path budget",
-            value=f"{h.length*1e3 if h.length else 0:.0f} mm",
-            status=LimitStatus.ACTIVE.value,
+            # 'auto' means the tool chose the path: never "0 mm, ACTIVE" (S11)
+            value=(f"{h.length*1e3:.0f} mm" if h.length is not None else "auto"),
+            status=(LimitStatus.ACTIVE.value if h.length is not None
+                    else LimitStatus.UNCERTAIN.value),
             positive="Caps the enclosure footprint and enables a folded layout.",
             negative="A short path raises the cut-off and reduces low-frequency loading.",
             physical_reason="Horn loading needs roughly a quarter wavelength of path "

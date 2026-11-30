@@ -611,11 +611,13 @@ def piston_q(ka, half_space: bool = True) -> np.ndarray:
     low-frequency limit is omnidirectional: Q -> 1 (DI 0 dB).  The baffled
     formula clamped to Q >= 1 answered 3 dB here, which is the error the audit
     calls P4.  There is no closed form for the unbaffled piston across ka, so
-    this is a screening approximation: ``Q = 1 + (ka)^2`` for ``ka < 1``, which
-    is the free-space limit at low ka and meets the baffled curve at
-    ``ka = 1``, where the baffled expression takes over.  Source for the
-    limits: Beranek, Acoustics (1954), ch. 4, piston radiation; cf. the DI
-    discussion in Part 2.  ANALYTICAL_ESTIMATE, not a BEM replacement.
+    this is a screening approximation: ``Q = 1 + (Qb(1) - 1) * (ka)^2`` for
+    ``ka < 1``, where ``Qb(1)`` is the baffled value at ``ka = 1``.  It reaches
+    the free-space limit at low ka and meets the baffled curve exactly at
+    ``ka = 1``, where the baffled expression takes over, so the DI has no step
+    there (``Q = 1 + (ka)^2`` met it 0.73 dB low).  Source for the limits:
+    Beranek, Acoustics (1954), ch. 4, piston radiation; cf. the DI discussion
+    in Part 2.  ANALYTICAL_ESTIMATE, not a BEM replacement.
     """
     ka = np.atleast_1d(np.asarray(ka, dtype=float))
     safe = np.maximum(ka, 1e-12)
@@ -623,7 +625,8 @@ def piston_q(ka, half_space: bool = True) -> np.ndarray:
     baffled = np.maximum(safe ** 2 / np.maximum(zr, 1e-12), 2.0)
     if half_space:
         return baffled
-    free = 1.0 + safe ** 2
+    qb1 = max(1.0 / (1.0 - float(special.j1(2.0))), 2.0)   # baffled Q at ka = 1
+    free = 1.0 + (qb1 - 1.0) * safe ** 2
     return np.where(safe < 1.0, free, baffled)
 
 

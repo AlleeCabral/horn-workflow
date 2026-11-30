@@ -172,18 +172,28 @@ class Pipeline:
             "electrical": {"voltage_vrms": p.simulation.voltage},
             "manufacturing": {"method": "additive+plywood"},
         }
+        # an unanswered limit is null with status UNKNOWN: a 0 would read as a
+        # value the user gave, and FIXED would claim they fixed it (S11)
+        depth_mm = None if p.horn.length is None else p.horn.length * 1e3
+        mouth_area_cm2 = None if p.horn.mouth_area is None else p.horn.mouth_area * 1e4
+        xmax_mm = None if drv.Xmax is None else drv.Xmax * 1e3
         self._constraint_list = [
             Constraint("passband_low_hz", p.target.f_low, "Hz", InputStatus.FIXED.value),
             Constraint("passband_high_hz", p.target.f_high, "Hz", InputStatus.FIXED.value),
-            Constraint("depth_mm", (p.horn.length or 0) * 1e3, "mm", InputStatus.FIXED.value),
-            Constraint("mouth_area_cm2", (p.horn.mouth_area or 0) * 1e4, "cm^2",
-                       InputStatus.PREFERRED.value),
+            Constraint("depth_mm", depth_mm, "mm",
+                       InputStatus.FIXED.value if depth_mm is not None
+                       else InputStatus.UNKNOWN.value),
+            Constraint("mouth_area_cm2", mouth_area_cm2, "cm^2",
+                       InputStatus.PREFERRED.value if mouth_area_cm2 is not None
+                       else InputStatus.UNKNOWN.value),
             Constraint("mouth_aspect", p.horn.mouth_aspect, "", InputStatus.PREFERRED.value),
             Constraint("rear_volume_cm3", p.driver.rear_volume * 1e6, "cm^3",
                        InputStatus.FIXED.value),
             Constraint("drive_voltage_vrms", p.simulation.voltage, "V",
                        InputStatus.PREFERRED.value),
-            Constraint("Xmax_mm", (p.driver.Xmax or 0) * 1e3, "mm", InputStatus.FIXED.value),
+            Constraint("Xmax_mm", xmax_mm, "mm",
+                       InputStatus.FIXED.value if xmax_mm is not None
+                       else InputStatus.UNKNOWN.value),
         ]
         return "passed"
 

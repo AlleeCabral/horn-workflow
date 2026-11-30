@@ -198,6 +198,18 @@ def test_directivity_helpers():
     di_half = float(theory.piston_di(0.01, half_space=True)[0])
     check("piston DI(half space) -> 3.01 dB for ka -> 0", abs(di_half - 3.0103) < 0.05,
           f"DI = {di_half:.4f} dB")
+    # the free-space approximation hands over to the baffled curve at ka = 1, so
+    # it must not step there: Q = 1 + ka^2 met it 0.73 dB low (review of #18).
+    grid = np.logspace(np.log10(0.2), np.log10(3.0), 20001)
+    di_grid = theory.piston_di(grid, half_space=False)
+    max_step = float(np.max(np.abs(np.diff(di_grid))))
+    check("piston DI(free space) has no step at the ka = 1 hand-over", max_step < 0.01,
+          f"max step {max_step:.4f} dB over ka 0.2 to 3")
+    q_free_one = float(theory.piston_q(np.array([1.0]), half_space=False)[0])
+    q_half_one = float(theory.piston_q(np.array([1.0]), half_space=True)[0])
+    check("the free-space curve meets the baffled curve at ka = 1",
+          close(q_free_one, q_half_one, 1e-9),
+          f"{q_free_one:.6f} vs {q_half_one:.6f}")
 
 
 def test_driver_electrical():
