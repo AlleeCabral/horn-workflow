@@ -122,11 +122,10 @@ def test_a_first_run_has_no_completed_stage():
 
 
 def test_evidence_beats_the_lock_on_a_real_run():
-    """The four engineering stages have run, so they are complete, not locked."""
+    """The engineering stages have run, so they are complete, not locked."""
     label = _run_view()
     rows = {r["id"]: r for r in label["workflow_stages"]}
-    for sid in ("architecture_selection", "acoustic_design", "verification_bem",
-                "final_decision"):
+    for sid in ("architecture_selection", "acoustic_design", "verification_bem"):
         assert rows[sid]["complete"] is True, sid
         assert rows[sid]["locked"] is False, sid
         assert rows[sid]["status"] == "complete", sid
@@ -135,7 +134,10 @@ def test_evidence_beats_the_lock_on_a_real_run():
     for sid in ("project_deployment", "driver_provenance", "safety_limits",
                 "acoustic_target", "envelope_manufacturing"):
         assert rows[sid]["status"] == "needs_input", sid
-    assert label["current_state"]["stages_complete"] == 4
+    # the last stage is done when the decision is recorded, not when its gates
+    # passed: without a decision there is nothing to hand over (audit S8)
+    assert rows["final_decision"]["status"] != "complete"
+    assert label["current_state"]["stages_complete"] == 3
 
 
 def test_stage_answer_counts_match_the_groups_they_own():
@@ -447,4 +449,19 @@ def test_rendered_dom_marks_locked_stages_with_a_reason(tmp_path):
         assert r["locked_reason"] in dom, r["id"]
         assert r["open_by_default"] is False
     assert ">locked<" in dom
+
+def test_ui_never_reads_verdict_field():
+    """The page renders the model's label, tone and allowed set (S9, S10).
+
+    Task 14's owner scope: ``app.js`` stops deriving verdicts.  It used to read
+    ``outcome.verdict`` (a field that does not exist, so the accept button never
+    appeared) and to build its own banner from ``outcome.bem``.
+    """
+    js = (ROOT / "hornflow" / "viz" / "viewer" / "ui" / "app.js").read_text(
+        encoding="utf-8")
+    assert ".verdict" not in js
+    assert "oc.allowed_decisions" in js
+    assert "oc.label" in js and "oc.tone" in js
+    assert "s === 'closed_rejected'" in js
+    assert "'Imported and compared: BEM_VALIDATED'" not in js
 

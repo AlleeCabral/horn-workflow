@@ -111,6 +111,11 @@ def main(argv=None) -> int:
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
+        # The import changed state.json; refresh the two artifacts that project it
+        # (the workflow no longer imports the app to do this).
+        from .app import emit
+
+        emit.refresh_run(run_dir)
         v = res["validation"]
         stored_state = res.get("stored_state")
         for c in v["checks"]:
