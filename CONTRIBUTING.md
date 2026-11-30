@@ -13,6 +13,9 @@ commit while `HEAD` is `main`. Enable it once per clone:
 git config core.hooksPath .githooks
 ```
 
+The working rules are in `.clinerules/`, and the Cline skills they name are
+installed with `bash tools/setup_cline_superpowers.sh`.
+
 ## Branches
 
 ```bash
