@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 import yaml
 
-from ..domain.evidence import short_label
+from ..domain.evidence import known_label, short_label
 from ..io.state_store import load_state_file
 from ..workflow import decisions
 from . import curves as _curves
@@ -82,16 +83,22 @@ def _headline(state: dict) -> dict:
 
 
 def _badges(state: dict) -> list:
-    """What the run's numbers rest on: evidence, BEM state, and any decision."""
+    """What the run's numbers rest on: evidence, BEM state, and any decision.
+
+    The evidence is the simulation run's own fidelity.  ``best_overall.fidelity``
+    is the architecture enum (``ONE_DIMENSIONAL``), which the evidence ranking
+    does not know, so reading it badged every 1-D run as an estimate (batch A
+    verdict, #29).
+    """
     out = []
-    best = (state.get("final_recommendations") or {}).get("best_overall") or {}
-    evidence = best.get("fidelity")
+    runs = state.get("simulation_runs") or []
+    evidence = (runs[0] or {}).get("fidelity") if runs else None
     if evidence is None:
-        runs = state.get("simulation_runs") or []
-        evidence = (runs[0] or {}).get("fidelity") if runs else None
+        evidence = ((state.get("final_recommendations") or {}).get("best_overall")
+                    or {}).get("fidelity")
     if evidence:
         out.append({"kind": "evidence", "text": short_label(evidence),
-                    "evidence": evidence})
+                    "evidence": known_label(evidence)})
     bem_state = str(((state.get("validation") or {}).get("bem_manual") or {})
                     .get("state") or "")
     if bem_state:
@@ -104,8 +111,34 @@ def _badges(state: dict) -> list:
 
 
 def _last_note(state: dict) -> str:
+    """The newest note on this run as text, or an empty string when it has none.
+
+    A note is an event ``note`` in the decision log.  The newest one with text
+    wins, so a textless note written by older code cannot blank the row, and the
+    timeline can always render the field without checking for ``None`` (batch A
+    verdict: this returned ``None`` for every run).
+    """
     notes = [entry for entry in (state.get("decision_log") or [])
              if str(entry.get("event") or "") == "note"]
+    for entry in reversed(notes):
+        text = str(entry.get("text") or "").strip()
+        if text:
+            return text
+    return ""
+
+
+def _created_utc(state: dict, run_id: str) -> str | None:
+    """When the run started: the state's own stamp, else the stamp in the run id."""
+    value = (state.get("run") or {}).get("created_utc")
+    if value:
+        return str(value)
+    match = re.match(r"run_(\d{8}T\d{6})([+-]\d{4})_", str(run_id))
+    if not match:
+        return None
+    stamp, offset = match.group(1), match.group(2)
+    return (f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}T"
+            f"{stamp[9:11]}:{stamp[11:13]}:{stamp[13:15]}"
+            f"{offset[:3]}:{offset[3:]}")
 
 
 def timeline(run_root) -> list:
@@ -119,7 +152,7 @@ def timeline(run_root) -> list:
         run = state.get("run") or {}
         rows.append({
             "run_id": run_dir.name,
-            "created_utc": run.get("created_utc"),
+            "created_utc": _created_utc(state, run_dir.name),
             "status": str(run.get("status") or "completed"),
             "label": _label(state),
             "headline": _headline(state),
@@ -192,18 +225,35 @@ def diff(run_root, a: str, b: str) -> dict:
     return {"a": a, "b": b, "rows": rows, "code_version": versions, "reason": None}
 
 
-def overlay(run_root, ids: list) -> dict:
-    """One SPL series per run, or a refusal when the grids do not match.
+def _raw_schema(run_dir) -> str:
+    """The schema version as stored on disk.
 
-    Comparing curves on different frequency grids would draw a difference that is
-    an artefact of the grid, so the overlay refuses and says why (plan Review
-    Focus item 3).
+    ``load_state_file`` migrates a file forward, so the loaded state always says
+    the current version; the comparison needs what the file itself says.
+    """
+    try:
+        return str(json.loads((Path(run_dir) / "state.json")
+                              .read_text(encoding="utf-8")).get("schema_version")
+                   or "")
+    except (OSError, ValueError):
+        return ""
+
+
+def overlay(run_root, ids: list) -> dict:
+    """One SPL series per run, or a refusal when the runs cannot be compared.
+
+    The grids are compared raw, at 1e-9 relative, not as the rounded values the
+    chart draws: rounding two different grids to four digits can make them look
+    equal.  Two runs of different schema versions are refused as well, because
+    their stored numbers are not required to mean the same thing (batch A
+    verdict, #29; plan Review Focus item 3).
     """
     from .actions import safe_under
 
     root = Path(run_root)
     series: list = []
     grid: list = []
+    schema: str | None = None
     for run_id in ids:
         run_dir = safe_under(root, run_id)
         state = _state(run_dir)
@@ -212,16 +262,25 @@ def overlay(run_root, ids: list) -> dict:
         runs = state.get("simulation_runs") or []
         if not runs:
             return {"series": [], "refused": f"run {run_id} has no simulation run"}
-        analysis = (state.get("validation") or {}).get("excursion") or {}
-        curve = _curves.curves_from_run(runs[0], None, analysis=analysis)
+        version = _raw_schema(run_dir)
+        if schema is None:
+            schema = version
+        elif version != schema:
+            return {"series": [],
+                    "refused": (f"run {run_id} uses schema {version or 'unknown'} "
+                                f"and the other run uses {schema or 'unknown'}; "
+                                "their numbers are not comparable")}
+        raw = [float(value) for value in (runs[0].get("frequency_hz") or [])]
         if not grid:
-            grid = curve["f_hz"]
-        elif len(curve["f_hz"]) != len(grid) or any(
+            grid = raw
+        elif len(raw) != len(grid) or any(
                 not math.isclose(x, y, rel_tol=1e-9, abs_tol=0.0)
-                for x, y in zip(curve["f_hz"], grid)):
+                for x, y in zip(raw, grid)):
             return {"series": [],
                     "refused": (f"run {run_id} is on a different frequency grid; "
                                 "the curves cannot be shown together")}
+        analysis = (state.get("validation") or {}).get("excursion") or {}
+        curve = _curves.curves_from_run(runs[0], None, analysis=analysis)
         series.append({"run_id": run_id, "f_hz": curve["f_hz"],
                        "spl_db": curve["spl_db"], "evidence": curve["evidence"]})
     return {"series": series, "refused": None}

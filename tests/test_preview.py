@@ -123,3 +123,48 @@ def test_view_offers_bench_sliders_with_current_values(project):
     assert bench["values"]["horn.throat_diameter"] == pytest.approx(260.0, rel=1e-3)
     assert bench["values"]["target.fc"] is not None
     assert bench["values"]["horn.profile"] in P.SLIDERS["horn.profile"]["options"]
+
+
+# ---------------------------------------------------------------------------
+#  batch A verdict, #30: the high-pass sliders, the refusals, bad payloads
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("overrides", [
+    {"simulation.highpass.fc_hz": 45.0},
+    {"simulation.highpass.order": 4},
+])
+def test_a_single_highpass_slider_completes_the_block(project, overrides):
+    """One high-pass slider used to make the strict loader refuse the run."""
+    a = _actions(project)
+    out = a.preview(run_id=a.run_dir.name, overrides=overrides)
+    applied = out["overrides"]
+    assert applied["simulation.highpass.type"] == "butterworth"
+    assert {"simulation.highpass.fc_hz", "simulation.highpass.order"} <= set(applied)
+    for key, value in overrides.items():
+        assert applied[key] == value
+
+
+def test_preview_on_a_corrupt_state_is_a_409(project):
+    a = _actions(project)
+    (a.run_dir / "state.json").write_text("{ broken", encoding="utf-8")
+    with pytest.raises(ApiError) as exc:
+        a.preview(run_id=a.run_dir.name, overrides={})
+    assert exc.value.code == "state_unreadable" and exc.value.status == 409
+
+
+def test_a_corrupt_snapshot_does_not_break_the_view(project):
+    """A broken inputs/definition.yaml is a bench without values, not a 500."""
+    from hornflow.io.state_store import load_state_file, run_input_path
+
+    a = _actions(project)
+    state = load_state_file(a.run_dir / "state.json")
+    run_input_path(a.run_dir, state).write_text("horn: [unclosed\n", encoding="utf-8")
+    view = a.view()
+    assert view["bench"]["values"] == {}
+
+
+@pytest.mark.parametrize("overrides", [[1, 2], "abc", 5])
+def test_a_non_mapping_overrides_payload_is_a_400(project, overrides):
+    a = _actions(project)
+    with pytest.raises(ApiError) as exc:
+        a.preview(run_id=a.run_dir.name, overrides=overrides)
+    assert exc.value.code == "bad_override" and exc.value.status == 400
