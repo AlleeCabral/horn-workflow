@@ -949,6 +949,53 @@ def _diary_stale_script(action, newer_rows, older_rows):
              _json.dumps(older_rows), action)
 
 
+def _diary_late_diff_script(action, rows):
+    """One diff answer that lands 400 ms after the pick that asked for it."""
+    import json as _json
+
+    return """(function () {
+  function reply(body) { return { ok: true, status: 200, json: function () {
+    return Promise.resolve(body); } }; }
+  window.fetch = function (url) {
+    url = String(url);
+    if (url.indexOf('/api/diary/diff') === 0) {
+      return new Promise(function (res) {
+        setTimeout(function () {
+          res(reply({ a: 'run_a', b: 'run_b', reason: null, code_version: {},
+                      rows: %s }));
+        }, 400);
+      });
+    }
+    if (url.indexOf('/api/diary/overlay') === 0) {
+      return Promise.resolve(reply({ series: [] }));
+    }
+    if (url.indexOf('/api/diary') === 0) {
+      return Promise.resolve(reply(%s));
+    }
+    return Promise.resolve({ ok: false, status: 404, json: function () {
+      return Promise.resolve({}); } });
+  };
+  %s
+}());""" % (_json.dumps(rows), _json.dumps(_diary_data()), action)
+
+
+def test_diary_drops_an_answer_when_a_pick_starts_no_comparison(tmp_path,
+                                                               pipeline_run):
+    """HORN-75: a pick that leaves A == B must still invalidate the answer in
+    flight, or an earlier comparison lands on screen as if it described this pick.
+    """
+    _skip_without_browser()
+    action = ("window.HornflowDiary.load().then(function () {"
+              " window.HornflowDiary.pick('a', 'run_a');"
+              " window.HornflowDiary.pick('b', 'run_b');"
+              " window.HornflowDiary.pick('b', 'run_a'); });")
+    rows = [{"key": "horn.length", "a": 1499.0, "b": 1666.0}]
+    html = _render_with(tmp_path, _local_view(pipeline_run),
+                        _diary_late_diff_script(action, rows), at_end=True)
+    pane = _rendered_pane(_dom(html, tab="diary", budget=8000), "pane-diary")
+    assert "1666" not in pane
+
+
 def test_diary_shows_refusal_text_for_mismatched_grids(tmp_path, pipeline_run):
     _skip_without_browser()
     action = ("window.HornflowDiary.load().then(function () {"
