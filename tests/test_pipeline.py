@@ -426,7 +426,92 @@ class _Params:
     source_path = "definition.yaml"
 
 
+# ------------------------------------------------------- report evidence (Task 9)
+def test_report_claim_never_exceeds_weakest_input(pipeline_run):
+    """Every summary bullet ends with its evidence badge (Phase 1 Task 9).
+
+    The architecture sentence names the weakest evidence it compares, so a 1-D
+    run cannot read like a validated result.
+    """
+    import re
+
+    report = (pipeline_run / "deliverables" / "report.md").read_text(encoding="utf-8")
+    summary = report.split("## 2.", 1)[0]
+    bullets = [line for line in summary.splitlines() if line.startswith("* ")]
+    assert bullets
+    badges = r"\[(input|estimate|1-D model|3-D BEM|FEM|measured|structural)\][.]?$"
+    for line in bullets:
+        assert re.search(badges, line), line
+    assert "1-D" in summary
+
+
+def test_estimate_is_never_called_a_result():
+    """A closed-form claim is worded "estimate", never "result" (Task 9)."""
+    from hornflow.architecture import registry
+    from hornflow.reporting import markdown
+
+    scores = registry.score([_Scored("sealed_box", 90.0, 1.0, True,
+                                     fidelity="ANALYTICAL_ESTIMATE")])
+    summary = markdown.render(_ctx(scores)).split("## 2.", 1)[0]
+    assert "estimate" in summary.lower()
+    assert "1-D" not in summary
+    assert "not a simulated result" in summary.lower()
+
+
+def test_a_tie_never_calls_the_preference_pick_best_overall():
+    """On a tie the headline is a preference pick, not a winner (HORN-70)."""
+    from hornflow.architecture import registry
+    from hornflow.reporting import markdown
+
+    scores = registry.score([
+        _Scored("folded_horn", 92.0, 0.0, True),
+        _Scored("sealed_box", 92.2, 0.0, True),
+    ])
+    assert registry.decisive_winner(scores) is None
+    summary = markdown.render(_ctx(scores)).split("## 2.", 1)[0]
+    assert "best overall architecture" not in summary.lower()
+    assert "no acoustic winner" in summary.lower()
+    assert "preference" in summary.lower()
+
+
+def test_the_highpass_recommendation_is_stored_once(pipeline_run):
+    """One record in state.json, read by every reader (HORN-69)."""
+    state = json.loads((pipeline_run / "state.json").read_text(encoding="utf-8"))
+    validation = state["validation"]
+    assert "highpass_recommendation" not in validation
+    assert validation["excursion"]["highpass_recommendation"]
+
+
+def test_input_audit_prints_a_clean_number():
+    """Float noise in section 2 reads as 1, not 1.0000000000000002 (HORN-69)."""
+    from hornflow.reporting.markdown import _cell
+
+    assert _cell(1.0000000000000002) == "1"
+    assert _cell(1452.0) == "1452"
+    assert _cell("as-is") == "as-is"
+    assert _cell(None) == "unknown"
+
+
+def test_the_decisive_winner_is_stored_and_the_summary_carries_the_note(tmp_path):
+    """The pipeline stores its own call; the CLI reads it, not a re-derivation."""
+    s = _run(tmp_path)
+    state = json.loads(Path(s["run_dir"], "state.json").read_text(encoding="utf-8"))
+    stored = state["final_recommendations"]["decisive_winner"]
+    assert stored is None or isinstance(stored, str)
+    assert "best_overall_note" in s
+    assert "no acoustic winner" in (s["best_overall_note"] or "").lower()
+
+
+def test_the_docs_name_the_two_open_audit_followups():
+    """HORN-44 and HORN-47 are findable from the audit, not only Jira (HORN-69)."""
+    audit = (ROOT / "docs" / "audit" / "2026-11-26-hornflow-audit.md").read_text(
+        encoding="utf-8")
+    assert "HORN-44" in audit
+    assert "HORN-47" in audit
+
+
 def _ctx(scores):
+
     """The report context for a scored list, in the shape the orchestrator passes."""
     return {"schema_version": "1.2", "run_id": "probe", "params": _Params(),
             "scores": scores, "best_overall": scores[0] if scores else None}
@@ -435,10 +520,11 @@ def _ctx(scores):
 class _Scored:
     """A minimal ArchitectureResult stand-in for the scoring unit test."""
 
-    def __init__(self, architecture_id, spl_mean_db, spl_variation_db, feasible):
+    def __init__(self, architecture_id, spl_mean_db, spl_variation_db, feasible,
+                 fidelity="ONE_DIMENSIONAL"):
         self.architecture_id = architecture_id
         self.display_name = architecture_id
-        self.fidelity = "ONE_DIMENSIONAL"
+        self.fidelity = fidelity
         self.feasible = feasible
         self.implementation = "wired"
         self.metrics = {"spl_mean_db": spl_mean_db,

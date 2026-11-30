@@ -147,7 +147,11 @@ def main(argv=None) -> int:
     print("")
     print(f"run:        {summary['run_id']}")
     print(f"best folded:{summary['best_folded']}")
-    print(f"best overall:{summary['best_overall']}")
+    note = summary.get("best_overall_note")
+    if note:
+        print(f"best overall:{summary['best_overall']} ({note})")
+    else:
+        print(f"best overall:{summary['best_overall']}")
     print(f"folds:      {summary['n_fold_candidates']} candidates")
     print(f"report:     {summary['report']}")
     print(f"viewer:     {summary['viewer']}")

@@ -4,9 +4,47 @@ from __future__ import annotations
 
 from ..architecture.registry import TIE_TOLERANCE_POINTS as _TIE_TOLERANCE_POINTS
 from ..architecture.registry import decisive_winner as _decisive_winner
+from ..domain.evidence import (EvidenceLabel, short_label, weakest)
 from . import limit_impact
 
 EV = "evidence"
+_ESTIMATE = EvidenceLabel.ANALYTICAL_ESTIMATE.value
+_SCREENING = EvidenceLabel.STRUCTURAL_SCREENING.value
+_INPUT = EvidenceLabel.USER_INPUT.value
+
+# The architecture screen has its own, older vocabulary; the report speaks the
+# evidence language, so the two are mapped here rather than in every caller.
+_FIDELITY_EVIDENCE = {
+    "SCREENING_ONLY": _ESTIMATE,
+    "ONE_DIMENSIONAL": EvidenceLabel.ONE_DIMENSIONAL_SIMULATION.value,
+    "BEM": EvidenceLabel.BEM_SIMULATION.value,
+}
+
+
+def _labels_for(scores) -> list:
+    out = []
+    for s in scores or []:
+        fidelity = s.get("fidelity")
+        if fidelity:
+            out.append(_FIDELITY_EVIDENCE.get(str(fidelity).strip(), fidelity))
+    return out
+
+
+def _badge(labels) -> str:
+    """The badge for the weakest of ``labels``: one number, its honest source."""
+    return short_label(weakest(*(labels or [_ESTIMATE])))
+
+
+def _claim_evidence(labels) -> str:
+    """How a summary may word the evidence behind its comparison.
+
+    A closed-form source is an estimate and never a result; a 1-D run is a 1-D
+    result, and says so (Phase 1 Task 9).
+    """
+    low = weakest(*(labels or [_ESTIMATE]))
+    if low in (_INPUT, _ESTIMATE, _SCREENING):
+        return "an estimate from closed-form inputs, not a simulated result"
+    return f"on {short_label(low)} results only"
 
 
 def _fsig(v, nd=3):
@@ -19,9 +57,16 @@ def _fsig(v, nd=3):
 
 
 def _cell(v):
-    """A table cell: a limit the user did not answer reads "unknown", not "None"."""
+    """A table cell: a limit the user did not answer reads "unknown", not "None".
+
+    A float is printed with six significant figures: a value computed from the
+    definition otherwise shows binary noise (``1.0000000000000002``) beside a
+    number the user typed (HORN-69).
+    """
     if v is None:
         return "unknown"
+    if isinstance(v, float):
+        return f"{v:.6g}"
     return str(v)
 
 
@@ -129,36 +174,53 @@ def render(ctx: dict) -> str:
 
     # 1 -------------------------------------------------------------------
     L += ["## 1. Executive decision", ""]
+    feasible_scores = [s for s in (scores or []) if s.get("feasible")]
+    # The claim compares the leaders, so its evidence is the weakest of those
+    # two, not of every candidate that happened to be screened (Task 9).
+    compared = feasible_scores[:2] or ([best_overall] if best_overall else [])
+    labels = _labels_for(compared)
+    badge = _badge(labels)
+    claim = _claim_evidence(labels)
     if best_folded:
         L.append(f"* **Best folded horn:** `{best_folded.family}` "
-                 f"(fold `{best_folded.fold_id}`), valid={best_folded.valid}.")
+                 f"(fold `{best_folded.fold_id}`), valid={best_folded.valid} "
+                 f"[{badge}].")
     else:
-        L.append("* **Best folded horn:** none produced.")
+        L.append(f"* **Best folded horn:** none produced [{badge}].")
+    decisive = ctx.get("decisive_winner", _decisive_winner(scores))
     if best_overall:
         feasible = [s for s in scores if s.get("feasible")]
         if not feasible:
             L.append("* **Best overall architecture:** none - no feasible candidate "
-                     "passed the hard gates, so there is nothing to recommend.")
+                     f"passed the hard gates, so there is nothing to recommend "
+                     f"[{badge}].")
+        elif decisive is None:
+            top = sorted(feasible, key=lambda s: -(s.get("raw_score") or 0.0))[:2]
+            names = [s.get("display_name") for s in top] + ["", ""]
+            L.append(f"* **Preference pick:** {best_overall.get('display_name')} "
+                     f"(`{best_overall.get('architecture_id')}`, "
+                     f"{best_overall.get('fidelity')}) [{badge}]; No acoustic winner: "
+                     f"{names[0]} and {names[1]} score within "
+                     f"{_TIE_TOLERANCE_POINTS} points, so this pick is listed first "
+                     f"by preference only [{badge}].")
+            L.append(f"* Reasons: weighted score {_fsig(best_overall.get('score'))} "
+                     f"(mean SPL {_fsig(best_overall.get('spl_mean_db'),1)} dB, "
+                     f"variation {_fsig(best_overall.get('spl_variation_db'),1)} dB), "
+                     f"{claim} [{badge}].")
         else:
             L.append(f"* **Best overall architecture:** {best_overall.get('display_name')} "
                      f"(`{best_overall.get('architecture_id')}`, "
-                     f"{best_overall.get('fidelity')}).")
+                     f"{best_overall.get('fidelity')}) [{badge}], {claim}.")
             L.append(f"* Reasons: weighted score {_fsig(best_overall.get('score'))} "
                      f"(mean SPL {_fsig(best_overall.get('spl_mean_db'),1)} dB, "
-                     f"variation {_fsig(best_overall.get('spl_variation_db'),1)} dB).")
-            decisive = _decisive_winner(scores)
-            if decisive is None:
-                top = sorted(feasible, key=lambda s: -(s.get("raw_score") or 0.0))[:2]
-                names = [s.get("display_name") for s in top] + ["", ""]
-                L.append(f"* No acoustic winner: {names[0]} and {names[1]} score within "
-                         f"{_TIE_TOLERANCE_POINTS} points; "
-                         f"{best_overall.get('display_name')} is listed first by "
-                         "preference only.")
-            elif best_overall.get("architecture_id") == "folded_horn" == decisive:
-                L.append("* The folded horn is also the best overall design here.")
+                     f"variation {_fsig(best_overall.get('spl_variation_db'),1)} dB) "
+                     f"[{badge}].")
+            if best_overall.get("architecture_id") == "folded_horn" == decisive:
+                L.append(f"* The folded horn is also the best overall design here "
+                         f"[{badge}].")
             else:
                 L.append("* The folded horn is **not** the best overall design for these "
-                         "constraints; both results are reported below.")
+                         f"constraints; both results are reported below [{badge}].")
     L += ["", "_Evidence: see the labels on every table (USER_INPUT, "
           "ANALYTICAL_ESTIMATE, ONE_DIMENSIONAL_SIMULATION, BEM_SIMULATION)._", ""]
 
