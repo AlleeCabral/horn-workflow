@@ -79,23 +79,35 @@ def _excursion_lines(a: dict) -> list[str]:
                      f"{a['full_range_peak_hz']:.1f} Hz): no warning;")
     rec = a.get("highpass_recommendation") or []
     grid = a.get("grid_hz") or []
-    if rec:
+    feasible = [r for r in rec if r.get("feasible", True)]
+    infeasible = [r for r in rec if not r.get("feasible", True)]
+    if feasible:
         parts = [f"order {int(r['order'])} at {r['fc_hz']:.1f} Hz "
-                 f"(peak {r['peak_mm']:.2f} mm)" for r in rec]
+                 f"(peak {r['peak_mm']:.2f} mm)" for r in feasible]
         line = ("* recommended DSP high-pass (JP150 / ADAU1452 biquads): "
                 + ", ".join(parts))
-        if grid and all(abs(float(r["fc_hz"]) - grid[0]) < 0.05 for r in rec):
-            line += (". The lowest simulated frequency already meets Xmax, so no "
-                     "high-pass cut is needed at this voltage")
+        if grid and all(abs(float(r["fc_hz"]) - grid[0]) < 0.05 for r in feasible):
+            line += (f". The whole simulated range {grid[0]:.0f}-{grid[1]:.0f} Hz "
+                     "already meets Xmax, so no high-pass cut is needed at this "
+                     "voltage")
         L.append(line + ";")
-    else:
+    if infeasible:
+        # a corner that does not keep the driver safe is not a recommendation
+        top = (grid[1] if len(grid) > 1
+               else max(float(r["fc_hz"]) for r in infeasible))
+        orders = " and ".join(f"order {int(r['order'])}" for r in infeasible)
+        L.append(f"* for {orders}: no corner up to {top:.1f} Hz keeps travel "
+                 f"inside Xmax at {v:.1f} V rms; lower amp_max_vrms;")
+    if not rec:
         L.append("* no DSP high-pass recommendation (Xmax is unknown, so there is "
                  "nothing to work against);")
     max_spl = a.get("spl_max_within_xmax_db")
     if max_spl is not None:
+        mean_label = ("full-range mean" if a.get("band") == "full"
+                      else "passband mean")
         L.append(f"* loudest on-axis level at this voltage with excursion at or "
                  f"below Xmax: {max_spl:.1f} dB at "
-                 f"{a['spl_max_within_xmax_hz']:.1f} Hz (passband mean "
+                 f"{a['spl_max_within_xmax_hz']:.1f} Hz ({mean_label} "
                  f"{a['spl_mean_db']:.1f} dB);")
     L += [""]
     return L

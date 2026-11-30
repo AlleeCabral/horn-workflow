@@ -250,8 +250,10 @@ class Simulation:
                     "simulation.highpass.type must be 'butterworth'")
             if int(self.highpass["order"]) != float(self.highpass["order"]):
                 raise ValueError("simulation.highpass.order must be a whole number")
-            if int(self.highpass["order"]) < 1:
-                raise ValueError("simulation.highpass.order must be >= 1")
+            # the ADAU1452 runs each Butterworth section as cascaded biquads, and
+            # above order 8 a section is no longer a practical cascade
+            if not 1 <= int(self.highpass["order"]) <= 8:
+                raise ValueError("simulation.highpass.order must be 1 to 8")
             if float(self.highpass["fc_hz"]) <= 0.0:
                 raise ValueError("simulation.highpass.fc_hz must be > 0")
 

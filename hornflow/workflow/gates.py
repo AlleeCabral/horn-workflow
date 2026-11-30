@@ -110,24 +110,29 @@ def excursion_analysis(params, runs) -> dict:
     analysis["grid_hz"] = [float(f[0]), float(f[-1])]
     band_lo, band_hi = analysis["band_hz"]
     mask = (f >= band_lo) & (f <= band_hi)
-    if not mask.any():
-        # the band lies outside the simulated grid; the gate cannot be evaluated
-        # and must not read as a pass
-        analysis.update({"ok": False, "band_hz": [float(f[0]), float(f[-1])]})
-        return analysis
     hp_resp = (highpass_response(f, hp["fc_hz"], int(hp["order"]))
                if hp is not None else None)
 
-    (ok, peak_band, limit, _detail), run_w, scale_w = _band_verdicts(
-        params, runs, mask, hp_resp)
-    travel = np.abs(np.asarray(run_w.excursion_rms_m, dtype=float)) * scale_w
-    travel_gate = travel * np.abs(hp_resp) if hp_resp is not None else travel
-    analysis.update({
-        "ok": bool(ok),
-        "peak_mm": peak_band * 1e3,
-        "peak_hz": (float(f[int(np.argmax(np.where(mask, travel_gate, -np.inf)))])
-                    if mask.any() else None),
-    })
+    if mask.any():
+        (ok, peak_band, limit, _detail), run_w, scale_w = _band_verdicts(
+            params, runs, mask, hp_resp)
+        travel = np.abs(np.asarray(run_w.excursion_rms_m, dtype=float)) * scale_w
+        travel_gate = travel * np.abs(hp_resp) if hp_resp is not None else travel
+        i_peak = int(np.argmax(np.where(mask, travel_gate, -np.inf)))
+        analysis.update({
+            "ok": bool(ok),
+            "peak_mm": peak_band * 1e3,
+            "peak_hz": float(f[i_peak]),
+        })
+    else:
+        # the band lies outside the simulated grid: the passband gate cannot be
+        # evaluated and must not read as a pass, but the full-range check and the
+        # DSP recommendation do not need the band
+        _verdict, run_w, scale_w = _worst_run(params, runs)
+        travel = np.abs(np.asarray(run_w.excursion_rms_m, dtype=float)) * scale_w
+        limit = None
+        analysis.update({"ok": False, "band_hz": [float(f[0]), float(f[-1])],
+                         "peak_mm": None, "peak_hz": None})
 
     ok_full, peak_full, limit_full, _ = excursion_gate(
         run_w.excursion_rms_m, xmax_m=drv.Xmax,
@@ -141,14 +146,18 @@ def excursion_analysis(params, runs) -> dict:
                                        if above is not None and above.any() else None),
     })
     analysis.update(_spl_budget(run_w, scale_w, hp_resp, mask, limit, f)
-                    if xmax_peak is not None else {})
+                    if xmax_peak is not None and mask.any() else {})
     analysis["highpass_recommendation"] = (
         recommend_highpass(params, v_gate) if xmax_peak is not None else [])
     return analysis
 
 
-def _band_verdicts(params, runs, mask, hp_resp):
-    """The worst band verdict across the runs, with the run and its scale."""
+def _worst_run(params, runs, mask=None, response=None):
+    """The run with the worst peak travel, with its verdict and scale.
+
+    ``mask=None`` compares the full range, which is what the warning needs when
+    the configured band cannot be evaluated at all.
+    """
     v_gate = float(params.simulation.gate_voltage)
     drv = params.driver
     worst = None
@@ -156,10 +165,15 @@ def _band_verdicts(params, runs, mask, hp_resp):
         scale = v_gate / float(run.drive_voltage_v)
         verdict = excursion_gate(run.excursion_rms_m, xmax_m=drv.Xmax,
                                  xmax_convention=drv.Xmax_convention,
-                                 mask=mask, scale=scale, response=hp_resp)
+                                 mask=mask, scale=scale, response=response)
         if worst is None or verdict[1] > worst[0][1]:
             worst = (verdict, run, scale)
     return worst
+
+
+def _band_verdicts(params, runs, mask, hp_resp):
+    """The worst band verdict across the runs, with the run and its scale."""
+    return _worst_run(params, runs, mask=mask, response=hp_resp)
 
 
 def _spl_budget(run, scale, hp_resp, mask, limit, f) -> dict:
@@ -218,9 +232,19 @@ def _excursion_gate(a: dict) -> GateResult:
 
 
 def _full_range_warning(a: dict) -> GateResult:
-    """The same voltage over the full range without the high-pass: a warning."""
+    """The same voltage over the full range without the high-pass: a warning.
+
+    The measurement is the full-range one, not the passband's: the band is the
+    simulated grid, the peak is the unfiltered full-range peak, and no high-pass
+    is in line.  A reader that summed the two gates would otherwise count the
+    passband peak twice.
+    """
     meas = _excursion_measurement(a)
     meas["band"] = "full"
+    meas["band_hz"] = a.get("grid_hz")
+    meas["peak_mm"] = a.get("full_range_peak_mm")
+    meas["peak_hz"] = a.get("full_range_peak_hz")
+    meas["highpass"] = None
     if a.get("full_range_peak_mm") is None:
         return GateResult(FULL_RANGE_GATE_NAME, True,
                           "no simulated range to check", "ONE_DIMENSIONAL_SIMULATION",

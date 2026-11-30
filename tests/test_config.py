@@ -191,6 +191,7 @@ def test_the_gate_voltage_falls_back_to_the_simulation_voltage(tmp_path):
     ({"fc_hz": 40, "order": 2.5, "type": "butterworth"}, "whole number"),
     ({"fc_hz": 40, "order": 4, "type": "linkwitz"}, "must be 'butterworth'"),
     ({"fc_hz": 40, "order": 4}, "missing"),
+    ({"fc_hz": 40, "order": 24, "type": "butterworth"}, "order must be 1 to 8"),
 ])
 def test_a_bad_highpass_is_a_clean_error(tmp_path, value, msg):
     with pytest.raises(ConfigError, match=msg):

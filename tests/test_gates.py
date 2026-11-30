@@ -114,6 +114,42 @@ def test_without_highpass_the_warning_names_the_frequency(tmp_path):
     assert "20.0 Hz" in w["detail"]         # the lowest frequency over Xmax
 
 
+def test_the_full_range_warning_measures_the_full_range(tmp_path):
+    """The warning must report its own band and peak, not the passband's (I2)."""
+    state, _ = _run(tmp_path, {"simulation.amp_max_vrms": AMP_VRMS})
+    a = state.validation["excursion"]
+    passband = _gate(state, "excursion<=Xmax")["measurement"]
+    full = _gate(state, "excursion<=Xmax full range (no high-pass)")["measurement"]
+    assert full["band"] == "full"
+    assert full["band_hz"] == pytest.approx([20.0, 500.0])
+    assert full["band_hz"] == pytest.approx(a["grid_hz"])
+    assert full["peak_mm"] == pytest.approx(a["full_range_peak_mm"])
+    assert full["peak_hz"] == pytest.approx(a["full_range_peak_hz"])
+    assert full["peak_hz"] == pytest.approx(32.7, abs=0.1)
+    assert full["peak_mm"] > passband["peak_mm"]      # the full range peaks lower
+    assert full["highpass"] is None                   # measured without the DSP
+    # the passband gate keeps its own band and peak
+    assert passband["band"] == "passband"
+    assert passband["band_hz"] == pytest.approx([60.0, 200.0])
+    assert passband["peak_hz"] == pytest.approx(60.4, abs=0.1)
+
+
+def test_a_band_outside_the_grid_still_checks_the_full_range(tmp_path):
+    """An unevaluable band must not skip the full-range check or the DSP advice."""
+    state, _ = _run(tmp_path, {"simulation.amp_max_vrms": AMP_VRMS,
+                               "simulation.f_min": 600.0,
+                               "simulation.f_max": 1000.0})
+    g = _gate(state, "excursion<=Xmax")
+    assert g["status"] == "failed"
+    assert "outside the simulated range" in g["detail"]
+    a = state.validation["excursion"]
+    assert a["peak_mm"] is None and a["peak_hz"] is None
+    assert a["band_hz"] == pytest.approx([600.0, 1000.0])
+    assert a["full_range_peak_mm"] is not None
+    assert a["full_range_peak_hz"] is not None
+    assert {r["order"] for r in a["highpass_recommendation"]} == {2, 4}
+
+
 def test_a_configured_highpass_is_applied_to_the_gate(tmp_path):
     state, _ = _run(tmp_path, {"simulation.amp_max_vrms": AMP_VRMS,
                                "simulation.highpass": {"fc_hz": 40.0, "order": 4,
@@ -151,6 +187,34 @@ def test_the_report_names_the_voltage_the_power_and_the_dsp_highpass(tmp_path):
     assert "about 144 W into 4 ohm" in text
     assert "ADAU1452" in text and "biquad" in text
     assert "order 2" in text and "order 4" in text
+
+
+def test_an_infeasible_recommendation_is_not_printed_as_a_recommendation(tmp_path):
+    """Xmax 0.01 mm: no corner works, so no corner may be recommended (I1)."""
+    state, run_dir = _run(tmp_path, {"simulation.amp_max_vrms": AMP_VRMS},
+                          {"Xmax": 0.01})
+    rec = state.validation["highpass_recommendation"]
+    assert rec and not any(r["feasible"] for r in rec)
+    text = (run_dir / "deliverables" / "report.md").read_text(encoding="utf-8")
+    assert ("no corner up to 500.0 Hz keeps travel inside Xmax at 24.0 V rms"
+            in text)
+    assert "lower amp_max_vrms" in text
+    assert "recommended DSP high-pass" not in text
+
+
+def test_the_no_cut_sentence_names_the_evaluated_range(tmp_path):
+    _, run_dir = _run(tmp_path, {"simulation.amp_max_vrms": AMP_VRMS})
+    text = (run_dir / "deliverables" / "report.md").read_text(encoding="utf-8")
+    assert "recommended DSP high-pass" in text
+    assert "simulated range 20-500 Hz already meets Xmax" in text
+
+
+def test_a_full_gate_band_does_not_call_the_mean_a_passband_mean(tmp_path):
+    _, run_dir = _run(tmp_path, {"simulation.amp_max_vrms": AMP_VRMS,
+                                 "simulation.gate_band": "full"})
+    text = (run_dir / "deliverables" / "report.md").read_text(encoding="utf-8")
+    assert "full-range mean" in text
+    assert "passband mean" not in text
 
 
 # ------------------------------------------------------------------ the module itself

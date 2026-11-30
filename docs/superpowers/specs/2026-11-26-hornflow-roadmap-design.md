@@ -94,7 +94,7 @@ modelled by its maximum output voltage, not by a wattage.
   (`simulation.amp_max_vrms`, 24.0 V rms for the JP150), over the passband, **with** the DSP high-pass applied.
 - **Power is a label, not the basis:** the report states the power at that voltage into the driver's nominal impedance (`P = V^2 / Z_nominal`; 24^2 / 4 = 144 W). Use the driver's `Re` when the driver file has no nominal impedance, and say which one was used.
 - **Warning only:** the same voltage without the high-pass, over the full range.
-- **The tool recommends the high-pass** for the DSP: the lowest corner frequency (Butterworth, order 2 and 4 shown) that keeps peak excursion at or below one-way peak Xmax at that voltage. The JP150 DSP (ADAU1452) implements each section as cascaded biquads.
+- **The tool recommends the high-pass** for the DSP: the lowest corner frequency (Butterworth, order 2 and 4 shown) that keeps peak excursion at or below one-way peak Xmax at that voltage. The JP150 DSP (ADAU1452) implements each section as cascaded biquads, so `simulation.highpass.order` is accepted from 1 to 8. When no corner inside the simulated band is safe, the report says so ("no corner up to ... keeps travel inside Xmax ... lower amp_max_vrms") instead of recommending one.
 - **Target loudness** is not fixed. The report states the maximum SPL reachable at that voltage within Xmax, which is the useful number at an event.
 
 Config, all defaulting to "as before":
