@@ -2,7 +2,8 @@
 
 > **Current direction.** HornFlow's UI is **local-first and run-centred**: the
 > existing viewer becomes the app shell, and a Workflow tab is added beside it.
-> **No Jira, no Forge.** `docs/jira-issue-flow.md` and `docs/ui-two-tab-mvp.md` are
+> **No Jira, no Forge.** `docs/archive/jira-issue-flow.md` and
+> `docs/archive/ui-two-tab-mvp.md` are
 > kept for the field/schema work that carries over, but their hosting decisions are
 > superseded by this document.
 
@@ -320,7 +321,7 @@ is never an exception and never a red banner without a route forward.
 ## 10. W2 — next-action panel
 
 One primary button, one line of *why*, one owner, and the blockers. Ordered rules,
-first match wins (the same table as `jira-issue-flow.md` §7, minus the Jira rows):
+first match wins (the same table as `docs/archive/jira-issue-flow.md` §7, minus the Jira rows):
 
 | # | condition | label | owner |
 |---|---|---|---|

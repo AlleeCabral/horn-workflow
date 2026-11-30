@@ -4,7 +4,7 @@
 > commands, paths and ground rules. It does not change.
 > Below the divider, sessions are appended chronologically — newest last.
 > To resume work: read section 0, then jump to **CURRENT STATE** at the bottom.
-> To start a **fresh Cline session**: copy the prompt in **`handoff.md`** — it carries the
+> To start a **fresh Cline session**: copy the prompt in **`docs/archive/handoff.md`** — it carries the
 > full context (environment, final goal, current state, next step, constraints).
 
 ---
