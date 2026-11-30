@@ -241,8 +241,10 @@ class BriefStore:
             out.append({"name": p.name, "path": str(p.relative_to(self.root))})
         for p in sorted(self.generated.glob("*.yaml")):
             # A variant's driver copy sits beside it, but it is not a definition
-            # a run may start from (review of HORN-56).
-            if p.stem.endswith("-driver"):
+            # a run may start from (review of HORN-56).  Only the copy's own
+            # suffix is skipped: a user definition named `something-driver.yaml`
+            # stays listed (HORN-73).
+            if p.stem.endswith(".driver"):
                 continue
             out.append({"name": p.name,
                         "path": str(p.relative_to(self.root)), "generated": True})
@@ -277,7 +279,7 @@ class BriefStore:
             reference = driver.get("file") if isinstance(driver, dict) else driver
             beside = config.driver_path(source) if reference else None
             if beside is not None and beside.is_file():
-                driver_name = f"{slug}-v{n}-driver{beside.suffix or '.yaml'}"
+                driver_name = f"{slug}-v{n}.driver{beside.suffix or '.yaml'}"
                 shutil.copyfile(beside, self.generated / driver_name)
                 copied.append(driver_name)
                 if isinstance(driver, dict):
