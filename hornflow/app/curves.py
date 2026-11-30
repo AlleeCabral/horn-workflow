@@ -116,6 +116,12 @@ def curves_from_run(run: dict, params=None, *, analysis: dict | None = None) -> 
     rms_m = np.asarray(run.get("excursion_rms_m") or [], dtype=float)
     travel_mm = (np.abs(rms_m) * scale * RMS_TO_PEAK * 1e3 if rms_m.size
                  else np.zeros(0))
+    # The stored level is the simulation level; the chart is at the gate
+    # voltage, so it moves by 20 log10 of the same ratio (the model is linear in
+    # drive level).  Impedance and phase do not move: they do not depend on it.
+    spl_db = np.asarray(run.get("spl_db") or [], dtype=float)
+    if spl_db.size and scale != 1.0:
+        spl_db = spl_db + 20.0 * math.log10(scale)
     hp = _highpass(analysis)
     if hp is not None and f and travel_mm.size == len(f):
         response = np.abs(highpass_response(np.asarray(f, dtype=float),
@@ -128,7 +134,7 @@ def curves_from_run(run: dict, params=None, *, analysis: dict | None = None) -> 
 
     return {
         "f_hz": _sig_list(f),
-        "spl_db": _sig_list(run.get("spl_db")),
+        "spl_db": _sig_list(spl_db),
         "impedance_ohm": _sig_list(impedance),
         "phase_deg": _sig_list(run.get("phase_deg")),
         "group_delay_ms": _sig_list([1e3 * float(value) for value in group_delay_s]),
