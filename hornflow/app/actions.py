@@ -489,6 +489,18 @@ class AppActions:
                 "tolerance_db": (result.get("validation") or {}).get("tolerance_db"),
                 "view": self.view()}
 
+    def preview(self, *, run_id, overrides) -> dict:
+        """Simulate the run's snapshot with slider overrides; write nothing."""
+        from .preview import preview as _preview
+
+        run_dir = self._require_run(run_id)
+        state = load_state_file(run_dir / "state.json")
+        if str((state.run or {}).get("status") or "") == "running":
+            raise ApiError("run_in_progress",
+                           "this run is still being written; preview waits for "
+                           "it to end", status=409)
+        return _preview(run_dir, state, overrides or {})
+
     # ------------------------------------------------------------- decision
     def decision(self, *, run_id, kind, reason=None, note="", actor=None,
                  now=None) -> dict:

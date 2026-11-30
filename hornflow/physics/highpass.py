@@ -76,7 +76,7 @@ def highpass_response(f, fc_hz: float, order: int = 2) -> np.ndarray:
 #  the recommendation
 # --------------------------------------------------------------------------- #
 def recommend_highpass(params, drive_vrms: float | None = None,
-                       orders=(2, 4)) -> list[dict]:
+                       orders=(2, 4), result=None) -> list[dict]:
     """The lowest corner per order that keeps peak travel inside Xmax.
 
     Returns ``[{"order", "fc_hz", "peak_mm", "feasible"}]``.  ``peak_mm`` is the
@@ -99,7 +99,7 @@ def recommend_highpass(params, drive_vrms: float | None = None,
     if v <= 0.0 or v0 <= 0.0:
         raise ValueError("the drive voltages must be > 0")
 
-    result = _response.simulate(params)
+    result = result if result is not None else _response.simulate(params)
     f = np.asarray(result.f, dtype=float)
     travel = np.abs(result.excursion) * (v / v0)
     lo, hi = float(f[0]), float(f[-1])

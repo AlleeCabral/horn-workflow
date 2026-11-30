@@ -56,7 +56,7 @@ def gate_impedance(driver) -> tuple[float, str]:
     return float(driver.Re), "Re"
 
 
-def excursion_analysis(params, runs) -> dict:
+def excursion_analysis(params, runs, *, result=None) -> dict:
     """Everything the excursion gate reports, computed once (decision D2).
 
     The solver runs at ``simulation.voltage``; the gate is evaluated at
@@ -148,7 +148,8 @@ def excursion_analysis(params, runs) -> dict:
     analysis.update(_spl_budget(run_w, scale_w, hp_resp, mask, limit, f)
                     if xmax_peak is not None and mask.any() else {})
     analysis["highpass_recommendation"] = (
-        recommend_highpass(params, v_gate) if xmax_peak is not None else [])
+        recommend_highpass(params, v_gate, result=result)
+        if xmax_peak is not None else [])
     return analysis
 
 

@@ -207,6 +207,9 @@ class _Handler(BaseHTTPRequestHandler):
                                            subdir=body.get("subdir"),
                                            tolerance_db=body.get("tolerance_db")
                                            or 6.0)
+        elif path == "/api/preview":
+            out = self.actions.preview(run_id=body.get("run_id"),
+                                       overrides=body.get("overrides") or {})
         elif path == "/api/decision":
             out = self.actions.decision(run_id=body.get("run_id"),
                                         kind=body.get("kind"),
