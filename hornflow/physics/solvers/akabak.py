@@ -105,13 +105,19 @@ class AkabakSolver:
                      surface_mesh: _mesh.SurfaceMesh | None = None) -> Path:
         """Write the run-specific checklist for the manual GUI solve."""
         n_tris = len(surface_mesh.tris) if surface_mesh is not None else 0
-        cmd = (f"python3 -m hornflow.cli {self.params.source_path} "
-               f"--bem-import {manifest.export_dir}")
+        # The sheet travels with the run: paths are relative to it, never the
+        # absolute folder of the machine that produced it (HORN-66).
+        rel = _manual._relative_path
+        base = manifest.base_dir
+        input_rel = rel(manifest.input_path, base)
+        export_rel = rel(manifest.export_dir, base)
+        cmd = (f"python3 -m hornflow.cli {input_rel} "
+               f"--bem-import {export_rel}")
         text = _manual.checklist_md(
-            project=manifest.project, run_id=run_id, input_path=manifest.input_path,
-            bem_dir=out, export_dir=manifest.export_dir,
+            project=manifest.project, run_id=run_id, input_path=input_rel,
+            bem_dir=rel(out, base), export_dir=export_rel,
             expected_exports=manifest.expected_exports,
-            manifest_path=out / _manual.MANIFEST_NAME,
+            manifest_path=rel(out / _manual.MANIFEST_NAME, base),
             solver=SOLVER_LABEL, solver_version=self.version,
             launcher="./AKABAK/akabak.sh", pipeline_cmd=cmd)
         text += (
