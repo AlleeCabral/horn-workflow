@@ -1289,3 +1289,41 @@ def test_the_import_notice_comes_from_the_model(project):
     assert relaxed["notice"] == {
         "text": "Imported: accepted with a relaxed tolerance (not validated)",
         "tone": "warn"}
+
+
+# --------------------------------------------------------------------------- #
+#  9. a bench variant is a definition and a run (Phase 1 Task 7)
+# --------------------------------------------------------------------------- #
+def test_save_variant_writes_a_loadable_definition_and_starts_a_run(project):
+    from hornflow import config
+
+    proj, run_id = project
+    a = _actions(project, runner=lambda *args: {"run_id": "run_variant_1"})
+    out = a.save_variant(run_id=run_id, overrides={"horn.length": 1650.0})
+    path = proj / out["definition"]
+    assert path.is_file()
+    params = config.load(path)
+    assert params.horn.length == pytest.approx(1.65, rel=1e-6)
+    assert out["run"]["state"] in ("running", "done")
+
+
+def test_variant_records_its_parent_run(project):
+    proj, run_id = project
+    a = _actions(project, runner=lambda *args: {"run_id": "run_variant_2"})
+    out = a.save_variant(run_id=run_id, overrides={"horn.length": 1650.0})
+    raw = yaml.safe_load((proj / out["definition"]).read_text(encoding="utf-8"))
+    assert raw["variant"] == {"parent_run_id": run_id,
+                              "overrides": {"horn.length": 1650.0}}
+    assert not Path(raw["driver"]).is_absolute()
+    assert raw["meta"]["project"]
+
+
+def test_save_variant_rejects_what_preview_rejects(project):
+    proj, run_id = project
+    a = _actions(project, runner=lambda *args: {"run_id": "run_variant_3"})
+    for bad in ({"horn.lenght": 1500.0}, {"target.fc": 5.0}):
+        with pytest.raises(ApiError) as exc:
+            a.save_variant(run_id=run_id, overrides=bad)
+        assert exc.value.code == "bad_override"
+    generated = proj / ".hornflow" / "generated"
+    assert not list(generated.glob("*.yaml")) if generated.is_dir() else True

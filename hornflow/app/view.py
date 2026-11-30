@@ -1112,10 +1112,9 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
     from .preview import SLIDERS as _SLIDERS, current_values as _current_values
     bench = {"sliders": _SLIDERS,
              "values": ({} if first_run else _current_values(run_dir, state)),
-             # Saving a variant needs POST /api/variant, which Task 7 adds; until
-             # then the page renders the button disabled with the reason instead
-             # of hiding it (HORN-55, HORN-56).
-             "can_save_variant": False}
+             # POST /api/variant exists from Task 7 (HORN-56) on, so the page can
+             # offer saving a variant as a new run (HORN-55, HORN-56).
+             "can_save_variant": True}
 
     return {
         "view_schema": VIEW_SCHEMA,

@@ -504,6 +504,30 @@ class AppActions:
                            "it to end", status=409)
         return _preview(run_dir, state, overrides or {})
 
+    # ---------------------------------------------------------------- variant
+    def save_variant(self, *, run_id, overrides) -> dict:
+        """Save the bench overrides as a new definition and start a run with it.
+
+        The definition is written by the brief store (self-contained, proved
+        loadable with the strict loader), then started through the one
+        allow-listed path, so a variant is an ordinary run: it mints a new id and
+        overwrites nothing (Phase 1 Task 7).
+        """
+        from ..io.state_store import run_input_path
+        from .preview import check_overrides
+
+        run_dir = self._require_run(run_id)
+        state = load_state_file(run_dir / "state.json")
+        if str((state.run or {}).get("status") or "") == "running":
+            raise ApiError("run_in_progress",
+                           "this run is still being written; save the variant "
+                           "when it ends", status=409)
+        applied = check_overrides(overrides)
+        path = self.brief.write_variant(run_input_path(run_dir, state), applied,
+                                        parent_run_id=run_dir.name)
+        started = self.start_run(definition=path.name)
+        return {"definition": str(path.relative_to(self.root)), "run": started}
+
     # ------------------------------------------------------------- decision
     def decision(self, *, run_id, kind, reason=None, note="", actor=None,
                  now=None) -> dict:
