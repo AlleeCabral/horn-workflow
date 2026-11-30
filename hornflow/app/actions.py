@@ -29,6 +29,19 @@ from .brief import BriefStore
 # what the run-progress panel may show from logs.jsonl
 LOG_TAIL = 40
 
+# One import at a time per run directory (HORN-63): the comparison writes a
+# figure and several artifacts, and the app is a ThreadingHTTPServer, so two
+# requests for the same run must not interleave.  The lock is per run, so two
+# different runs still import in parallel.
+_IMPORT_LOCKS: dict[str, threading.Lock] = {}
+_IMPORT_LOCKS_GUARD = threading.Lock()
+
+
+def _import_lock(run_dir: Path) -> threading.Lock:
+    key = str(Path(run_dir).resolve())
+    with _IMPORT_LOCKS_GUARD:
+        return _IMPORT_LOCKS.setdefault(key, threading.Lock())
+
 
 class ApiError(Exception):
     """A structured failure the HTTP layer turns into a JSON error, never a 500."""
@@ -480,11 +493,14 @@ class AppActions:
                 "the export folder does not exist yet - do the GUI solve, export "
                 "the .vips spectra into deliverables/bem/export, then import",
                 status=409)
-        result = bem_import.import_into_run(run_dir, folder, tolerance_db=tolerance_db)
-        # The import changed the authoritative state; rebuild the page and the
-        # report here, in the app layer, instead of the workflow importing the
-        # app back (review of #22).  Each artifact is refreshed on its own.
-        self._refresh_outputs(run_dir)
+        with _import_lock(run_dir):
+            result = bem_import.import_into_run(run_dir, folder,
+                                                tolerance_db=tolerance_db)
+            # The import changed the authoritative state; rebuild the page and
+            # the report here, in the app layer, instead of the workflow
+            # importing the app back (review of #22).  Each artifact is
+            # refreshed on its own.
+            self._refresh_outputs(run_dir)
         return {"ok": bool((result.get("validation") or {}).get("passed")),
                 "notice": decisions.import_notice(
                     result.get("stored_state"),
