@@ -26,7 +26,7 @@ from ..io.artifacts import atomic_write, sha256_file
 from ..workflow.stages import (OPTIONAL_STAGES, STAGE_ORDER, Stage,
                                prerequisites)
 
-VIEW_SCHEMA = "1.2"
+VIEW_SCHEMA = "1.3"
 
 # The eight manual-solve states, in order (the authoritative definition lives in
 # hornflow.physics.solvers.manual; repeated here only as a display order).
@@ -986,6 +986,15 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
               or {}).get("family")
     runs = runs_available if runs_available is not None else _list_runs(run_dir)
 
+    # The curves and the headline come from the stored run and the stored gate
+    # analysis; the view never re-solves anything (Phase 1 Task 2).
+    from .curves import curves_from_run, headline as _headline
+    sim_runs = s.get("simulation_runs") or []
+    excursion = validation.get("excursion") or {}
+    curves = (curves_from_run(sim_runs[0], None, analysis=excursion)
+              if sim_runs else None)
+    headline = (_headline(s, excursion) if sim_runs else [])
+
     return {
         "view_schema": VIEW_SCHEMA,
         "generated_utc": now or now_utc(),
@@ -1017,6 +1026,8 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "import_panel": import_panel,
         "outcome": outcome,
         "rerun": _rerun(gates),
+        "curves": curves,
+        "headline": headline,
         "artifacts": _artifacts(run_dir),
         "annotations": annotations_for(s),
         "viewer": {
