@@ -76,4 +76,4 @@ an hour, and most of it comes before the reviewer sees anything.
 - **The audit and the plans.** Frozen history: their counts stay as written, which is
   why the preflight count rule only reads the live process documents.
 
-`.clinerules`: 81 lines before, 56 after; the detail that grew is now in scripts.
+`.clinerules`: 81 lines before, 58 after; the detail that grew is now in scripts.
