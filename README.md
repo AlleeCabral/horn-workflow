@@ -189,6 +189,7 @@ Enable the pre-commit hook once per clone, so a commit on `main` is refused: run
 - **STL**: a file format for 3-D printing, one of the build files this project writes.
 - **throat**: the narrow end of the horn, at the driver.
 - **WSL**: a Linux shell inside Windows; this project needs Linux or WSL.
+- **Wine**: a program that runs Windows software on Linux, which is how AKABAK runs here.
 - **Xmax**: the maximum cone travel the driver is rated for, one way; peak travel is compared with it.
 - **1-D model**: a one dimensional simulation, fast and good for comparison, weaker than a 3-D solve.
 
