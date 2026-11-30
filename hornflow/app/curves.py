@@ -23,7 +23,7 @@ import math
 import numpy as np
 
 from ..domain.evidence import EvidenceLabel, labelled
-from ..domain.excursion import RMS_TO_PEAK
+from ..domain.excursion import rms_to_peak
 from ..physics.highpass import highpass_response
 
 ONE_D = EvidenceLabel.ONE_DIMENSIONAL_SIMULATION.value
@@ -114,8 +114,15 @@ def curves_from_run(run: dict, params=None, *, analysis: dict | None = None) -> 
     scale = (v_gate / v_sim) if (v_sim and v_gate) else 1.0
 
     rms_m = np.asarray(run.get("excursion_rms_m") or [], dtype=float)
-    travel_mm = (np.abs(rms_m) * scale * RMS_TO_PEAK * 1e3 if rms_m.size
+    # The rms to peak step is domain.excursion's, never an inline factor.
+    travel_mm = (rms_to_peak(np.abs(rms_m) * scale) * 1e3 if rms_m.size
                  else np.zeros(0))
+    # The stored level is the simulation level; the chart is at the gate
+    # voltage, so it moves by 20 log10 of the same ratio (the model is linear in
+    # drive level).  Impedance and phase do not move: they do not depend on it.
+    spl_db = np.asarray(run.get("spl_db") or [], dtype=float)
+    if spl_db.size and scale != 1.0:
+        spl_db = spl_db + 20.0 * math.log10(scale)
     hp = _highpass(analysis)
     if hp is not None and f and travel_mm.size == len(f):
         response = np.abs(highpass_response(np.asarray(f, dtype=float),
@@ -128,7 +135,7 @@ def curves_from_run(run: dict, params=None, *, analysis: dict | None = None) -> 
 
     return {
         "f_hz": _sig_list(f),
-        "spl_db": _sig_list(run.get("spl_db")),
+        "spl_db": _sig_list(spl_db),
         "impedance_ohm": _sig_list(impedance),
         "phase_deg": _sig_list(run.get("phase_deg")),
         "group_delay_ms": _sig_list([1e3 * float(value) for value in group_delay_s]),
@@ -163,10 +170,16 @@ def headline(state: dict, analysis: dict | None = None) -> list[dict]:
                                  "dB", ONE_D),
                       "label": "loudest within Xmax at the gate voltage"})
         hp = _highpass(analysis)
+        configured = bool(analysis.get("highpass"))
         item = {**labelled(hp["fc_hz"] if hp else None, "Hz", ANALYTICAL),
-                "label": "recommended DSP high-pass"}
-        item["detail"] = (f"Butterworth order {hp['order']}" if hp
-                          else "no corner is needed in the simulated band")
+                "label": ("configured DSP high-pass" if configured
+                          else "recommended DSP high-pass")}
+        if hp:
+            item["detail"] = (f"Butterworth order {hp['order']}, configured"
+                              if configured
+                              else f"Butterworth order {hp['order']}, recommended")
+        else:
+            item["detail"] = "no corner is needed in the simulated band"
         items.append(item)
     item = {**labelled(metrics.get("worst_diff_db"), "dB", BEM),
             "label": "3-D check (worst difference)"}
