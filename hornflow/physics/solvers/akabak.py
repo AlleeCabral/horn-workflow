@@ -35,6 +35,7 @@ from ... import __version__
 from ... import bem as _bem
 from ... import mesh as _mesh
 from ...domain.evidence import EvidenceLabel
+from ...io.run_paths import project_rel
 from . import manual as _manual
 from .base import SimulationRun
 
@@ -111,8 +112,11 @@ class AkabakSolver:
         base = manifest.base_dir
         input_rel = rel(manifest.input_path, base)
         export_rel = rel(manifest.export_dir, base)
-        cmd = (f"python3 -m hornflow.cli {input_rel} "
-               f"--bem-import {export_rel}")
+        # The command is pasted at the project root, so it names the export folder as
+        # typed there; every other path in this sheet is relative to the run folder.
+        # The run is found from the export folder, so no definition path is needed
+        # (whole-phase review, item 2).
+        cmd = f"python3 -m hornflow.cli --bem-import {project_rel(manifest.export_dir)}"
         text = _manual.checklist_md(
             project=manifest.project, run_id=run_id, input_path=input_rel,
             bem_dir=rel(out, base), export_dir=export_rel,
@@ -126,6 +130,14 @@ class AkabakSolver:
             "* the click-by-click BEM-tree / LEM-network steps are identical to the "
             "geometry-independent recipe in `results/jbl_1200b/bem/akabak_recipe.md`;\n"
             "* set the drive level from `params` (Is rms ticked).\n"
+        )
+        text += (
+            "\n## What the paths are relative to\n\n"
+            "* every path in this sheet except the import command is relative to this "
+            "run's own folder, so the folder can be moved or zipped;\n"
+            "* the import command is relative to the project root, the folder the "
+            "pipeline was started in: run it from there. It names the run through the "
+            "export folder, so it never needs the definition path.\n"
         )
         path = Path(out) / "akabak_recipe.md"
         path.write_text(text, encoding="utf-8")

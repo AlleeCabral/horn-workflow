@@ -21,6 +21,7 @@ from ..domain.state import DesignState, SCHEMA_VERSION
 from ..domain.limits import Constraint, InputStatus
 from ..io.artifacts import ArtifactStore, new_run_id, sha256_file, atomic_write
 from ..io.logs import StageLogger
+from ..io.run_paths import project_rel
 from ..io.state_store import run_input_path, run_params, save_state
 from ..manufacturing.additive import AdditiveTransformer
 from ..manufacturing.plywood import PlywoodTransformer
@@ -140,7 +141,11 @@ class Pipeline:
         # other than what it recorded (review of #14).
         self.state.run.update({
             "run_id": self.run_id,
-            "input_path": str(Path(self.param_path).resolve()),
+            # Relative to the project root, never this machine's folder: the field
+            # reaches state.json, app_view.json and viewer.html (whole-phase review,
+            # item 3).  A run's own snapshot is what every reader uses; this is the
+            # 1.1 fallback and a human breadcrumb.
+            "input_path": project_rel(self.param_path),
             "python": __import__("platform").python_version(),
             "git_commit": None,
             "inputs": self._snapshot_inputs(),
@@ -400,8 +405,8 @@ class Pipeline:
         }
         self.log.log(Stage.THREE_DIMENSIONAL_VERIFICATION.value, "gui_required",
                      severity="warning", detail=info["reason"],
-                     artifacts=[info["files"].get("recipe", ""),
-                                info["files"].get("manifest", "")])
+                     artifacts=[self._rel(info["files"].get("recipe", "")),
+                                self._rel(info["files"].get("manifest", ""))])
         # Optional stage: inputs generated, external (manual) solve pending.  The
         # candidate is NOT validated - that only happens after a .vips import plus
         # comparison (see hornflow.physics.solvers.bem_manual).
