@@ -240,6 +240,11 @@ def test_gate_fails_when_xmax_is_unknown():
 def test_hard_gate_uses_peak_not_rms():
     """A driver just over the limit in peak terms must fail the hard gate."""
     p = config.load(EXAMPLE)
+    # this test is about rms vs peak: hold the band and the amplifier fixed at
+    # "the whole simulated range at the simulation voltage" so only the
+    # convention moves (Task 15 gave both of them their own tests)
+    p.simulation.amp_max_vrms = None
+    p.simulation.gate_band = "full"
     run = WebsterSolver(p).solve()
     peak_mm = float(np.max(run.peak_excursion_m)) * 1e3
     rms_mm = float(np.max(run.excursion_rms_m)) * 1e3

@@ -1,12 +1,12 @@
 {
-  "captured_utc": "2026-10-04T15:39:31+00:00",
+  "captured_utc": "2026-11-30T08:39:48+00:00",
   "example": "params/horn_jbl_1200b.yaml",
-  "python": "3.10.12",
-  "platform": "Linux-6.8.0-134-generic-x86_64-with-glibc2.35",
+  "python": "3.12.3",
+  "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
   "git_commit": null,
   "deterministic": true,
   "curves_schema": "2",
-  "state_schema": "1.1",
+  "state_schema": "1.2",
   "curves_notes": "v2: excursion is exported twice - excursion_rms_mm (solver convention) and excursion_peak_mm = sqrt(2) x rms. Before 2026-10-04 the single column was named excursion_peak_mm while holding rms values.",
   "metrics": {
     "n_frequencies": 400,
@@ -26,7 +26,7 @@
   },
   "checksums": {
     "jbl_1200b_curves.csv": "2911e48bc2949cf9228dafd047d661101d0beb00ca7a6c870d27c457e6d36f15",
-    "params/horn_jbl_1200b.yaml": "a604852835797a83e99b338132eb0d04e3369621c19bdc5724994d60d846e874",
-    "params/drivers/jbl_1200b.yaml": "f74cef8277e918424c68a0ce899029e95738a7eebdd15b033acce57bf5bbb276"
+    "params/horn_jbl_1200b.yaml": "d69c246015616b743e4c60dcf0d9e6b7676ad12c18df76dea7abd9d09c9ef071",
+    "params/drivers/jbl_1200b.yaml": "c43ad54c804970cbbfa5af1e8057cfab6a989f557520056e7c1f7bfe8a687c01"
   }
 }

@@ -128,6 +128,9 @@ class Driver:
     Nd: int = 1               # number of voice coils (informational)
     Xmax: float | None = None  # [m] excursion limit - see Xmax_convention below
     Xmax_convention: str = "one_way_peak"  # one_way_peak | peak_to_peak
+    # data-sheet nominal load [ohm]; the excursion gate reports the power at the
+    # amplifier voltage into it and falls back to Re when it is absent (D2)
+    nominal_impedance: float | None = None
 
     @property
     def Sd(self) -> float:
@@ -167,6 +170,8 @@ class Driver:
             raise ValueError("driver.Le and driver.rear_volume must be >= 0")
         if self.Xmax is not None and self.Xmax <= 0.0:
             raise ValueError("driver.Xmax must be > 0 (metres) when given")
+        if self.nominal_impedance is not None and self.nominal_impedance <= 0.0:
+            raise ValueError("driver.nominal_impedance must be > 0 (ohm) when given")
         # Validate (do not guess) the excursion convention.  Imported locally so
         # this module stays importable from anywhere without a cycle.
         from .domain.excursion import normalize_convention
@@ -196,8 +201,18 @@ class Simulation:
     observation_distance: float = 1.0
     directivity: str = "piston"
     half_space: bool = True   # True -> piston in an infinite baffle (2x pressure)
+    # the amplifier that will drive it.  The JP150 is voltage limited (PBTL
+    # doubles the current, not the voltage), so the safety gate runs at the
+    # maximum output voltage; amp_power_w is a label for the report only.
+    amp_max_vrms: float | None = None
+    amp_power_w: float | None = None
+    # DSP high-pass on the drive voltage: {"fc_hz", "order", "type": "butterworth"}
+    highpass: dict | None = None
+    gate_band: str = "passband"   # "passband" | "full"
 
     MOUTH_TERMINATIONS = ("infinite_pipe", "piston_infinite_baffle", "sphere")
+    GATE_BANDS = ("passband", "full")
+    HIGHPASS_TYPES = ("butterworth",)
 
     def __post_init__(self) -> None:
         if self.f_min <= 0.0 or self.f_max <= self.f_min:
@@ -214,6 +229,45 @@ class Simulation:
             raise ValueError("simulation.segments must be >= 20")
         if self.c <= 0.0 or self.rho <= 0.0:
             raise ValueError("simulation.c and simulation.rho must be > 0")
+        if self.amp_max_vrms is not None and self.amp_max_vrms <= 0.0:
+            raise ValueError("simulation.amp_max_vrms must be > 0 (V rms) when given")
+        if self.amp_power_w is not None and self.amp_power_w <= 0.0:
+            raise ValueError("simulation.amp_power_w must be > 0 (W) when given")
+        if self.gate_band not in self.GATE_BANDS:
+            raise ValueError(
+                f"simulation.gate_band must be one of {self.GATE_BANDS}")
+        if self.highpass is not None:
+            if not isinstance(self.highpass, dict):
+                raise ValueError(
+                    "simulation.highpass must be a mapping with fc_hz, order and type")
+            missing = {"fc_hz", "order", "type"} - set(self.highpass)
+            if missing:
+                raise ValueError("simulation.highpass is missing "
+                                 + ", ".join(sorted(missing)))
+            kind = str(self.highpass["type"]).strip().lower()
+            if kind not in self.HIGHPASS_TYPES:
+                raise ValueError(
+                    "simulation.highpass.type must be 'butterworth'")
+            if int(self.highpass["order"]) != float(self.highpass["order"]):
+                raise ValueError("simulation.highpass.order must be a whole number")
+            # the ADAU1452 runs each Butterworth section as cascaded biquads, and
+            # above order 8 a section is no longer a practical cascade
+            if not 1 <= int(self.highpass["order"]) <= 8:
+                raise ValueError("simulation.highpass.order must be 1 to 8")
+            if float(self.highpass["fc_hz"]) <= 0.0:
+                raise ValueError("simulation.highpass.fc_hz must be > 0")
+
+    @property
+    def gate_voltage(self) -> float:
+        """The drive voltage the excursion gate is evaluated at, in V rms.
+
+        The JP150's bass channel is PBTL into one 4 ohm driver, so its limit is
+        the maximum output voltage (24 V from the documentation), not a wattage.
+        Without ``amp_max_vrms`` the gate keeps the historical behaviour and uses
+        ``voltage``, the level the simulation is plotted at.
+        """
+        return (float(self.voltage) if self.amp_max_vrms is None
+                else float(self.amp_max_vrms))
 
     def frequencies(self):
         import numpy as np
@@ -344,6 +398,8 @@ def _build_driver(d: dict) -> Driver:
         Nd=int(_get(d, "Nd", "driver", 1)),
         Xmax=None if _get(d, "Xmax", "driver", None) is None else float(d["Xmax"]) * MM,
         Xmax_convention=_get(d, "Xmax_convention", "driver", "one_way_peak"),
+        nominal_impedance=(None if _get(d, "nominal_impedance", "driver", None) is None
+                           else float(d["nominal_impedance"])),
     )
 
 
@@ -538,6 +594,12 @@ def build(raw: dict, source_path=None, *, snapshot: bool = False) -> Params:
         directivity=str(_get(s, "directivity", "simulation", "piston")),
         half_space=_bool(_get(s, "half_space", "simulation", mt != "sphere"),
                          "simulation.half_space"),
+        amp_max_vrms=(None if _get(s, "amp_max_vrms", "simulation", None) is None
+                      else float(s["amp_max_vrms"])),
+        amp_power_w=(None if _get(s, "amp_power_w", "simulation", None) is None
+                     else float(s["amp_power_w"])),
+        highpass=s.get("highpass"),
+        gate_band=str(_get(s, "gate_band", "simulation", "passband")),
     )
 
     a = raw.get("ath", {}) or {}
