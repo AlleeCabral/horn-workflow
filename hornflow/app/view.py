@@ -252,7 +252,8 @@ GATE_OK_STATES = ("passed", "skipped")
 
 
 def _workflow_stages(questions: list, gates: list, *, run_exists: bool,
-                     bem_open: bool = False) -> list:
+                     bem_open: bool = False, decided: bool = False,
+                     bem_rejected: bool = False) -> list:
     """Derive the nine stage rows: status, answer counts, lock reason, default open.
 
     A stage is complete when none of its required answers is outstanding and every
@@ -303,8 +304,15 @@ def _workflow_stages(questions: list, gates: list, *, run_exists: bool,
                 g["status"] in GATE_OK_STATES for g in owned)
         answered_ok = not blockers
         complete = answered_ok and gates_ok and not locked and not manual_open
+        if spec["id"] == "final_decision" and not decided:
+            # the last stage is done when the decision is recorded, not when its
+            # gates passed: without a decision there is nothing to hand over (S8)
+            complete = False
 
-        if locked:
+        if spec["id"] == "verification_bem" and bem_rejected:
+            # a rejected BEM result closes the stage; it is not "still running"
+            status = "closed_rejected"
+        elif locked:
             status = "locked"
         elif failed:
             status = "blocked"
@@ -699,6 +707,8 @@ def _import_panel(bem: dict, state: dict, export_dir) -> dict:
 
 
 def _outcome(bem: dict, state: dict, findings: list) -> dict:
+    from ..workflow import decisions
+
     final = state.get("final_recommendations") or {}
     bem_state = bem.get("state") or "INPUTS_GENERATED"
     if bem_state in BEM_OPEN or bem_state in ("INPUTS_GENERATED", "VIPS_IMPORTED"):
@@ -708,9 +718,16 @@ def _outcome(bem: dict, state: dict, findings: list) -> dict:
     else:
         exit_name = "re_export_or_relax_tolerance"
     metrics = bem.get("metrics")
+    decided = decisions.is_decided(state)
+    label, tone = decisions.outcome_label(bem_state, decided=decided,
+                                         tolerance_db=bem.get("tolerance_db"))
     return {
         "bem": bem_state,
-        "decided": _decided(state),
+        "decided": decided,
+        # the model owns the verdict wording; the page renders these two
+        "label": label,
+        "tone": tone,
+        "allowed_decisions": sorted(decisions.allowed_decisions(bem_state)),
         "hard_gates": bool(final.get("hard_gates_passed")),
         "validation_passed": bem.get("validation_passed"),
         "checks": list(bem.get("checks") or []),
@@ -727,8 +744,9 @@ def _outcome(bem: dict, state: dict, findings: list) -> dict:
 
 
 def _decided(state: dict) -> bool:
-    return any(str(e.get("event", "")).startswith("decision")
-               for e in (state.get("decision_log") or []))
+    from ..workflow import decisions
+
+    return decisions.is_decided(state)
 
 
 
@@ -780,10 +798,12 @@ def _mode(state: dict, bem_state: str, gates: list) -> str:
         return "first_run"
     if any(g["status"] in ("failed", "blocked") for g in gates):
         return "blocked"
-    if bem_state in BEM_OPEN:
-        return "manual_bem"
+    # A recorded decision closes the run: accepting the result unvalidated is
+    # exactly the case where the BEM state stays open (audit S8).
     if _decided(state):
         return "decided"
+    if bem_state in BEM_OPEN:
+        return "manual_bem"
     if any(g["stage"] == "REPORT_AND_EXPORT" and g["status"] == "passed"
            for g in gates):
         return "review"
@@ -940,7 +960,8 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
     questions = _questions(s, first_run, brief_in)
     completion = _completion(questions, run_exists=not first_run)
     stages = _workflow_stages(questions, gates, run_exists=not first_run,
-                              bem_open=bem_state in BEM_OPEN)
+                              bem_open=bem_state in BEM_OPEN,
+                              decided=_decided(s), bem_rejected=bem_state == "BEM_REJECTED")
     brief_actions = _brief_actions(completion)
     exp_dir = export_dir
     if exp_dir is None and run_dir is not None:

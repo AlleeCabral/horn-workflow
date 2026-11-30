@@ -489,39 +489,81 @@ class AppActions:
     def decision(self, *, run_id, kind, reason=None, note="", actor=None,
                  now=None) -> dict:
         """Record a structured decision.  Never changes a measured BEM result."""
+        from ..workflow import decisions
+
         run_dir = self._require_run(run_id)
-        if kind != "accept_unvalidated":
+        if kind not in decisions.DECISION_KINDS:
             raise ApiError("unknown_decision", f"unknown decision {kind!r}")
-        if reason not in ACCEPT_REASONS:
-            raise ApiError("reason_required", "choose one of the listed reasons",
-                           allowed=list(ACCEPT_REASONS))
-        if reason == "Other" and not str(note or "").strip():
-            raise ApiError("note_required", "'Other' needs a note")
+        if kind == "accept_unvalidated":
+            if reason not in ACCEPT_REASONS:
+                raise ApiError("reason_required", "choose one of the listed reasons",
+                               allowed=list(ACCEPT_REASONS))
+            if reason == "Other" and not str(note or "").strip():
+                raise ApiError("note_required", "'Other' needs a note")
+
+        effects = {
+            "accept_unvalidated": "the acoustic result stays unvalidated",
+            "accept_validated": "the BEM-validated result is accepted",
+            "reject_design": "the design is rejected; a new candidate is needed",
+        }
 
         def apply(st):
             bem = (st.validation or {}).get("bem_manual") or {}
-            if bem.get("state") == "BEM_VALIDATED":
-                raise ApiError("already_validated",
-                               "this candidate is BEM_VALIDATED; acceptance is "
-                               "not needed", status=409)
+            if decisions.last_decision({"decision_log": st.decision_log}) is not None:
+                raise ApiError("already_decided",
+                               "this run already holds a decision; a later BEM "
+                               "import supersedes it, nothing else does", status=409)
+            allowed = decisions.allowed_decisions(bem.get("state"))
+            if kind not in allowed:
+                if kind == "accept_unvalidated" and bem.get("state") == "BEM_VALIDATED":
+                    raise ApiError("already_validated",
+                                   "this candidate is BEM_VALIDATED; acceptance is "
+                                   "not needed", status=409)
+                raise ApiError("decision_not_allowed",
+                               f"{kind} is not allowed while the BEM state is "
+                               f"{bem.get('state')}", status=409,
+                               allowed=sorted(allowed))
             entry = {
                 "utc": now or _now(), "stage": "FINAL_DECISION",
-                "event": "accept_unvalidated", "kind": kind, "reason": reason,
+                "event": "decision", "kind": kind, "reason": reason or "",
                 "note": str(note or "").strip(), "actor": actor or self.author or "",
                 "bem_state": bem.get("state"),
                 "bem_status": (st.validation or {}).get("bem_status"),
                 "tolerance_db": bem.get("tolerance_db"),
                 "result_hash": _hash_json({"checks": bem.get("checks"),
                                            "metrics": bem.get("metrics")}),
-                "effect": "the acoustic result stays unvalidated",
+                "effect": effects[kind],
+                "superseded": False,
             }
             st.decision_log.append(entry)
             st.validation.setdefault("decisions", []).append(entry)
-            st.validation["accepted_unvalidated"] = True
+            if kind == "accept_unvalidated":
+                st.validation["accepted_unvalidated"] = True
             return entry
 
         entry = update_state(run_dir / "state.json", apply)
+        self._refresh_outputs(run_dir)
         return {"ok": True, "decision": entry, "view": self.view()}
+
+    def _refresh_outputs(self, run_dir) -> dict:
+        """Rebuild the view and the report after a write that changed state (S10, S12).
+
+        Both artifacts are projections of ``state.json``, so a decision or an
+        import must refresh them now rather than leave them stale until the next
+        pipeline run.  A run with no scene yet keeps whatever it has.
+        """
+        from . import emit
+
+        out = {"view": None, "report": None}
+        try:
+            out["view"] = emit.emit_ui_for_run(run_dir)["files"]
+        except FileNotFoundError:
+            pass
+        try:
+            out["report"] = str(emit.refresh_report_for_run(run_dir))
+        except FileNotFoundError:
+            pass
+        return out
 
 
 # --------------------------------------------------------------------------- #

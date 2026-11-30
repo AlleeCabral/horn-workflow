@@ -16,6 +16,29 @@ from ..viz import export as viz_export
 from . import view as view_mod
 
 
+def refresh_report_for_run(run_dir, *, now=None) -> Path:
+    """Rewrite the part of ``report.md`` that ``state.json`` owns.
+
+    The report is the pipeline's, and after a BEM import or a decision only the
+    verification wording can have changed.  That section is rebuilt in place, so
+    the report stops claiming "pending" after the solve was imported (audit S10,
+    S12), and the rest stays exactly as the run wrote it.
+    """
+    run_dir = Path(run_dir)
+    report = run_dir / "deliverables" / "report.md"
+    if not report.is_file():
+        raise FileNotFoundError(f"no report.md under {run_dir / 'deliverables'}")
+    from ..io.artifacts import atomic_write
+    from ..reporting import markdown
+
+    state = load_state_file(run_dir / "state.json")
+    text = report.read_text(encoding="utf-8")
+    fresh = markdown.replace_uncertainties(text, state.validation or {})
+    if fresh != text:
+        atomic_write(report, fresh.encode("utf-8"))
+    return report
+
+
 def emit_ui_for_run(run_dir, *, now=None, host: str = "static") -> dict:
     """Re-emit `deliverables/viewer/{viewer.html,app_view.json}` for one run."""
     run_dir = Path(run_dir)

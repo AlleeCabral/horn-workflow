@@ -207,6 +207,7 @@ def import_into_run(run_dir, folder, *, tolerance_db: float | None = None,
         """Record the attempt, and write its report inside the state update."""
         rec = dict(st.validation.get("bem_manual") or {})
         held = str(rec.get("state") or manual_mod.ManualSolveState.GUI_REQUIRED.value)
+        previous_held = held
         if accepted:
             held = _advance_along(held, _path_to(held, target))
             rec.update({
@@ -261,6 +262,24 @@ def import_into_run(run_dir, folder, *, tolerance_db: float | None = None,
         st.log("THREE_DIMENSIONAL_VERIFICATION", "bem_import", state=held,
                attempt_state=outcome, passed=accepted,
                source=validation["source"], metrics=result.get("metrics"))
+        # A later import that moves the verification state outranks an earlier
+        # decision: the log records that, instead of leaving a stale "decided"
+        # standing over evidence the owner never saw (audit S8).
+        if accepted and held != previous_held:
+            from ..workflow import decisions
+
+            prior = decisions.last_decision({"decision_log": st.decision_log})
+            if prior is not None:
+                prior["superseded"] = True
+                for e in (st.validation.get("decisions") or []):
+                    if (e.get("utc") == prior.get("utc")
+                            and e.get("kind") == prior.get("kind")):
+                        e["superseded"] = True
+                st.decision_log.append({
+                    "utc": attempt["utc"], "stage": "FINAL_DECISION",
+                    "event": "decision_superseded", "by": "bem_import",
+                    "previous_kind": prior.get("kind"), "bem_state": held,
+                    "detail": "a later BEM import changed the verification state"})
         return {"held": held, "outcome": outcome, "report": shown}
 
     applied = update_state(run_dir / "state.json", apply)
@@ -268,4 +287,13 @@ def import_into_run(run_dir, folder, *, tolerance_db: float | None = None,
     result["stored_state"] = applied["held"]
     result["attempt_passed"] = accepted
     result["report"] = str(applied["report"])
+    # An import changes what the page and report must say, so rebuild both now
+    # rather than leaving "pending" next to a decided run (audit S10, S12).
+    try:
+        from ..app import emit
+
+        emit.emit_ui_for_run(run_dir)
+        emit.refresh_report_for_run(run_dir)
+    except FileNotFoundError:
+        pass
     return result

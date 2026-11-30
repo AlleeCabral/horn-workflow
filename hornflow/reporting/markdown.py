@@ -117,6 +117,64 @@ def render(ctx: dict) -> str:
     return "\n".join(L)
 
 
+def render_uncertainties(validation) -> str:
+    """Section 19, rebuilt from the stored validation record alone.
+
+    The rest of the report is the run's; after a BEM import or a recorded decision
+    only this section can have changed, so the app refreshes it in place instead
+    of leaving "pending" in a report that is now decided (audit S10, S12).
+    """
+    v = validation if isinstance(validation, dict) else {}
+    bem = v.get("bem_manual")
+    L = ["## 19. Uncertainties", ""]
+    if bem:
+        L += [f"* 3-D BEM verification is **{bem.get('state')}** - the external solve is "
+              "manual by design (AKABAK Free 3.3.2 b144 runs under Wine through its GUI; "
+              "no usable head-less/CLI solve path, and the Free build does not write the "
+              "solved BEM state `.akpbe`);",
+              f"* to complete it: run the GUI solve, export the `.vips` spectra to "
+              f"`{bem.get('export_dir')}`, then re-run with `--bem-import`; the candidate "
+              "becomes `BEM_VALIDATED` only after that import **plus** the comparison "
+              "against the 1-D reference;",
+              f"* solver: {bem.get('solver')} (`{bem.get('solver_version')}`);"]
+    else:
+        L += ["* 3-D BEM verification is **pending** (AKABAK runs via its GUI; inputs are "
+              "generated, external solve not automated);"]
+    decision = _decision_in_force(v)
+    if decision:
+        why = f" ({decision['reason']})" if decision.get("reason") else ""
+        L.append(f"* decision recorded: **{decision.get('kind')}** by "
+                 f"{decision.get('actor') or 'the owner'} at {decision.get('utc')}{why};")
+    L += ["* SCREENING_ONLY box architectures use T/S analytical estimates, not "
+          "simulations;",
+          "* printed/plywood mass figures are geometric estimates, not weighed.",
+          ""]
+    return "\n".join(L)
+
+
+def _decision_in_force(validation) -> dict | None:
+    found = None
+    for entry in (validation or {}).get("decisions") or []:
+        event = str(entry.get("event") or "")
+        if event == "decision":
+            found = entry
+        elif event == "decision_superseded":
+            found = None
+    return found if found is not None and not found.get("superseded") else None
+
+
+def replace_uncertainties(report_text: str, validation) -> str:
+    """Swap section 19 of an existing report for the one ``validation`` implies."""
+    start = report_text.find("## 19. Uncertainties")
+    if start < 0:
+        return report_text
+    body = render_uncertainties(validation)
+    end = report_text.find("\n## ", start + 1)
+    if end < 0:
+        return report_text[:start] + body
+    return report_text[:start] + body + "\n" + report_text[end + 1:]
+
+
 def _render_sections(ctx: dict) -> str:
     L = []
     master = ctx.get("master")
@@ -271,26 +329,7 @@ def _render_tail(ctx: dict) -> str:
         L.append(f"| {g.name} | {g.passed} | {g.detail} | {g.evidence} |")
     L += [""]
 
-    L += ["## 19. Uncertainties", ""]
-    _v = ctx.get("validation")
-    _bem = _v.get("bem_manual") if isinstance(_v, dict) else None
-    if _bem:
-        L += [f"* 3-D BEM verification is **{_bem.get('state')}** - the external solve is "
-              "manual by design (AKABAK Free 3.3.2 b144 runs under Wine through its GUI; "
-              "no usable head-less/CLI solve path, and the Free build does not write the "
-              "solved BEM state `.akpbe`);",
-              f"* to complete it: run the GUI solve, export the `.vips` spectra to "
-              f"`{_bem.get('export_dir')}`, then re-run with `--bem-import`; the candidate "
-              "becomes `BEM_VALIDATED` only after that import **plus** the comparison "
-              "against the 1-D reference;",
-              f"* solver: {_bem.get('solver')} (`{_bem.get('solver_version')}`);"]
-    else:
-        L += ["* 3-D BEM verification is **pending** (AKABAK runs via its GUI; inputs are "
-              "generated, external solve not automated);"]
-    L += ["* SCREENING_ONLY box architectures use T/S analytical estimates, not "
-          "simulations;",
-          "* printed/plywood mass figures are geometric estimates, not weighed.",
-          ""]
+    L.append(render_uncertainties(ctx.get("validation")))
 
     L += ["## 20. Next measurements / experiments", "",
           "* run the manual AKABAK GUI solve for the folded candidate (checklist: "
