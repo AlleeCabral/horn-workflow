@@ -112,8 +112,12 @@ def test_headline_names_the_weakest_source(pipeline_run):
     items = headline(state.to_dict(), state.to_dict()["validation"]["excursion"])
     badges = [item["badge"] for item in items]
     assert "1-D model" in badges
-    # the 3-D check is a BEM label, but its value is null until a BEM import runs
-    assert badges[-1] == "3-D BEM" and items[-1]["value"] is None
+    # the 3-D check has no value and no badge until a BEM import runs: a check that
+    # did not happen is not evidence (whole-phase review, item 5)
+    assert items[-1]["value"] is None
+    assert items[-1]["badge"] is None and items[-1]["evidence"] is None
+    assert items[-1]["text"] == "Not run yet"
+    assert items[-1]["label"].startswith("3-D check")
 
 
 def test_every_level_headline_names_its_drive_and_its_distance(pipeline_run):
