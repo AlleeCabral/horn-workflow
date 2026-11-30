@@ -198,13 +198,16 @@
     if (which === 'a') { state.a = runId; } else { state.b = runId; }
     state.diff = null;
     state.overlay = null;
+    // Every pick is a new question, whether or not it starts a comparison: an
+    // answer already in flight belongs to the previous pick and must not paint
+    // (HORN-75).
+    state.seq += 1;
     if (state.a && state.b && state.a !== state.b) {
       var qa = encodeURIComponent(state.a);
       var qb = encodeURIComponent(state.b);
       // One number for this comparison: an answer for an earlier pick must not
       // replace the table or the chart on screen (review of HORN-57).
-      var seq = state.seq + 1;
-      state.seq = seq;
+      var seq = state.seq;
       get('/api/diary/diff?a=' + qa + '&b=' + qb).then(function (d) {
         if (seq !== state.seq) { return; }
         state.diff = d;
