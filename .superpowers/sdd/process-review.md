@@ -23,9 +23,11 @@ what the repository says, not an impression.
    three status rows. `history.md` stopped at 2026-10-05 and still opened with CURRENT
    STATE. A fresh task reads about 3,500 lines before its first line of code; the last
    one reached about 190k tokens.
-4. **A five minute suite in the red/green loop.** 538 tests: 304 s serial, 247 s with
-   pytest-xdist on 8 workers, and 47 rendered-DOM tests are nearly all of it. The rule
-   said "run only the tests you touched" and gave no way to know which those are.
+4. **A five minute suite in the red/green loop.** 538 to 553 tests: 300 s to 305 s
+   serial, and 67 s to 247 s with pytest-xdist on 8 workers over four runs. The spread is
+   the point: 47 rendered-DOM tests launch a browser each and the number follows how busy
+   the machine is. The rule said "run only the tests you touched" and gave no way to know
+   which those are, so the loop ran the whole thing.
 5. **Work on the wrong branch, and under the wrong key.** Task 15 was built on
    `feat/HORN-29-...` while its issue was HORN-48: four Jira transitions and a comment
    trail to unwind (ruling 83). #32, #33 and #34 each had to merge the previous PR's
@@ -60,9 +62,11 @@ an hour, and most of it comes before the reviewer sees anything.
 
 ## Decided NOT to change
 
-- **pytest-xdist in CI.** 304 s to 247 s on 8 cores, so two cores would save less, and
-  the 47 timing-based DOM tests are the flakiest part of the suite (HORN-76). The
-  numbers are in `tools/check.sh` so the next review does not have to measure again.
+- **pytest-xdist in CI.** Four parallel runs on the same 8 cores gave 67 s to 247 s
+  against 300 s to 305 s serial: the 47 timing-based DOM tests launch a browser each, so
+  the number tracks the machine and a 2-core runner would gain less and flake more
+  (HORN-76). The numbers are in `tools/check.sh` so the next review need not repeat the
+  measurement.
 - **A project skill instead of rules text.** `.cline/` is gitignored, so a skill there
   cannot be reviewed with the rule it replaces. The mechanical rules became scripts.
 - **The Superpowers skills.** Upstream, refreshed by `tools/setup_cline_superpowers.sh`.
