@@ -494,7 +494,13 @@ class AppActions:
         from .preview import preview as _preview
 
         run_dir = self._require_run(run_id)
-        state = load_state_file(run_dir / "state.json")
+        try:
+            state = load_state_file(run_dir / "state.json")
+        except (OSError, ValueError) as exc:
+            # An unreadable state is reported, never a 500 (batch A verdict, #30).
+            raise ApiError("state_unreadable",
+                           f"this run's state.json cannot be read: {exc}",
+                           status=409) from None
         if str((state.run or {}).get("status") or "") == "running":
             raise ApiError("run_in_progress",
                            "this run is still being written; preview waits for "
