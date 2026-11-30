@@ -1,5 +1,9 @@
 # Workflow tab - review screenshots
 
+Current screenshots of the app after the mockup refresh (HORN-80): `viewer-*`,
+`workflow-*`, `results-*`, `bench-*` and `diary-*`, at 1440 and 375 px, rendered by
+`tools/shoot_ui.sh` from a JBL 1200B run.
+
 ## Mockups
 
 The seven HTML mockups (bench, viewer bending, sound at an event, diary,
