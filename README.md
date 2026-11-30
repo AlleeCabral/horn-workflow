@@ -10,8 +10,37 @@ and every run stays in its own folder that you can read, copy or archive.
 ![The Workflow tab in the local app, wide](docs/ui/workflow-live-1440px.png)
 ![The same tab on a phone width](docs/ui/workflow-live-375px.png)
 
-*The Workflow tab today, served by `python3 -m hornflow.app`, wide and at 375 px. The
-bench, results and diary mockups are planned for Phase 1 and are not here yet.*
+*The Workflow tab today, served by `python3 -m hornflow.app`, wide and at 375 px.*
+
+## Start here
+
+```bash
+git clone https://github.com/AlleeCabral/horn-workflow.git
+cd horn-workflow
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r requirements.txt -r requirements-dev.txt
+python3 -m hornflow.app
+```
+
+The app prints the address it serves (default `http://127.0.0.1:8765`) and the run
+it opened. It is a desk tool: no network beyond `127.0.0.1` (D11). Tabs:
+
+- **Viewer**: the 3-D horn and its centreline.
+- **Workflow**: the brief, the stages, and what is still missing.
+- **Results**: headline numbers, charts, the architecture and sensitivity tables.
+- **Bench**: sliders that preview a change live; save a variant as a new run.
+- **Diary**: every run, the input diff between two runs, curves overlaid, notes.
+
+Run a design from the command line with
+`python3 run_pipeline.py params/horn_jbl_1200b.yaml --out runs`, and check the
+repository with `tools/check.sh`.
+
+Where to read next:
+
+- the design and decisions: [`docs/superpowers/specs/2026-11-26-hornflow-roadmap-design.md`](docs/superpowers/specs/2026-11-26-hornflow-roadmap-design.md);
+- the roadmap and every phase plan: [`docs/superpowers/plans/`](docs/superpowers/plans/);
+- the UI mockups: [`docs/ui/mockups/`](docs/ui/mockups/).
 
 ## What you can do today
 
@@ -50,8 +79,7 @@ tools/check.sh
 ```
 
 `tools/check.sh` runs the physics checks and then the test suite, and exits non zero if
-either fails. Here it ends with `theory: 152/152 checks passed`, `404 passed, 6 skipped`
-and `check: green`.
+either fails. Here it ends with `theory: 152/152 checks passed` and `check: green`.
 
 Always work inside the activated virtual environment, or call `.venv/bin/python3`
 directly: the system Python has no dependencies installed.
