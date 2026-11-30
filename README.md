@@ -7,10 +7,11 @@ number can be trusted. It then writes the report, the 3-D view and the build fil
 It is a Python tool with a local web page, it runs on your machine and offline,
 and every run stays in its own folder that you can read, copy or archive.
 
-![The Workflow tab in the local app, wide](docs/ui/workflow-live-1440px.png)
-![The same tab on a phone width](docs/ui/workflow-live-375px.png)
+![The Bench tab in the local app, wide](docs/ui/bench-1440px.png)
+![The Diary tab on a phone width](docs/ui/diary-375px.png)
 
-*The Workflow tab today, served by `python3 -m hornflow.app`, wide and at 375 px.*
+*The Bench and Diary tabs, served by `python3 -m hornflow.app` and styled from
+`docs/ui/mockups/`, wide and at 375 px.*
 
 ## Start here
 
