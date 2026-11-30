@@ -1,5 +1,12 @@
 # Workflow tab - review screenshots
 
+## Mockups
+
+The seven HTML mockups (bench, viewer bending, sound at an event, diary,
+telescoping build, 3D viewer, joint detail) and their PNG renders are in
+[`mockups/`](mockups/); `mockups/01-bench.html` and `mockups/04-diary.html` are the
+two the Phase 1 tabs follow, and `mockups/README.md` says what each one shows.
+
 `workflow-before-*` is the pre-Phase-2 Workflow tab (commit `bdfb7a5`);
 `workflow-after-*` is the accordion redesign.  Both are rendered from the same JBL
 1200B example by the same headless browser, so the comparison is like-for-like.

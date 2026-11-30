@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>HornFlow joint detail (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#F2A33A}a:hover{color:#FFC36B}
+</style>
+</head>
+<body>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #0F1318; color: #E8ECF1; font-family: Inter, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column">
+  <header style="height: 64px; display: flex; align-items: center; gap: 32px; padding: 0 28px; border-bottom: 1px solid #2A323D; background: #12171D">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: 0.5px">Horn<span style="color: #F2A33A">Flow</span></div>
+    <nav aria-label="Main" style="display: flex; gap: 4px">
+      <a href="01-bench.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Bench</a>
+      <a href="02-viewer-bend.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Viewer</a>
+      <a href="#workflow" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Workflow</a>
+      <a href="04-diary.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Diary</a>
+      <a href="05-build-telescoping.html" style="padding: 10px 16px; border-radius: 8px; background: #F2A33A; color: #14110B; font-weight: 600; text-decoration: none">Build</a>
+      <a href="03-sound-at-event.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Sound</a>
+    </nav>
+    <a href="05-build-telescoping.html" style="margin-left: auto; text-decoration: none">Back to build overview</a>
+  </header>
+
+  <div style="flex: 1; display: flex; min-height: 0">
+    <main style="flex: 1; padding: 22px 26px; display: flex; flex-direction: column; gap: 16px; min-width: 0">
+      <div style="display: flex; align-items: baseline; gap: 14px">
+        <h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px">Joint S1 → S2, cut through the top wall</h2>
+        <span style="color: #9AA6B2">one of 3 latches around the joint · 3 joints in the horn</span>
+      </div>
+      <section aria-label="Cross-section of a joint" style="flex: 1; background: #171C23; border: 1px solid #2A323D; border-radius: 12px; display: flex; align-items: center; justify-content: center">
+        <svg width="960" height="560" viewBox="60 40 900 460" role="img" aria-label="Cross-section: the smaller section S1 slides into the tapered seat of S2; an O-ring seals the gap; a toggle latch screwed into brass inserts on S2 pulls a keeper on S1 tight">
+          <text x="120" y="420" fill="#9AA6B2" font-size="14" font-family="Inter, sans-serif">inside the horn (sound path) ↓</text>
+          <polygon points="340,250 900,250 900,272 470,272 340,292" fill="#5BD18B" opacity="0.85"></polygon>
+          <text x="760" y="296" fill="#5BD18B" font-size="16" font-family="Inter, sans-serif" font-weight="600">S2 wall</text>
+          <polygon points="90,292 340,292 470,272 470,296 90,316" fill="#4FC3E8" opacity="0.85"></polygon>
+          <text x="110" y="346" fill="#4FC3E8" font-size="16" font-family="Inter, sans-serif" font-weight="600">S1 wall</text>
+          <circle cx="420" cy="283" r="8" fill="#14110B" stroke="#E8ECF1" stroke-width="2"></circle>
+          <rect x="530" y="214" width="110" height="36" rx="4" fill="#3A4452" stroke="#9AA6B2"></rect>
+          <rect x="548" y="216" width="14" height="32" fill="#D4A84B"></rect>
+          <rect x="608" y="216" width="14" height="32" fill="#D4A84B"></rect>
+          <rect x="180" y="256" width="100" height="36" rx="4" fill="#3A4452" stroke="#9AA6B2"></rect>
+          <rect x="196" y="258" width="14" height="32" fill="#D4A84B"></rect>
+          <rect x="250" y="258" width="14" height="32" fill="#D4A84B"></rect>
+          <rect x="520" y="184" width="130" height="28" rx="6" fill="#C9D2DC"></rect>
+          <path d="M640,190 L700,150" stroke="#C9D2DC" stroke-width="8" stroke-linecap="round"></path>
+          <path d="M530,198 L250,238 L250,256" fill="none" stroke="#C9D2DC" stroke-width="5" stroke-linejoin="round"></path>
+          <rect x="226" y="236" width="48" height="20" rx="3" fill="#C9D2DC"></rect>
+          <g stroke="#7C8794" stroke-width="1" fill="none"><path d="M420,283 L420,370"></path><path d="M600,232 L760,160"></path><path d="M223,274 L150,190"></path><path d="M690,150 L760,110"></path><path d="M405,285 L360,420"></path></g>
+          <g fill="#E8ECF1" font-size="15" font-family="Inter, sans-serif">
+            <text x="430" y="390">O-ring cord in a printed groove</text>
+            <text x="766" y="160">2 brass inserts, M3</text>
+            <text x="60" y="180">keeper on S1, 2 inserts</text>
+            <text x="766" y="110">toggle latch (lever)</text>
+            <text x="300" y="440">tapered seat, 40 mm overlap</text>
+          </g>
+        </svg>
+      </section>
+      <p style="margin: 0; color: #9AA6B2; font-size: 13px">Drawing is schematic. The tool places the bosses, groove and taper; you buy the latch, inserts and cord.</p>
+    </main>
+
+    <aside style="width: 440px; box-sizing: border-box; padding: 22px; border-left: 1px solid #2A323D; background: #141920; display: flex; flex-direction: column; gap: 14px">
+      <h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px">Parts for the whole horn</h2>
+      <table style="border-collapse: collapse; width: 100%; font-size: 13px">
+        <thead><tr style="color: #9AA6B2; text-align: left"><th style="padding: 6px 0; font-weight: 500">Part</th><th style="font-weight: 500">Qty</th><th style="font-weight: 500">Search for</th></tr></thead>
+        <tbody>
+          <tr style="border-top: 1px solid #2A323D"><td style="padding: 8px 0">Toggle latch with keeper, stainless, about 50 mm</td><td>9</td><td style="color: #C9D2DC">"toggle latch stainless small"</td></tr>
+          <tr style="border-top: 1px solid #2A323D"><td style="padding: 8px 0">Threaded insert, brass, M3, for 3D prints</td><td>36</td><td style="color: #C9D2DC">"heat set insert M3 brass"</td></tr>
+          <tr style="border-top: 1px solid #2A323D"><td style="padding: 8px 0">Screw M3 × 8, stainless</td><td>36</td><td style="color: #C9D2DC">"M3x8 A2 screw"</td></tr>
+          <tr style="border-top: 1px solid #2A323D"><td style="padding: 8px 0">O-ring cord, EPDM, 5 mm</td><td>6 m</td><td style="color: #C9D2DC">"EPDM O-ring cord 5mm"</td></tr>
+        </tbody>
+      </table>
+
+      <div style="border-top: 1px solid #2A323D; padding-top: 12px; display: flex; flex-direction: column; gap: 8px">
+        <h3 style="margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: #9AA6B2">Fitting, once, at home</h3>
+        <ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: #C9D2DC; line-height: 1.45">
+          <li>Heat the soldering iron with an insert tip to the print temperature of your filament.</li>
+          <li>Set the insert on the printed hole, press it in straight, slowly, without force.</li>
+          <li>Hold a flat piece on top for a few seconds so it sits flush; let it cool.</li>
+          <li>Screw the latch and the keeper on with M3 × 8.</li>
+          <li>Press the O-ring cord into the groove, cut, glue the ends.</li>
+        </ol>
+        <span style="color: #9AA6B2; font-size: 12px">About 2 minutes per insert, about 1.5 hours for the whole horn.</span>
+      </div>
+
+      <div style="background: rgba(242,163,58,0.1); border: 1px solid #F2A33A; border-radius: 10px; padding: 12px 14px; color: #C9D2DC; font-size: 13px; line-height: 1.45">
+        <span style="color: #F2A33A; font-weight: 600">Print one test joint first.</span> A short ring of S1 and S2 with one latch shows whether the taper seats, the O-ring seals and the latch pulls tight, before 50 parts are printed.
+      </div>
+
+      <div style="margin-top: auto; display: flex; flex-direction: column; gap: 10px">
+        <button type="button" style="height: 44px; border-radius: 10px; border: 0; background: #F2A33A; color: #14110B; font: 600 14px Inter, sans-serif">Download test joint (2 STL)</button>
+        <button type="button" style="height: 44px; border-radius: 10px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 14px Inter, sans-serif">Shopping list (CSV)</button>
+      </div>
+    </aside>
+  </div>
+</div>
+</body>
+</html>
