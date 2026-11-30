@@ -38,6 +38,16 @@ recorded as `failed` with category `EXCEPTION`, the run's `status` becomes
 `::test_a_stage_exception_is_recorded_and_reraised`;
 the orchestrator marks the stage `failed` and blocks downstream stages.
 
+**Amended in Phase 0 (2026-11-30).** The field is `recoverable` (it was
+`recoverability`, the name mismatch that made a typed failure crash the stage);
+`run.status` is one of `running`, `completed`, `failed` or `interrupted`; and
+the state is saved after every stage, so a failed or interrupted run leaves a
+state that says so instead of no state at all. Validation:
+`test_pipeline.py::test_a_stage_exception_is_recorded_and_reraised`,
+`::test_zero_valid_folds_is_data_not_a_crash`. One consequence is deliberately
+left open: the view reads every run as `running` whatever `run.status` says,
+which is tracked as HORN-64.
+
 ## ADR-0004 — Stdlib-first artifact writers, honest deferrals
 **Problem.** No `trimesh`/`meshio`/`gmsh`/`pyvista`/`vtk`/CadQuery installed.
 **Decision.** Implement reliable formats directly (STL via the existing writer,
@@ -66,6 +76,14 @@ the report and the critic say so.
 `::test_the_preference_bonus_is_one_point_on_the_db_scale`,
 `::test_a_point_five_gap_is_never_reordered_by_the_bonus` and
 `::test_no_feasible_candidate_is_said_plainly`; Appendix A of the report.
+
+**Amended in Phase 0 (2026-11-30).** The bonus is now 1.0 point on the reported
+dB composite; the old `100 x 0.05` was 5 points and reordered real gaps, which
+is how the folded horn "won" in the audit. The decisive winner comes from
+`registry.decisive_winner`, and the critic fails when the reported winner is not
+the decisive one. One consequence is deliberately left open: the report headline
+and the CLI `best overall:` line still word a preference pick as a winner, which
+is tracked as HORN-70.
 
 ## ADR-0006 — Rotation-minimizing frame over Frenet
 **Problem.** Swept cross-sections need a stable local frame.
