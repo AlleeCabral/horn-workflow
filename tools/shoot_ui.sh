@@ -44,7 +44,7 @@ else
 fi
 [ -n "${RUN_DIR:-}" ] || { echo "no run to shoot" >&2; exit 1; }
 
-"$PY" -m hornflow.app --project "$ROOT" --run-dir "$RUN_DIR" --port 0 \
+"$PY" -u -m hornflow.app --project "$ROOT" --run-dir "$RUN_DIR" --port 0 \
       > "$LOG" 2>&1 &
 APP_PID=$!
 PORT=""
