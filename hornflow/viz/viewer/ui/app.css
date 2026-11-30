@@ -344,9 +344,13 @@ details.tb summary { cursor: pointer; color: var(--muted); }
 .chart-legend .legend-swatch.band { height: 10px; background: rgba(242,163,58,.18); }
 .bench-changes-list { margin: 0; padding-left: 18px; display: flex;
                       flex-direction: column; gap: 6px; }
-.bench-controls { display: grid; gap: 6px; margin-bottom: 10px; }
-.bench-row { display: grid; grid-template-columns: 170px 1fr 70px 46px;
-             align-items: center; gap: 8px; }
+.bench-controls { display: grid; gap: 10px; margin-bottom: 10px; }
+/* One control = label and value on the first row, the input full width below it
+ * (mockup 01-bench).  Four columns in one row left the slider about zero pixels
+ * wide at 1440 px, so a drag landed on the minimum. */
+.bench-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+             align-items: baseline; column-gap: 8px; row-gap: 2px; }
+.bench-row .bench-input { grid-column: 1 / -1; width: 100%; }
 .bench-name { color: var(--muted); font-size: 12px; }
 .bench-input { width: 100%; }
 .bench-value { text-align: right; font-variant-numeric: tabular-nums; }

@@ -162,6 +162,9 @@
 
   function row(key, spec) {
     var label = el('label', { class: 'bench-row', 'data-key': key });
+    // The mockup's control: label and value (with its unit) on one row, the
+    // input full width below it, so a 320 px panel still leaves a slider a real
+    // track (whole-phase review, item 6).
     label.appendChild(el('span', { class: 'bench-name', text: spec.label || key }));
     var readout = el('span', { class: 'bench-value' });
     var input;
@@ -202,9 +205,9 @@
         show();
       });
     }
-    label.appendChild(input);
     label.appendChild(readout);
     label.appendChild(el('span', { class: 'bench-unit', text: spec.unit || '' }));
+    label.appendChild(input);
     show();
     return {
       node: label,
@@ -233,10 +236,17 @@
       text: 'Live tuning needs the local host: open this run with ' +
             'python3 -m hornflow.app and the sliders work.' }));
     var values = benchValues(view);
+    var sliders = (view.bench || {}).sliders || {};
     var list = el('dl', { class: 'kv' });
+    // The sliders' own labels and units, and an enum as its own name: this table
+    // used to print the raw key and `NaN` for every enum (whole-phase review,
+    // item 6).
     Object.keys(values).forEach(function (key) {
-      list.appendChild(el('dt', { text: key }));
-      list.appendChild(el('dd', { text: fmt(values[key], 2) }));
+      var spec = sliders[key] || {};
+      var value = show(values[key]);
+      var unit = spec.unit && value !== 'n/a' ? ' ' + spec.unit : '';
+      list.appendChild(el('dt', { text: spec.label || key }));
+      list.appendChild(el('dd', { text: value + unit }));
     });
     box.appendChild(list);
     pane.appendChild(box);
@@ -381,9 +391,23 @@
     node.appendChild(list);
   }
 
+  function paintTiles(node) {
+    if (!node) { return; }
+    while (node.firstChild) { node.removeChild(node.firstChild); }
+    if (!(window.HornflowResults && window.HornflowResults.tiles)) { return; }
+    // The same renderer Results uses. With a preview on screen the four tiles
+    // are the preview's numbers; without one they are the saved run's. They
+    // used to be built once from the run, so the curve answered the slider and
+    // the tiles above it did not (whole-phase review, item 6).
+    var headline = (state.result && state.result.headline) ||
+                   (state.view || {}).headline || [];
+    node.appendChild(window.HornflowResults.tiles({ headline: headline }));
+  }
+
   function paint() {
     var nodes = state.nodes;
     if (!nodes) { return; }
+    paintTiles(nodes.tiles);
     paintStatus(nodes.status);
     paintReadout(nodes.readout);
     paintChart(nodes.level);
@@ -447,9 +471,8 @@
     var changes = el('div', { class: 'chart-box bench-changes',
                               'role': 'group', 'aria-label': 'What changed' });
     var main = el('div', { class: 'bench-main' }, []);
-    if (window.HornflowResults && window.HornflowResults.tiles) {
-      main.appendChild(window.HornflowResults.tiles(view));
-    }
+    var tiles = el('div', { class: 'bench-tiles' });
+    main.appendChild(tiles);
     main.appendChild(status);
     main.appendChild(readout);
     main.appendChild(level);
@@ -460,7 +483,8 @@
     box.appendChild(main);
     pane.appendChild(box);
     state.nodes = { pane: pane, rows: rows, status: status, readout: readout,
-                    level: level, travel: travel, changes: changes };
+                    tiles: tiles, level: level, travel: travel,
+                    changes: changes };
     // The mockup's bench opens with a curve on it, so one preview runs on load.
     if (!Object.keys(state.overrides).length) { schedule(); }
   }
