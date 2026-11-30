@@ -176,6 +176,10 @@ All eight owner decisions were made on 2026-11-27; the answers are in the spec s
 - Create `hornflow/physics/solvers/bempp.py`, `hornflow/physics/solvers/registry.py`, `hornflow/physics/radiation.py`, `tests/test_bem_headless.py` (skipped without bempp-cl) and `tests/test_mesh_quality.py`.
 - Modify `hornflow/mesh.py`, `hornflow/manufacturing/meshbuild.py`, `hornflow/response.py`, `hornflow/physics/solvers/base.py`, `hornflow/workflow/orchestrator.py`, `hornflow/workflow/bem_import.py`, `hornflow/app/view.py` and `requirements-optional.txt`.
 
+- [ ] **Task 3.0 Packaging for colleagues (decision D11, HORN-77).**
+  - A Dockerfile and a docker-compose file that run the app and the test suite with no host Python setup, plus an optional VS Code dev container.
+  - The container needs no network beyond `127.0.0.1`: the app is a desk tool, not a live-event service (D11).
+  - Nothing else in Phase 3 depends on this task; it exists so a colleague can open the repository and run `tools/check.sh` without the setup steps.
 - [ ] **Task 3.1 Mesh quality tests and fixes (audit B7).**
   - `mesh_report(msh) -> {closed, consistent_orientation, outward, volume_m3, max_edge_m, groups}`.
   - Fix the interface fan winding.
@@ -239,6 +243,9 @@ All eight owner decisions were made on 2026-11-27; the answers are in the spec s
 - [ ] **Task 4.9 Outdoor checklist (decision D8).**
   - Material from `manufacturing.material`: PETG by default, with the outdoor UV-protective coating steps listed in the build sheet; ASA when the printer is enclosed, with the note that it needs no coating and is harder to print.
   - UV and water notes, feet, carry handles and strap anchor points, all generated into the build sheet.
+- [ ] **Task 4.10 Event paperwork (decisions D8, D11).**
+  - The build sheet ends with the pages that travel to the event on paper: the assembly steps from Task 4.8, how each piece is loaded and strapped for the cart or cargo bike, and the DSP high-pass settings the owner dials in.
+  - The high-pass settings come from the run's stored recommendation (D2, Phase 0 Task 15), not retyped from the screen; the sheet states the order and corner frequency it was built from.
 
 
 ## Phase 5: Measurement loop (outline)
