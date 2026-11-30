@@ -84,7 +84,9 @@
     ]));
     var head = row.headline || {};
     line.appendChild(el('div', { class: 'muted',
-      text: 'mean ' + fmt(head.spl_mean_db, 1) + ' dB, outside ' +
+      text: 'mean ' + fmt(head.spl_mean_db, 1) + ' dB' +
+            (head.spl_mean_label ? ' ' + head.spl_mean_label : '') +
+            ', outside ' +
             (head.outside_mm === null || head.outside_mm === undefined
               ? 'n/a' : head.outside_mm + ' mm') }));
     var badges = el('div', { class: 'diary-badges' });

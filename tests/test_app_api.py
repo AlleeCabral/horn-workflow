@@ -771,6 +771,31 @@ def test_static_files_are_served_with_correct_types(server):
     assert code == 200 and b".acc" in css
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+def test_the_root_redirects_to_the_shell_so_its_assets_resolve(server):
+    """GET / served viewer.html at the root, where `ui/app.js` resolved to /ui/app.js.
+
+    The shell's asset links are relative, so it has to be served from its own
+    folder (whole-phase review, item 8).  A browser follows the redirect; this test
+    checks the redirect itself, then that the page and its script are both there.
+    """
+    base, _ = server
+    opener = urllib.request.build_opener(_NoRedirect())
+    with pytest.raises(urllib.error.HTTPError) as caught:
+        opener.open(base + "/", timeout=30)
+    assert caught.value.code == 302
+    assert caught.value.headers["Location"] == "/viewer/viewer.html?tab=workflow"
+
+    code, html = _get(base, "/", raw=True)          # urllib follows it
+    assert code == 200 and b"ui/app.js" in html
+    code, js = _get(base, "/viewer/ui/app.js", raw=True)
+    assert code == 200 and b"acc-head" in js
+
+
 def test_a_missing_static_file_is_a_json_404(server):
     base, _ = server
     code, body = _get(base, "/nope.html")

@@ -616,6 +616,32 @@ def test_shoot_ui_shoots_the_bench_and_the_diary_from_the_live_app():
 
 
 
+def test_a_value_that_does_not_exist_says_not_run_yet(tmp_path, pipeline_run):
+    """The 3-D tile said n/a with a green 3-D BEM badge (whole-phase review, item 5)."""
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    assert view["headline"][-1]["value"] is None
+    pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
+
+    tile = re.search(r'<div class="tile"><div class="tile-label">3-D check[^"]*"'
+                     r"(.*?)</div></div>", pane, re.S)
+    assert tile, "no 3-D tile in the pane"
+    assert "Not run yet" in tile.group(1)
+    assert "chip" not in tile.group(1)
+
+def test_the_levels_on_the_page_name_their_drive_and_distance(tmp_path,
+                                                              pipeline_run):
+    """Results says 24 V (the gate), the Diary 2.83 V (the run), both at 1 m."""
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    html = _render(tmp_path, view)
+
+    results = _results_pane(_dom(html, tab="results"))
+    diary = _rendered_pane(_dom(html, tab="diary"), "pane-diary")
+
+    assert "at 24 V rms, 1 m" in results
+    assert "at 2.83 V, 1 m" in diary
+
 def _level_ys(pane_html):
     """The y pixel of every point of the first level series, in data order.
 
@@ -679,11 +705,15 @@ def test_headline_badges_match_view_evidence(tmp_path, pipeline_run):
     view = _pipeline_view(pipeline_run)
     pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
     for item in view["headline"]:
+        if item["badge"] is None:          # a check that never ran has no badge
+            assert item["text"] in pane, item
+            continue
         assert item["badge"] in pane, item
     # the chip class keys on the evidence label, not on the badge wording
     assert 'class="chip running"' in pane      # 1-D simulation
-    assert 'class="chip validated"' in pane    # 3-D BEM, even with no value
     assert 'class="chip optional"' in pane     # analytical estimate
+    # and no chip claims the 3-D check that did not run
+    assert 'class="chip validated"' not in pane
 # ---------------------------------------------------------------------------
 #  Bench tab (Phase 1 Task 6) - sliders in, one live curve out
 # ---------------------------------------------------------------------------

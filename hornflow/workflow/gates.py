@@ -84,6 +84,11 @@ def excursion_analysis(params, runs, *, result=None) -> dict:
         "grid_hz": None,
         "highpass": hp,
         "sim_voltage": float(sim.voltage),
+        # A level means nothing without the distance it was taken at, so the one
+        # number every headline is read at travels with the analysis (whole-phase
+        # review, item 4).
+        "observation_distance_m": float(getattr(sim, "observation_distance", 1.0)
+                                        or 1.0),
         "amp_max_vrms": None if sim.amp_max_vrms is None else float(sim.amp_max_vrms),
         "amp_power_w": None if sim.amp_power_w is None else float(sim.amp_power_w),
         "peak_mm": None, "peak_hz": None,

@@ -145,8 +145,23 @@ def curves_from_run(run: dict, params=None, *, analysis: dict | None = None) -> 
         "xmax_one_way_peak_mm": _xmax_mm(analysis, params),
         "band_hz": _band_hz(analysis, params),
         "drive_vrms": v_gate,
+        "distance_m": float(analysis.get("observation_distance_m") or 1.0),
         "evidence": run.get("fidelity") or ONE_D,
     }
+
+
+def _drive_label(analysis) -> str:
+    """How a level was taken: the drive voltage and the distance, in words.
+
+    The same run reports 123.1 dB in Results (at the gate voltage) and 104.5 dB in
+    the Diary (at the simulation voltage); without this label the two numbers look
+    like a contradiction (whole-phase review, item 4).
+    """
+    distance = float(analysis.get("observation_distance_m") or 1.0)
+    volts = analysis.get("drive_vrms")
+    if volts is None:
+        return f"at the simulation level, {distance:g} m"
+    return f"at {float(volts):.4g} V rms, {distance:g} m"
 
 
 def headline(state: dict, analysis: dict | None = None) -> list[dict]:
@@ -164,11 +179,13 @@ def headline(state: dict, analysis: dict | None = None) -> list[dict]:
 
     items: list[dict] = []
     if analysis:
+        drive = _drive_label(analysis)
         items.append({**labelled(analysis.get("spl_mean_db"), "dB", ONE_D),
-                      "label": "mean level in the band"})
+                      "label": "mean level in the band", "detail": drive})
         items.append({**labelled(analysis.get("spl_max_within_xmax_db"),
                                  "dB", ONE_D),
-                      "label": "loudest within Xmax at the gate voltage"})
+                      "label": "loudest within Xmax at the gate voltage",
+                      "detail": drive})
         hp = _highpass(analysis)
         configured = bool(analysis.get("highpass"))
         item = {**labelled(hp["fc_hz"] if hp else None, "Hz", ANALYTICAL),
@@ -181,8 +198,16 @@ def headline(state: dict, analysis: dict | None = None) -> list[dict]:
         else:
             item["detail"] = "no corner is needed in the simulated band"
         items.append(item)
-    item = {**labelled(metrics.get("worst_diff_db"), "dB", BEM),
-            "label": "3-D check (worst difference)"}
-    item["detail"] = f"BEM state {validation.get('bem_status') or 'not started'}"
-    items.append(item)
+    worst = metrics.get("worst_diff_db")
+    detail = f"BEM state {validation.get('bem_status') or 'not started'}"
+    if worst is None:
+        # A check that never ran is not evidence: no badge, and the page is told to
+        # say so instead of printing "n/a" under a green 3-D BEM chip (item 5).
+        items.append({"label": "3-D check", "value": None, "unit": "dB",
+                      "text": "Not run yet", "evidence": None, "badge": None,
+                      "detail": detail})
+    else:
+        item = {**labelled(worst, "dB", BEM),
+                "label": "3-D check (worst difference)", "detail": detail}
+        items.append(item)
     return items[:4]
