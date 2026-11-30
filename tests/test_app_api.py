@@ -461,7 +461,8 @@ def test_accepting_unvalidated_records_an_audit_entry_and_leaves_the_result_alon
     assert bem_after.get("checks") == bem_before.get("checks")
     assert after.validation.get("bem_status") == before.validation.get("bem_status")
     # and the decision is recorded, with the persistent warning
-    assert after.decision_log[-1]["event"] == "accept_unvalidated"
+    assert after.decision_log[-1]["event"] == "decision"
+    assert after.decision_log[-1]["kind"] == "accept_unvalidated"
     assert after.validation["accepted_unvalidated"] is True
     assert out["view"]["unvalidated_accepted"] is True
 
@@ -486,6 +487,81 @@ def test_a_validated_candidate_cannot_be_accepted_as_unvalidated(project):
     assert not after["validation"].get("accepted_unvalidated")
     assert not any(e.get("event") == "accept_unvalidated"
                    for e in after.get("decision_log") or [])
+
+
+# ------------------------------------------------- the one decision model (S8 to S10)
+def test_rejected_import_is_labelled_rejected(project):
+    """The model owns the verdict wording; the page only renders it (S9)."""
+    proj, run_id = project
+    a = _actions(project)
+    copy_exports(proj / "runs" / run_id)
+    out = a.import_vips(run_id=run_id, tolerance_db=6.0)
+    assert out["state"] == "BEM_REJECTED"
+    assert out["view"]["outcome"]["label"].startswith("BEM rejected")
+    assert out["view"]["outcome"]["tone"] == "bad"
+    assert set(out["view"]["outcome"]["allowed_decisions"]) == {
+        "accept_unvalidated", "reject_design"}
+    # and the rejected run closes the verification stage instead of "running"
+    stages = {s["id"]: s for s in out["view"]["workflow_stages"]}
+    assert stages["verification_bem"]["status"] == "closed_rejected"
+
+
+def test_decision_completes_final_stage_and_survives_reemit(project):
+    """'Final decision' is complete only once a decision exists, and it is re-emitted."""
+    proj, run_id = project
+    a = _actions(project)
+    before = {s["id"]: s for s in a.view()["workflow_stages"]}
+    assert before["final_decision"]["status"] != "complete"
+    a.decision(run_id=run_id, kind="accept_unvalidated", reason=ACCEPT_REASONS[0])
+    v = a.view()
+    assert v["mode"] == "decided"
+    assert {s["id"]: s for s in v["workflow_stages"]}["final_decision"]["status"] == "complete"
+    snap = json.loads((a.run_dir / "deliverables" / "viewer" / "app_view.json")
+                      .read_text(encoding="utf-8"))
+    assert snap["mode"] == "decided"
+
+
+def test_validated_run_offers_accept_validated(project):
+    """BEM_VALIDATED allows the validated acceptance and nothing else (D1)."""
+    proj, run_id = project
+    a = _actions(project)
+    copy_exports(proj / "runs" / run_id)
+    a.import_vips(run_id=run_id, tolerance_db=12.0)
+    allowed = a.view()["outcome"]["allowed_decisions"]
+    assert "accept_validated" in allowed and "accept_unvalidated" not in allowed
+    a.decision(run_id=run_id, kind="accept_validated")
+    assert a.view()["mode"] == "decided"
+    with pytest.raises(ApiError) as exc:
+        a.decision(run_id=run_id, kind="reject_design")
+    assert exc.value.code == "already_decided"
+
+
+def test_a_later_import_supersedes_an_earlier_decision(project):
+    """A decision cannot outlive the evidence it was made on (S8)."""
+    proj, run_id = project
+    a = _actions(project)
+    a.decision(run_id=run_id, kind="accept_unvalidated", reason=ACCEPT_REASONS[0])
+    assert a.view()["mode"] == "decided"
+    copy_exports(proj / "runs" / run_id)
+    a.import_vips(run_id=run_id, tolerance_db=12.0)
+    st = load_state_file(proj / "runs" / run_id / "state.json")
+    events = [e.get("event") for e in st.decision_log]
+    assert "decision_superseded" in events
+    assert st.decision_log[-1]["by"] == "bem_import"
+    assert a.view()["mode"] != "decided"
+
+
+def test_the_report_stops_saying_pending_after_an_import(project):
+    """The report is refreshed from state, not left stale next to a solved run (S10)."""
+    proj, run_id = project
+    a = _actions(project)
+    report = proj / "runs" / run_id / "deliverables" / "report.md"
+    assert "3-D BEM verification is **GUI_REQUIRED**" in report.read_text(encoding="utf-8")
+    copy_exports(proj / "runs" / run_id)
+    a.import_vips(run_id=run_id, tolerance_db=12.0)
+    text = report.read_text(encoding="utf-8")
+    assert "3-D BEM verification is **GUI_REQUIRED**" not in text
+    assert "3-D BEM verification is **BEM_" in text
 
 
 def test_import_without_an_export_folder_fails_with_an_actionable_message(project):
@@ -1108,4 +1184,96 @@ def test_only_the_shell_and_its_assets_are_served_without_a_run(tmp_path,
     assert status == 200 and '"view_schema"' in body
     status, js = srv.get_text("/viewer/ui/app.js")
     assert status == 200 and "acc-head" in js
+# --------------------------------------------------------------------------- #
+#  9. review of #22: one decision reader, an honest accept flag, a closed stage
+# --------------------------------------------------------------------------- #
+def _write_old_decision(project, run_id):
+    """Write the pre-Task-14 decision shape: the event *is* the kind (S8)."""
+    entry = {"utc": "2026-11-29T10:00:00Z", "stage": "FINAL_DECISION",
+             "event": "accept_unvalidated", "kind": "accept_unvalidated",
+             "reason": ACCEPT_REASONS[0], "note": "", "actor": "owner",
+             "bem_state": "GUI_REQUIRED", "superseded": False}
+
+    def apply(st):
+        st.decision_log.append(dict(entry))
+        st.validation.setdefault("decisions", []).append(dict(entry))
+        st.validation["accepted_unvalidated"] = True
+
+    update_state(project[0] / "runs" / run_id / "state.json", apply)
+    return entry
+
+
+def test_an_old_format_decision_still_reads_as_decided(project):
+    """``event: accept_unvalidated`` was the decision; only Task 14 renamed it."""
+    from hornflow.workflow import decisions
+
+    old = {"decision_log": [{"event": "accept_unvalidated",
+                             "kind": "accept_unvalidated",
+                             "utc": "2026-11-29T10:00:00Z"}]}
+    found = decisions.last_decision(old)
+    assert found is not None and found["kind"] == "accept_unvalidated"
+    assert decisions.is_decided(old) is True
+
+
+def test_a_run_decided_under_main_refuses_a_second_decision(project):
+    proj, run_id = project
+    a = _actions(project)
+    _write_old_decision(project, run_id)
+    v = a.view()
+    assert v["mode"] == "decided"
+    assert v["outcome"]["decided"] is True
+    with pytest.raises(ApiError) as exc:
+        a.decision(run_id=run_id, kind="accept_unvalidated",
+                   reason=ACCEPT_REASONS[0])
+    assert exc.value.code == "already_decided"
+
+
+def test_the_report_reads_the_same_decision_reader():
+    """The report used its own copy of the reader, so it could disagree (S8)."""
+    from hornflow.reporting import markdown
+
+    v = {"decisions": [{"event": "accept_unvalidated", "kind": "accept_unvalidated",
+                        "actor": "owner", "reason": "no BEM source",
+                        "utc": "2026-11-29T10:00:00Z"}]}
+    text = markdown.render_uncertainties(v)
+    assert "decision recorded: **accept_unvalidated**" in text
+
+
+def test_unvalidated_accepted_clears_when_the_decision_is_superseded(project):
+    """The warning is about the decision in force, not a flag that never clears."""
+    from hornflow.workflow import decisions
+
+    proj, run_id = project
+    a = _actions(project)
+    a.decision(run_id=run_id, kind="accept_unvalidated", reason=ACCEPT_REASONS[0])
+    assert a.view()["unvalidated_accepted"] is True
+
+    def supersede(st):
+        prior = decisions.last_decision({"decision_log": st.decision_log})
+        prior["superseded"] = True
+        st.decision_log.append({"utc": "2026-11-30T00:00:00Z",
+                                "stage": "FINAL_DECISION", "by": "test",
+                                "event": "decision_superseded"})
+
+    update_state(a.run_dir / "state.json", supersede)
+    v = a.view()
+    assert v["outcome"]["decided"] is False
+    assert v["unvalidated_accepted"] is False
+    assert v["outcome"]["allowed_decisions"]     # a new decision is offered again
+
+
+def test_a_closed_rejected_stage_is_closed_not_current(project):
+    """A rejected BEM result closes its stage; it is not the stage to work on."""
+    proj, run_id = project
+    a = _actions(project)
+    update_state(a.run_dir / "state.json",
+                 lambda st: st.validation.__setitem__(
+                     "bem_manual", {"state": "BEM_REJECTED"}))
+    v = a.view()
+    stages = v["workflow_stages"]
+    stage = {s["id"]: s for s in stages}["verification_bem"]
+    assert stage["status"] == "closed_rejected"
+    assert stage["open_by_default"] is False
+    complete = sum(1 for s in stages if s["status"] == "complete")
+    assert v["current_state"]["stages_complete"] == complete + 1
 

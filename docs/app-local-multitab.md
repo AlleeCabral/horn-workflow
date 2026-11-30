@@ -412,6 +412,22 @@ Opens at `BEM_COMPARISON_COMPLETED`. Three parts:
 `Accept as unvalidated` is the only route past an amber result; it requires a reason
 and is written into `decision_log` with author + UTC.
 
+The banner wording is the model's, not the page's (audit S9). `view.outcome` carries
+`label`, `tone` (`ok` / `warn` / `bad`) and `allowed_decisions`, and the page renders
+exactly those and derives nothing. `allowed_decisions` comes from
+`hornflow/workflow/decisions.py`: `BEM_VALIDATED` and `BEM_ACCEPTED_WITH_TOLERANCE`
+allow `accept_validated` and `reject_design`; every other state allows
+`accept_unvalidated` and `reject_design`.
+
+A recorded decision cannot outlive the evidence it was made on (audit S8). A later
+`--bem-import` that moves the BEM state appends `decision_superseded` to
+`decision_log`, marks the decision it replaces, and the run stops reading "decided".
+`Final decision` is complete only while a decision is in force, and
+`verification_bem` reads `closed_rejected` once the comparison has rejected the
+candidate. After an import or a decision the app re-emits the viewer and rewrites
+section 19 of `report.md` from `state.json`, so the report stops naming a state the
+run has left behind (audit S10, S12).
+
 ## 14. W8 — rerun behaviour
 
 Two distinct reruns, never conflated:
