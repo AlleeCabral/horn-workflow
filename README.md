@@ -148,8 +148,6 @@ travel inside Xmax at that voltage.
 | `docs/` | the spec, the plans, the audit, the ADRs and the screenshots |
 | `tools/` | `check.sh` (the one check), `shoot_ui.sh` (screenshots) |
 
-The documents worth knowing:
-
 - [the design spec](docs/superpowers/specs/2026-11-26-hornflow-roadmap-design.md): what the project is for and the constraints it keeps;
 - [the roadmap](docs/superpowers/plans/2026-11-26-hornflow-roadmap.md): all phases and their tasks;
 - [the Phase 0 plan](docs/superpowers/plans/2026-11-26-phase0-trustworthy-core.md) and [the Phase 1 plan](docs/superpowers/plans/2026-11-30-phase1-bench-diary-honesty.md): the work, task by task;
