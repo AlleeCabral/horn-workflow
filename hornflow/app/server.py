@@ -220,10 +220,13 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/api/run":
             out = self.actions.start_run(body.get("definition"))
         elif path == "/api/import":
+            # The value goes through unchanged: `None` means the run manifest's
+            # tolerance, then the default, and 0 is out of range rather than
+            # "use 6 dB" (audit B1, review of HORN-20).  `import_vips` owns the
+            # range check, so a bad number is a 400 from there.
             out = self.actions.import_vips(run_id=body.get("run_id"),
                                            subdir=body.get("subdir"),
-                                           tolerance_db=body.get("tolerance_db")
-                                           or 6.0)
+                                           tolerance_db=body.get("tolerance_db"))
         elif path == "/api/diary/note":
             out = self.actions.diary_note(run_id=body.get("run_id"),
                                           text=body.get("text"))
