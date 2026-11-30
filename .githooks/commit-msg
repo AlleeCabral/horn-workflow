@@ -1,0 +1,70 @@
+#!/bin/sh
+# hornflow - the HORN key in the subject must name the task the branch names.
+#
+# One task = one Jira issue = one branch = one pull request. When the key is
+# wrong, nothing fails: the commits link to another task on the board and the
+# mistake surfaces at the review (Task 15 was built on HORN-29 while its issue
+# was HORN-48; four Jira transitions and a comment trail to unwind it).
+#
+# Enable once per clone (covers this hook and pre-commit):
+#     git config core.hooksPath .githooks
+#
+# Override for a deliberate one-off (revert, import, fix-up):
+#     HORNFLOW_ALLOW_KEY_MISMATCH=1 git commit ...
+set -u
+
+msg_file=${1:-}
+if [ -z "$msg_file" ] || [ ! -f "$msg_file" ]; then
+    exit 0
+fi
+
+subject=$(head -1 "$msg_file")
+
+# git writes these subjects itself: a merge wedged half done by a hook is worse
+# than a lost key, and a revert of another task's commit cannot carry this key.
+for prefix in "Merge " "Revert " "fixup! " "squash! "; do
+    case "$subject" in
+      "$prefix"*) exit 0 ;;
+    esac
+done
+
+branch=$(git symbolic-ref --short -q HEAD || echo "")
+case "$branch" in
+  ""|main|master) exit 0 ;;
+esac
+
+branch_key=$(printf '%s\n' "$branch" |
+             sed -n 's#.*\(HORN-[0-9][0-9]*\).*#\1#p' | head -1)
+if [ -z "$branch_key" ]; then
+    exit 0                        # a branch with no key has nothing to match
+fi
+
+msg_key=$(printf '%s\n' "$subject" |
+          sed -n 's#^\(HORN-[0-9][0-9]*\).*#\1#p')
+
+if [ "$msg_key" = "$branch_key" ]; then
+    exit 0
+fi
+
+if [ "${HORNFLOW_ALLOW_KEY_MISMATCH:-}" = "1" ]; then
+    echo "commit-msg: accepted a ${msg_key:-keyless} subject on '$branch' (override)" >&2
+    exit 0
+fi
+
+cat >&2 <<EOF
+commit-msg: the subject names ${msg_key:-no HORN key}, the branch names $branch_key.
+
+One task = one Jira issue = one branch = one pull request, so the subject has to
+start with $branch_key:
+
+    git commit -m "$branch_key <type>: <summary>"
+
+If the branch is the wrong one, rename it before committing:
+
+    git branch -m <type>/$branch_key-<short-slug>
+
+Override, for a revert or a deliberate one-off:
+
+    HORNFLOW_ALLOW_KEY_MISMATCH=1 git commit ...
+EOF
+exit 1

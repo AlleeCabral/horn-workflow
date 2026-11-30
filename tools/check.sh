@@ -1,34 +1,96 @@
 #!/usr/bin/env bash
-# The one command to run before a push (owner ruling, 2026-11-30).
+# The one command before a push, and a faster loop while working.
 #
-#   tools/check.sh
+#   tools/check.sh --fast   preflight, then only the tests that name your modules
+#   tools/check.sh          theory, preflight, then the whole pytest suite
 #
-# Runs the theory checks, then the whole pytest suite, and exits non-zero if
-# either fails. pytest-xdist is used when it is installed; it is deliberately
-# NOT in requirements-dev.txt, so a machine without it runs the suite serially.
+# Measured on 2026-11-30, this machine: the whole suite is 538 tests and 304 s
+# serial. Parallel with pytest-xdist on 8 cores it was 67 s, 126 s and 247 s over
+# three runs, because the 47 rendered-DOM tests launch a browser each. Either way it
+# belongs at the push, not in the red/green loop. The full run also feeds the real
+# theory count to tools/preflight.py, which is why --fast does not check the counts
+# in the docs.
+#
+# pytest-xdist is used when it is installed. It is deliberately NOT in
+# requirements-dev.txt, and it is not used in CI: see the process review.
 set -u
 cd "$(dirname "$0")/.." || exit 2
+
+# The 47 rendered-DOM tests need a browser, and WSL puts Chrome and Node outside the
+# PATH a shell inherits. A green check has to mean they ran, not that they skipped
+# (Phase 1 ledger, ruling 5: the shell lost ~/.local/bin and every DOM test skipped).
+add_to_path() {
+    [ -d "$1" ] || return 0
+    case ":$PATH:" in
+        *":$1:"*) ;;
+        *) PATH="$1:$PATH" ;;
+    esac
+}
+add_to_path "$HOME/.local/bin"
+if [ -d "$HOME/.nvm/versions/node" ]; then
+    add_to_path "$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -1)"
+fi
+export PATH
+
+has_browser() {
+    command -v google-chrome >/dev/null 2>&1 || command -v chromium >/dev/null 2>&1
+}
 
 if [ ! -x .venv/bin/python3 ]; then
     echo "check: .venv/bin/python3 is missing; create the venv first" >&2
     exit 2
 fi
+PY=.venv/bin/python3
+
+mode=full
+case "${1:-}" in
+    "") ;;
+    --fast) mode=fast ;;
+    *) echo "usage: tools/check.sh [--fast]" >&2; exit 2 ;;
+esac
+
+if [ "$mode" = full ] && ! has_browser; then
+    if [ "${HORNFLOW_ALLOW_NO_BROWSER:-}" = "1" ]; then
+        echo "check: no google-chrome or chromium; the DOM tests will skip " \
+             "(HORNFLOW_ALLOW_NO_BROWSER=1)" >&2
+    else
+        echo "check: google-chrome and chromium are both missing from PATH, so the" >&2
+        echo "check: 47 rendered-DOM tests would skip and a green run would not be" >&2
+        echo "check: green. Install one, or accept the skip with:" >&2
+        echo "check:     HORNFLOW_ALLOW_NO_BROWSER=1 tools/check.sh" >&2
+        exit 1
+    fi
+fi
 
 status=0
 
-theory="$(.venv/bin/python3 tests/test_theory.py 2>&1 | tail -1)"
-echo "theory: $theory"
-case "$theory" in
-    *"checks passed") ;;
-    *) status=1 ;;
-esac
-
 args=(-q -p no:cacheprovider)
-if .venv/bin/python3 -c 'import xdist' >/dev/null 2>&1; then
+if $PY -c 'import xdist' >/dev/null 2>&1; then
     args+=(-n auto)
 fi
-.venv/bin/python3 -m pytest tests "${args[@]}" 2>&1 | tail -3
-[ "${PIPESTATUS[0]}" -eq 0 ] || status=1
+
+if [ "$mode" = fast ]; then
+    $PY tools/preflight.py || status=1
+    tests=$($PY tools/changed_tests.py)
+    if [ -z "$tests" ]; then
+        echo "fast: no test file names this change; run the full check before you push"
+    else
+        echo "fast: $(printf '%s\n' "$tests" | wc -l) test file(s)"
+        # shellcheck disable=SC2086
+        $PY -m pytest $tests "${args[@]}" 2>&1 | tail -3
+        [ "${PIPESTATUS[0]}" -eq 0 ] || status=1
+    fi
+else
+    theory="$($PY tests/test_theory.py 2>&1 | tail -1)"
+    echo "theory: $theory"
+    case "$theory" in
+        *"checks passed") ;;
+        *) status=1 ;;
+    esac
+    HORNFLOW_THEORY_LINE="theory: $theory" $PY tools/preflight.py || status=1
+    $PY -m pytest tests "${args[@]}" 2>&1 | tail -3
+    [ "${PIPESTATUS[0]}" -eq 0 ] || status=1
+fi
 
 if [ "$status" -ne 0 ]; then
     echo "check: FAILED" >&2
@@ -36,3 +98,4 @@ else
     echo "check: green"
 fi
 exit "$status"
+
