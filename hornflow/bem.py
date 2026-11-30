@@ -969,15 +969,20 @@ def _onaxis_curve(best: dict) -> str:
 
 
 def compare_figure(params: Params, result: Result, best: dict, path) -> Path:
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    # The object-oriented API, not pyplot: pyplot keeps global figure state and
+    # is not thread-safe, and the app serves imports from two threads at once
+    # (HORN-63).
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib import colormaps
 
     f = best["freq"]
-    fig, ax = plt.subplots(figsize=(9.5, 5.0), dpi=130)
+    fig = Figure(figsize=(9.5, 5.0), dpi=130)
+    FigureCanvasAgg(fig)
+    ax = fig.add_subplot(1, 1, 1)
     ax.semilogx(result.f, result.spl, color="tab:blue", linewidth=1.6,
                 label="Stage 1 model (1P horn + LE driver)")
-    cmap = plt.get_cmap("plasma")
+    cmap = colormaps["plasma"]
     names = list(best["curves"])
     for i, name in enumerate(names):
         ax.semilogx(f, best["curves"][name], linewidth=1.1, linestyle="--",
@@ -993,7 +998,6 @@ def compare_figure(params: Params, result: Result, best: dict, path) -> Path:
     ax.legend(fontsize=7, loc="lower right")
     fig.tight_layout()
     fig.savefig(path)
-    plt.close(fig)
     return path
 
 
