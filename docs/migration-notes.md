@@ -299,3 +299,11 @@ the header change. Every physical metric is unchanged (`spl_band_mean_db` 104.53
 `excursion_rms_max_mm` = 0.54858 alongside `excursion_peak_max_mm` = 0.77581
 (= 0.54858 x sqrt(2)), plus the `curves_schema` and `state_schema` it belongs to.
 
+## 2026-11-30: a variant's driver copy is `<slug>-v<n>.driver.yaml`
+
+The copy written beside a variant used to end in `-driver.yaml`, and the definition
+list hid every generated name with that suffix, so a user definition that happened
+to use the same suffix could never be offered (HORN-73). New copies are named
+`<slug>-v<n>.driver.yaml` and only that suffix is hidden. Variants written before
+this change keep working: their `driver:` field still names the old file, which is
+still loadable beside them.

@@ -576,7 +576,7 @@ class AppActions:
     def _remove_variant(self, path: Path) -> None:
         """Delete a variant definition and the driver copy written beside it."""
         stem = path.with_suffix("")
-        for candidate in [path, *sorted(path.parent.glob(stem.name + "-driver.*"))]:
+        for candidate in [path, *sorted(path.parent.glob(stem.name + ".driver.*"))]:
             try:
                 candidate.unlink()
             except FileNotFoundError:
