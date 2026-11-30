@@ -136,13 +136,25 @@ class BriefStore:
             self.root / "params"
         if base_definition is not None:
             self.base_definition = Path(base_definition).resolve()
-        else:
-            cands = sorted(self.definitions_dir.glob("*.yaml"))
-            cands = [c for c in cands if c.name != DRAFT_NAME]
-            if not cands:
-                raise FileNotFoundError(
-                    f"no definition file (*.yaml) under {self.definitions_dir}")
-            self.base_definition = cands[0].resolve()
+            return
+        cands = self.definition_choices()
+        if not cands:
+            raise FileNotFoundError(
+                f"no definition file (*.yaml) under {self.definitions_dir}")
+        # Two definitions and no run on screen: do not guess by file name.  The
+        # app used to build from the alphabetically first one whatever the page
+        # showed, so the brief built a different horn (audit U1).
+        self.base_definition = cands[0] if len(cands) == 1 else None
+
+    def definition_choices(self) -> list:
+        """Every definition the brief may start from, alphabetically resolved."""
+        return [p.resolve() for p in sorted(self.definitions_dir.glob("*.yaml"))
+                if p.name != DRAFT_NAME]
+
+    def generated_path(self):
+        """The definition the last freeze wrote, or ``None`` before the first one."""
+        rel = self._read_yaml(self.dir / FROZEN_NAME).get("definition")
+        return (self.root / rel) if rel else None
 
     # ------------------------------------------------------------------ io
     def _read_yaml(self, path: Path) -> dict:
@@ -291,6 +303,15 @@ class BriefStore:
         import hashlib
 
         from ..domain.ids import canonical_json
+        from .actions import ApiError            # lazy: actions imports this module
+
+        if self.base_definition is None:
+            choices = [str(p.relative_to(self.root)) for p in self.definition_choices()]
+            raise ApiError(
+                "base_ambiguous",
+                "there is more than one definition and no run is selected; "
+                f"choose one: {', '.join(choices)}",
+                status=409, choices=choices)
 
         check = validate_values(values)
         if not check.ok:

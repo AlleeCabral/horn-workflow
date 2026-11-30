@@ -22,7 +22,7 @@ import json
 import threading
 from pathlib import Path
 
-from ..io.state_store import load_state_file, update_state
+from ..io.state_store import load_state_file, run_input_path, update_state
 from . import view as _view
 from .brief import BriefStore
 
@@ -93,6 +93,10 @@ class AppActions:
                            "error": None, "definition": None, "messages": []}
         if self.run_dir is None:
             self.run_dir = self._newest_run()
+        # An explicit --base wins at startup; the run on screen decides otherwise,
+        # and every later selection or adoption moves the base with it (audit U1).
+        if self.run_dir is not None and base_definition is None:
+            self._base_follows_run(self.run_dir)
 
     # ------------------------------------------------------------------ runs
     def _newest_run(self):
@@ -119,7 +123,34 @@ class AppActions:
         if not (d / "state.json").is_file():
             raise ApiError("no_such_run", f"no run {run_id!r}", status=404)
         self.run_dir = d
+        self._base_follows_run(d)
         return {"run_id": d.name}
+
+    def _base_follows_run(self, run_dir: Path) -> None:
+        """Make the run on screen the brief's base definition (audit U1).
+
+        A 1.2 run carries its own definition snapshot; without this the brief kept
+        starting from whatever ``params/`` file came first, so the page showed one
+        horn and the questions built another.  A run with no snapshot is not
+        followed at all: its recorded path is outside the run and may be gone or
+        belong to another project (review of #21).  A state that cannot be read is
+        reported by the view as ``state_error`` instead of stopping the app here.
+        """
+        try:
+            state = self._state_of(run_dir)
+        except _StateUnreadable:
+            return
+        if state is None:
+            return
+        inputs = (state.run or {}).get("inputs") or {}
+        if not inputs.get("definition"):
+            return
+        try:
+            cand = run_input_path(run_dir, state).resolve()
+        except (ValueError, OSError):
+            return
+        if cand.is_file():
+            self.brief.base_definition = cand
 
     def _state(self):
         if self.run_dir is None:
@@ -326,6 +357,7 @@ class AppActions:
             return
         if (cand / "state.json").is_file():
             self.run_dir = cand
+            self._base_follows_run(cand)
 
     def _definition_path(self, definition) -> Path:
         """A run may use a frozen definition or any definition in the allow-list."""

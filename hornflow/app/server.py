@@ -237,8 +237,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _static(self, path: str) -> None:
         root = self._doc_root()
         if root is None:
-            raise ApiError("no_document_root", "there is no run to serve",
-                           status=404)
+            return self._packaged(path)
         rel = unquote(path).lstrip("/")
         if rel in ("", "index.html"):
             rel = "viewer/viewer.html"
@@ -250,12 +249,55 @@ class _Handler(BaseHTTPRequestHandler):
         if target.is_dir():
             target = target / "index.html"
         if not target.is_file():
-            return self._json({"error": {"code": "not_found",
-                                         "message": f"no such file: {rel}"}}, 404)
+            return self._not_found(rel)
+        self._send_file(target)
+
+    def _packaged(self, path: str) -> None:
+        """Serve the packaged shell when there is no run yet (audit U2).
+
+        The page is the same one a run gets: built from the packaged template by
+        the embedding function ``viz/export.py`` uses, with ``first_run_view()``
+        in ``window.HORNFLOW_VIEW``.  A fresh project used to answer a JSON 404,
+        so it never reached the questions it has to answer.
+        """
+        from ..viz import export
+        from .view import first_run_view
+
+        rel = unquote(path).lstrip("/")
+        if rel in ("", "index.html", "viewer/viewer.html"):
+            html = export.render_shell(
+                title=self.actions.root.name,
+                app_view=first_run_view(project=self.actions.root.name))
+            return self._send(html.encode("utf-8"), "text/html; charset=utf-8")
+        # Assets live under the viewer folder; the raw template (index.html) is
+        # only an input to render_shell and is never served, and neither is the
+        # app's own "ui/" layout at the route root (review of #21).
+        if not rel.startswith("viewer/") or rel == "viewer/index.html":
+            return self._not_found(rel)
+        inner = rel[len("viewer/"):]
+        try:
+            target = safe_under(export.viewer_dir(),
+                                *[p for p in inner.split("/") if p])
+        except ApiError:
+            return self._json({"error": {"code": "path_rejected",
+                                         "message": "not an allowed path"}}, 400)
+        if not target.is_file():
+            return self._not_found(rel)
+        self._send_file(target)
+
+    def _not_found(self, rel: str):
+        return self._json({"error": {"code": "not_found",
+                                     "message": f"no such file: {rel}"}}, 404)
+
+    def _send_file(self, target: Path) -> None:
         data = target.read_bytes()
         ctype = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
-        if ctype.startswith("text/") or ctype in ("application/json",
-                                                  "application/javascript"):
+        self._send(data, ctype)
+
+    def _send(self, data: bytes, ctype: str) -> None:
+        if ("charset=" not in ctype
+                and (ctype.startswith("text/") or ctype in (
+                    "application/json", "application/javascript"))):
             ctype += "; charset=utf-8"
         self.send_response(200)
         self.send_header("Content-Type", ctype)
