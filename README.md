@@ -116,7 +116,7 @@ error: unknown key 'horn.lenght' (did you mean 'horn.length'?)
 ```
 
 The word before the suggestion is the field it did not recognize, the word after it is
-the one it expects, and a refused definition writes nothing, so fixing the typo is enough.
+the one it expects, and a refused definition writes nothing.
 
 ## Reading the results
 
@@ -144,6 +144,7 @@ travel inside Xmax at that voltage.
 |---|---|
 | `hornflow/` | the code: domain model, physics, folding, workflow, app, viewer |
 | `params/` | the example definitions and the driver data sheets under `params/drivers/` |
+| `tests/` | the test suite and the fixtures it reads |
 | `docs/` | the spec, the plans, the audit, the ADRs and the screenshots |
 | `tools/` | `check.sh` (the one check), `shoot_ui.sh` (screenshots) |
 
@@ -164,7 +165,8 @@ commit starts with its key: `HORN-55 feat(ui): ...`. A plan task is reviewed as 
 before any of its pull requests merge, and before a push you run `tools/check.sh` and
 paste the real output into the pull request.
 
-The rules live in [`.clinerules/`](.clinerules/), the working style in
+The rules live in [`.clinerules/`](.clinerules/), the Superpowers skills in `.cline/skills/`
+(installed by `bash tools/setup_cline_superpowers.sh`), the working style in
 [docs/cline/HANDOFF.md](docs/cline/HANDOFF.md) and the conventions in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
