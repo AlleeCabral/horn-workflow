@@ -43,7 +43,8 @@ ANSWERS = {
 }
 
 
-from conftest import _actions, copy_exports, load_state_file, update_state  # noqa: E402
+from conftest import (BEM_MANIFEST, _actions, copy_exports, load_state_file,
+                      update_state)  # noqa: E402
 
 
 def _store(project):
@@ -1038,6 +1039,62 @@ def test_a_loopback_bind_is_quiet(project, monkeypatch, capsys):
             "--base", str(proj / "params" / "horn_jbl_1200b.yaml")]
     assert app_main.main(argv) == 0
     assert capsys.readouterr().err == ""
+
+
+# --------------------------------------------------------------------------- #
+#  6b. the tolerance the request names is the tolerance that is used (B1)
+#
+#  The server passed `body.get("tolerance_db") or 6.0`, so over HTTP a zero
+#  became 6 dB and a null never reached the manifest: the UI could express
+#  neither "use the tolerance this run was set up with" nor "reject
+#  everything" (review of HORN-20, audit B1).
+# --------------------------------------------------------------------------- #
+def _set_manifest_tolerance(run_dir, value, *, present=True):
+    """Rewrite the run manifest's tolerance, or remove the field entirely."""
+    man = Path(run_dir) / BEM_MANIFEST
+    raw = json.loads(man.read_text(encoding="utf-8"))
+    if present:
+        raw["tolerance_db"] = value
+    else:
+        raw.pop("tolerance_db", None)
+    man.write_text(json.dumps(raw, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("bad", [0, 1e9])
+def test_over_http_a_tolerance_outside_the_range_is_a_400_and_writes_nothing(server, bad):
+    base, actions = server
+    copy_exports(actions.run_dir)
+    before = (actions.run_dir / "state.json").read_bytes()
+    code, out = _post(base, "/api/import",
+                      {"run_id": actions.run_dir.name, "tolerance_db": bad})
+    assert code == 400, out
+    assert out["error"]["code"] == "tolerance_out_of_range"
+    assert (actions.run_dir / "state.json").read_bytes() == before
+
+
+def test_over_http_a_null_tolerance_uses_the_manifests_value(server):
+    """Null means the run's own tolerance, not the 6 dB default (B1)."""
+    base, actions = server
+    copy_exports(actions.run_dir)
+    _set_manifest_tolerance(actions.run_dir, 5.0)
+    code, out = _post(base, "/api/import",
+                      {"run_id": actions.run_dir.name, "tolerance_db": None})
+    assert code == 200, out
+    assert out["tolerance_db"] == 5.0
+    assert out["state"] == "BEM_REJECTED"
+
+
+def test_over_http_a_null_tolerance_falls_back_to_the_default(server):
+    """Manifest with no tolerance: the default it is, still named once."""
+    from hornflow.physics.solvers.bem_manual import DEFAULT_TOLERANCE_DB
+
+    base, actions = server
+    copy_exports(actions.run_dir)
+    _set_manifest_tolerance(actions.run_dir, None, present=False)
+    code, out = _post(base, "/api/import",
+                      {"run_id": actions.run_dir.name, "tolerance_db": None})
+    assert code == 200, out
+    assert out["tolerance_db"] == pytest.approx(DEFAULT_TOLERANCE_DB)
 
 
 # --------------------------------------------------------------------------- #
