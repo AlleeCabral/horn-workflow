@@ -6,6 +6,11 @@ Run:  python3 -m pytest tests/test_pipeline.py -q
 from __future__ import annotations
 
 import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -20,6 +25,13 @@ from hornflow.domain.state import SCHEMA_VERSION                           # noq
 from hornflow.io.state_store import load_state_file                        # noqa: E402
 
 EXAMPLE = ROOT / "params" / "horn_jbl_1200b.yaml"
+
+# An absolute path, as a file in a run would carry it: at a line start or after a
+# quote, a backtick or a space, on a Unix home/tmp or a Windows drive.
+ABSOLUTE_PATH = re.compile(r"""(^|["'` ])(/(home|tmp|Users)/|[A-Za-z]:\\)""", re.M)
+# Binary artifacts cannot be read as text; none of them is a path carrier.
+BINARY_RUN_FILES = {".glb", ".stl", ".png", ".woff", ".woff2", ".zip", ".3mf",
+                    ".vtu", ".pdf", ".msh"}
 
 
 def _run(tmp_path, limits=None):
@@ -170,13 +182,59 @@ def test_run_snapshots_its_inputs(pipeline_run):
     assert not any(str(v).startswith("/") for v in inp.values() if isinstance(v, str))
 
 
-def test_generated_files_carry_no_absolute_paths(pipeline_run):
-    """A run can be moved or zipped: no generated file names its folder (HORN-66)."""
-    root = str(pipeline_run)
-    for rel in ("deliverables/report.md", "deliverables/viewer/app_view.json",
-                "state.json", "deliverables/bem/akabak_recipe.md"):
-        text = (pipeline_run / rel).read_text(encoding="utf-8")
-        assert root not in text, rel
+def test_no_file_in_a_run_names_an_absolute_path(pipeline_run):
+    """A run can be moved or zipped: no file in it names this machine (HORN-66).
+
+    The whole run is scanned, not four named files: `state.run.input_path` and the
+    GUI-required log's artifacts both leaked an absolute path past a list of four
+    (whole-phase review, item 3).
+    """
+    hits = []
+    for path in sorted(pipeline_run.rglob("*")):
+        if not path.is_file() or path.suffix.lower() in BINARY_RUN_FILES:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for found in ABSOLUTE_PATH.finditer(text):
+            line = text.count("\n", 0, found.start()) + 1
+            hits.append(f"{path.relative_to(pipeline_run).as_posix()}:{line}"
+                        f": {found.group(0).strip()}")
+    assert not hits, hits[:10]
+
+
+def test_the_emitted_import_command_runs_from_the_project_root(pipeline_run,
+                                                              tmp_path, monkeypatch):
+    """The command the page and the sheet print has to work when it is pasted.
+
+    It was run-relative, so it failed from the project root ("not inside a run
+    directory") and from the run folder (no module named hornflow).  This runs the
+    command the view model emits, for real, from a project root.
+    """
+    from hornflow.app import view as V
+
+    project = tmp_path / "project"
+    (project / "runs").mkdir(parents=True)
+    run = project / "runs" / pipeline_run.name
+    shutil.copytree(pipeline_run, run)
+    (run / "deliverables" / "bem" / "export").mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.chdir(project)
+    view = V.build_view(load_state_file(run / "state.json"), run_dir=run,
+                        now=None)
+    command = view["import_panel"]["command"]
+    assert command, "the run has an export folder, so it has a command"
+    assert str(project) not in command and str(ROOT) not in command
+
+    argv = shlex.split(command)
+    assert argv[:3] == ["python3", "-m", "hornflow.cli"]
+    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    done = subprocess.run([sys.executable, *argv[1:]], cwd=project, env=env,
+                          capture_output=True, text=True, timeout=300)
+    output = done.stdout + done.stderr
+    assert done.returncode in (0, 1, 2), output     # 1 or 2: the folder validates nothing
+    assert "resuming run:" in output
+    assert "not inside a run directory" not in output
+    assert "No module named" not in output
+
 
 
 def test_the_bem_manifest_paths_are_relative_to_the_run(pipeline_run):

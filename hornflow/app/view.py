@@ -23,6 +23,7 @@ from pathlib import Path
 
 from ..domain.evidence import now_utc
 from ..io.artifacts import atomic_write, sha256_file
+from ..io.run_paths import project_rel
 from ..workflow.stages import (OPTIONAL_STAGES, STAGE_ORDER, Stage,
                                prerequisites)
 
@@ -714,15 +715,16 @@ def _recipe_path(bem: dict):
 
 
 def _import_panel(bem: dict, state: dict, export_dir) -> dict:
-    run = state.get("run") or {}
-    inputs = run.get("inputs") or {}
-    export = bem.get("export_dir") or (str(export_dir) if export_dir else None)
-    # The command is pasted by the owner: name the definition the run carries,
-    # not the absolute path of the machine that made it (HORN-66).
-    input_path = inputs.get("definition") or run.get("input_path") or "<definition.yaml>"
+    stored = bem.get("export_dir")
+    # The payload keeps the run-relative folder (state's own form, never absolute);
+    # the command names the same folder as typed at the project root, because that is
+    # where it is pasted (whole-phase review, item 2).
+    export = stored or (str(export_dir) if export_dir else None)
     command = None
-    if export:
-        command = f"python3 -m hornflow.cli {input_path} --bem-import {export}"
+    target = Path(export_dir) if export_dir is not None else (
+        Path(stored) if stored else None)
+    if target is not None:
+        command = f"python3 -m hornflow.cli --bem-import {project_rel(target)}"
     bem_state = bem.get("state") or "INPUTS_GENERATED"
     return {
         "available": False,            # static host: no mutation (M4 adds /api/import)
