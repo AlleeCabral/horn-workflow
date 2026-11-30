@@ -489,6 +489,83 @@ class AppActions:
                 "tolerance_db": (result.get("validation") or {}).get("tolerance_db"),
                 "view": self.view()}
 
+    # ----------------------------------------------------------------- diary
+    def diary(self) -> dict:
+        """The Design Diary: every run, and the newest completed run's card."""
+        from . import diary as _diary
+
+        return {"timeline": _diary.timeline(self.run_root),
+                "current": _diary.current_card(self.run_root)}
+
+    def diary_diff(self, a, b) -> dict:
+        """The input keys that differ between two runs."""
+        from . import diary as _diary
+
+        if a in (None, "") or b in (None, ""):
+            raise ApiError("run_id_required", "name both runs to compare",
+                           status=400)
+        for run_id in (a, b):
+            self._require_existing(run_id)
+        return _diary.diff(self.run_root, a, b)
+
+    def diary_overlay(self, ids) -> dict:
+        """The SPL series of several runs, or the reason they cannot be shown together."""
+        from . import diary as _diary
+
+        ids = [str(run_id) for run_id in (ids or []) if str(run_id or "").strip()]
+        if not ids:
+            raise ApiError("run_id_required", "name at least one run to overlay",
+                           status=400)
+        if len(ids) > 8:
+            raise ApiError("too_many_runs", "at most 8 runs can be overlaid",
+                           status=400)
+        for run_id in ids:
+            self._require_existing(run_id)
+        return _diary.overlay(self.run_root, ids)
+
+    def _require_existing(self, run_id) -> Path:
+        """A run folder that exists, or a clear refusal.
+
+        A run id carries its own timestamp and a ``+`` offset; a client that
+        forgets to percent-encode it arrives with a space instead, and that must
+        read as "no such run", never as an empty curve.
+        """
+        run_dir = safe_under(self.run_root, run_id)
+        if not (run_dir / "state.json").is_file():
+            raise ApiError("no_such_run", f"no run {run_id!r}", status=404)
+        return run_dir
+
+    def diary_note(self, *, run_id, text) -> dict:
+        """Append a note to the run's log.  A note is never a decision.
+
+        The write goes through the locked state writer, and a run that is still
+        being written is refused: the next stage save would replace the note
+        without a trace (Phase 1 Task 3).
+        """
+        from . import diary as _diary
+
+        run_dir = self._require_run(run_id)
+        text = str(text or "").strip()
+        if not text:
+            raise ApiError("note_required", "write something in the note")
+        if len(text) > _diary.NOTE_MAX:
+            raise ApiError("note_too_long",
+                           f"a note may not be longer than {_diary.NOTE_MAX} "
+                           "characters")
+        entry = {"utc": _now(), "stage": "DIARY", "event": "note",
+                 "text": text, "actor": self.author or ""}
+
+        def apply(st):
+            if str((st.run or {}).get("status") or "") == "running":
+                raise ApiError("run_in_progress",
+                               "this run is still being written; add the note "
+                               "when it ends", status=409)
+            st.decision_log.append(dict(entry))
+            return dict(entry)
+
+        written = update_state(run_dir / "state.json", apply)
+        return {"ok": True, "note": written}
+
     # ------------------------------------------------------------- decision
     def decision(self, *, run_id, kind, reason=None, note="", actor=None,
                  now=None) -> dict:
