@@ -57,7 +57,7 @@ runs/<run_id>/
 
 ## State schema
 
-`schema_version = "1.0"`. Top level (see `domain/state.py::STATE_FIELDS`):
+`schema_version = "1.2"`. Top level (see `domain/state.py::STATE_FIELDS`):
 `run, project, requirements, driver, constraints, limit_impacts, feasibility,
 architecture_candidates, acoustic_candidates, reference_profiles, fold_candidates,
 simulation_runs, sensitivity_runs, manufacturing_variants,
@@ -66,8 +66,18 @@ final_recommendations, stages`.
 
 Loading a state file whose `schema_version` is not the current one and has no
 registered migration raises — the system never silently reinterprets old state.
-Migrations are registered in `domain/state.py::MIGRATIONS` (currently empty;
-1.0 is the first schema).
+`domain/state.py::MIGRATIONS` holds the chain `1.0 -> 1.1 -> 1.2`, and each step
+is recorded in the state's own `migrations` list.
+
+What each step changed (all additive; no value is ever reinterpreted):
+
+| step | issue | change |
+|---|---|---|
+| 1.0 to 1.1 | HORN-25 | `simulation_runs[].excursion_m` held rms displacement under a name that implied peak. Renamed to `excursion_rms_m`, and `excursion_peak_m` is derived from it. The values are unchanged. |
+| 1.1 to 1.2 | HORN-22 | `run.inputs` (the definition and driver copy under `inputs/`, each with its SHA-256, plus the limits and the code version) and `run.status` (`running`, `completed`, `failed`, `interrupted`). A 1.1 run gets `inputs: null` and `status: completed`; a reader must say such a run is not reproducible rather than assume it is. |
+
+Schema 1.0 was the first schema and never shipped outside this repository, so
+there is no 0.x migration.
 
 ## Evidence labels
 
