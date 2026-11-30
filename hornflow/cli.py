@@ -54,7 +54,23 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def overall_line(summary: dict) -> str:
+    """The CLI line for the best overall result, from the stored note (HORN-70).
+
+    A tie is not a win: when the pipeline stored "no acoustic winner", the line
+    says "preference pick", not "best overall".
+    """
+    overall = summary.get("best_overall")
+    note = summary.get("best_overall_note")
+    if note and str(note).lower().startswith("no acoustic winner"):
+        return f"preference pick:{overall} ({note})"
+    if note:
+        return f"best overall:{overall} ({note})"
+    return f"best overall:{overall}"
+
+
 def main(argv=None) -> int:
+
     args = build_parser().parse_args(argv)
     limits = {
         "wall_mm": args.wall_mm,
@@ -147,11 +163,7 @@ def main(argv=None) -> int:
     print("")
     print(f"run:        {summary['run_id']}")
     print(f"best folded:{summary['best_folded']}")
-    note = summary.get("best_overall_note")
-    if note:
-        print(f"best overall:{summary['best_overall']} ({note})")
-    else:
-        print(f"best overall:{summary['best_overall']}")
+    print(overall_line(summary))
     print(f"folds:      {summary['n_fold_candidates']} candidates")
     print(f"report:     {summary['report']}")
     print(f"viewer:     {summary['viewer']}")

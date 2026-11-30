@@ -669,6 +669,21 @@ def test_view_tables_match_state():
     assert sens["no_effect"] is False and sens["note"] is None
 
 
+def test_the_tables_use_the_stored_decisive_winner():
+    """The view reads the pipeline's stored call, not a second opinion (HORN-69)."""
+    st = _state()
+    st["architecture_candidates"] = [
+        {"architecture_id": "folded_horn", "display_name": "Folded", "feasible": True,
+         "metrics": {"spl_mean_db": 100.0, "spl_variation_db": 4.0}},
+        {"architecture_id": "sealed_box", "display_name": "Sealed", "feasible": True,
+         "metrics": {"spl_mean_db": 97.0, "spl_variation_db": 4.0}},
+    ]
+    st["final_recommendations"] = {"decisive_winner": "sealed_box"}
+    tables = V.build_view(st, now=FIXED_NOW)["tables"]
+    assert tables["decisive_winner"] == "sealed_box"
+    assert [r["decisive"] for r in tables["architecture"]] == [False, True]
+
+
 def test_the_tables_say_no_winner_on_a_tie():
     st = _state()
     st["architecture_candidates"] = [

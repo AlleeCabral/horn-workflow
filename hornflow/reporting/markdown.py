@@ -199,7 +199,7 @@ def render(ctx: dict) -> str:
             names = [s.get("display_name") for s in top] + ["", ""]
             L.append(f"* **Preference pick:** {best_overall.get('display_name')} "
                      f"(`{best_overall.get('architecture_id')}`, "
-                     f"{best_overall.get('fidelity')}) [{badge}]; No acoustic winner: "
+                     f"{best_overall.get('fidelity')}); no acoustic winner: "
                      f"{names[0]} and {names[1]} score within "
                      f"{_TIE_TOLERANCE_POINTS} points, so this pick is listed first "
                      f"by preference only [{badge}].")

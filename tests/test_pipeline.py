@@ -315,7 +315,7 @@ def test_tie_is_reported_as_no_acoustic_winner(pipeline_run):
     assert finding["passed"] is False
     assert finding["severity"] == "reject"
     report = (pipeline_run / "deliverables" / "report.md").read_text(encoding="utf-8")
-    assert "No acoustic winner" in report
+    assert "no acoustic winner" in report.lower()
     assert "is also the best overall design" not in report
 
 
@@ -456,6 +456,17 @@ def test_estimate_is_never_called_a_result():
     assert "estimate" in summary.lower()
     assert "1-D" not in summary
     assert "not a simulated result" in summary.lower()
+
+
+def test_the_cli_says_preference_pick_on_a_tie(tmp_path):
+    """The CLI line follows the stored note: a tie is not a win (HORN-70)."""
+    from hornflow.cli import overall_line
+
+    line = overall_line(_run(tmp_path))
+    assert line.startswith("preference pick:")
+    assert "no acoustic winner" in line
+    decisive = {"best_overall": "folded_horn", "best_overall_note": None}
+    assert overall_line(decisive) == "best overall:folded_horn"
 
 
 def test_a_tie_never_calls_the_preference_pick_best_overall():
