@@ -26,10 +26,22 @@ Never write tokens into files, commits, rules or chat.
 
 ## Tests
 
-- **Full suite:** `python3 tests/test_theory.py && python3 -m pytest tests -q`.
-- **Single test:** `python3 -m pytest tests/<file>.py::<test> -q`.
+- **Full suite:** `tools/check.sh` (theory checks, then pytest; non-zero on failure).
+- **Single test:** `.venv/bin/python3 -m pytest tests/<file>.py::<test> -q`.
 - **Baseline before Phase 0:** 147/147 theory checks; pytest 198 passed, 34 errors, all in `tests/test_app_api.py` (missing `runs/`). Phase 0 Task 1 fixes those errors.
 - Paste real command output before claiming a task is done.
+
+## Speed rules (owner, 2026-11-30)
+
+- Always run Python as `.venv/bin/python3`; never the system interpreter.
+- Red/green: run only the tests you touched (`-k ...`).
+- The full suite runs once, right before the push, and only through `tools/check.sh`.
+- Never redirect command output to files; read it back from the command.
+- Never sleep-wait for CI: push, open the PR, keep working, read CI at batch time.
+- Do not re-read files you already read in this session.
+- A fresh Cline task starts at each batch boundary; `HANDOFF.md` and the ledger carry the state.
+- Status reports are at most 10 lines.
+
 
 ## Conventions (from the spec's Global Constraints)
 
