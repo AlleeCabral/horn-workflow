@@ -85,29 +85,40 @@ Applied in: Phase 0 Task 6 (constants and the new state), Phase 3 Task 3.6 (tole
 
 ### D2. Excursion safety gate (HORN-32)
 
-Amplifier: 300 W class D with a programmable DSP, high-pass available.
+Amplifier: MURA LABS JP150, two TAS3251 stages, 4 x 150 W BTL or 2 x 300 W PBTL,
+supply 15 to 36 V. PBTL doubles the **current**, not the voltage, so the bass
+channel driving one 4 ohm JBL 1200B is **voltage limited**: the amplifier is
+modelled by its maximum output voltage, not by a wattage.
 
-- **Pass/fail check:** at full amplifier power, 300 W into the driver's nominal impedance, over the passband, **with** the DSP high-pass applied. `gate_voltage = sqrt(300 * Z_nominal)`. Use the driver's `Re` when the driver file has no nominal impedance, and say so in the report.
-- **Warning only:** the same 300 W without the high-pass, over the full range.
-- **The tool recommends the high-pass** for the DSP: the lowest corner frequency (Butterworth, order 2 and 4 shown) that keeps peak excursion at or below one-way peak Xmax at 300 W.
-- **Target loudness** is not fixed. The report states the maximum SPL reachable at 300 W within Xmax, which is the useful number at an event.
+- **Pass/fail check:** at the amplifier's maximum output voltage
+  (`simulation.amp_max_vrms`, 24.0 V rms for the JP150), over the passband, **with** the DSP high-pass applied.
+- **Power is a label, not the basis:** the report states the power at that voltage into the driver's nominal impedance (`P = V^2 / Z_nominal`; 24^2 / 4 = 144 W). Use the driver's `Re` when the driver file has no nominal impedance, and say which one was used.
+- **Warning only:** the same voltage without the high-pass, over the full range.
+- **The tool recommends the high-pass** for the DSP: the lowest corner frequency (Butterworth, order 2 and 4 shown) that keeps peak excursion at or below one-way peak Xmax at that voltage. The JP150 DSP (ADAU1452) implements each section as cascaded biquads, so `simulation.highpass.order` is accepted from 1 to 8. When no corner inside the simulated band is safe, the report says so ("no corner up to ... keeps travel inside Xmax ... lower amp_max_vrms") instead of recommending one.
+- **Target loudness** is not fixed. The report states the maximum SPL reachable at that voltage within Xmax, which is the useful number at an event.
 
 Config, all defaulting to "as before":
 
 ```
-simulation.amp_power_w: float | None = None
+simulation.amp_max_vrms: float | None = None
+simulation.amp_power_w: float | None = None      # reported label only
 simulation.highpass: {fc_hz, order, type: "butterworth"} | None = None
 simulation.gate_band: "passband" | "full"
+driver.nominal_impedance: float | None = None
 ```
 
 New module `hornflow/physics/highpass.py`:
 
 ```
 highpass_response(f, fc_hz, order) -> complex ndarray      # applied to the drive voltage
-recommend_highpass(params, power_w, orders=(2, 4)) -> list[{order, fc_hz, peak_mm}]
+recommend_highpass(params, drive_vrms=None, orders=(2, 4)) -> list[{order, fc_hz, peak_mm}]
 ```
 
-Tests: the gate uses `sqrt(300 * Z)` volts; with the recommended high-pass the gate passes; without it the warning names the frequency where Xmax is exceeded; the report shows the recommended DSP settings.
+Tests: the gate runs at `amp_max_vrms` and reports `V^2 / Z_nominal`; with the recommended high-pass the peak stays inside Xmax; without it the warning names the frequency where Xmax is exceeded; the report shows the recommended DSP settings and the biquad note.
+
+Amended by the owner on 2026-11-30: this replaces the earlier "300 W into the
+nominal impedance" basis, which assumed a power-limited amplifier. The JP150's
+PBTL channel is voltage limited, so a wattage cannot be the gate's basis.
 
 Applied in: Phase 0 Task 15.
 

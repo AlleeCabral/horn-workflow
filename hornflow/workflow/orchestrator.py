@@ -57,6 +57,7 @@ class Pipeline:
         self.variants = []
         self.sensitivity = []
         self.gates = []
+        self.excursion = {}
         self.findings = []
         self.viz_files = {}
         self.deliverables = self.run_dir / "deliverables"
@@ -417,9 +418,16 @@ class Pipeline:
 
     # ------------------------------------------------------------------ 14
     def stage_critique(self):
+        self.excursion = gate_mod.excursion_analysis(self.params,
+                                                     list(self.runs.values()))
         self.gates = gate_mod.hard_gates(self.params, self.feasibility,
                                          list(self.runs.values()), self.variants,
-                                         self.limits)
+                                         self.limits, excursion=self.excursion)
+        # the gates were never stored: a report could not be re-read without them
+        self.state.validation["gates"] = [g.to_dict() for g in self.gates]
+        self.state.validation["excursion"] = self.excursion
+        self.state.validation["highpass_recommendation"] = \
+            self.excursion.get("highpass_recommendation", [])
         self.findings = critic.review(
             self.state, gates=self.gates, runs=list(self.runs.values()),
             fold_candidates=self.fold_candidates, variants=self.variants,
@@ -465,6 +473,7 @@ class Pipeline:
             "best_overall": self.best_overall, "validation": self.state.validation,
             "variants": self.variants, "sensitivity": self.sensitivity,
             "gates": self.gates, "critic": self.findings, "viz_files": self.viz_files,
+            "excursion": self.excursion,
         }
 
         text = markdown.render(ctx)

@@ -748,6 +748,18 @@ Decisions D1 (Task 6) and D4 (Task 9) are already applied. This task carries D2 
 - The report gains the recommended DSP settings (`order`, `fc_hz`, `type`) and the maximum SPL reachable at `amp_power_w` within Xmax. Target loudness is not a limit; that number is the answer to "how loud can it go at the event".
 
 - [ ] **Step 1:** Confirm the recorded answer in the spec against the request. If it differs, run `superpowers:brainstorming` with the owner and update the spec first.
+
+> **Amended by the owner, 2026-11-30 (before Step 2).** The JP150 is voltage
+> limited: PBTL doubles the current, not the voltage, so the gate runs at
+> `simulation.amp_max_vrms` (24.0 V rms from the JP150 documentation), and watts
+> are only a label (`V^2 / Z_nominal` = 24^2 / 4 = 144 W). `amp_power_w` stays as
+> an optional reported label; there is no minimum-load warning, because PBTL into
+> 4 ohm is within spec. `driver.nominal_impedance` (4.0 ohm for the JBL, data
+> sheet) reports the power and falls back to `Re` when absent.
+> `recommend_highpass` therefore takes a drive voltage, not a wattage, and the
+> spec section D2 now records this. The Step 2 snippets below are superseded by
+> `tests/test_gates.py`, `tests/test_config.py` and the amended spec.
+
 - [ ] **Step 2: Write the failing tests:**
 
 ```python
