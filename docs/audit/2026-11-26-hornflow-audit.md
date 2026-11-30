@@ -39,6 +39,63 @@ Line references were re-checked against the checkout. Where a finding was reprod
 
 Classification key: **D** confirmed defect, **R** conditional risk, **A** architectural weakness, **M** maintainability problem, **F** friction, **Q** question for you.
 
+### Status after Phase 0 (2026-11-30)
+
+The phase was accepted after the whole-phase review of `f420496..af9f2f8` (406 tests with Chrome, pipeline exit 0), with one blocker (HORN-62) and eight follow-ups (HORN-63 to HORN-70) opened from that review. The column says, for every finding, whether Phase 0 fixed it or where it is deferred; an issue key is the record, not a promise without one.
+
+| ID | Status after Phase 0 |
+|---|---|
+| S1 | fixed (HORN-16, HORN-17) |
+| S2 | fixed (HORN-17) |
+| S3 | fixed (HORN-18; follow-up HORN-43) |
+| S5 | fixed (HORN-21) |
+| S6 | fixed (HORN-21) |
+| S7 | fixed (HORN-22), schema 1.2 |
+| S8 | fixed (HORN-28) |
+| S9 | fixed (HORN-28) |
+| S10 | fixed (HORN-28) |
+| S11 | fixed (HORN-25) |
+| S12 | fixed (HORN-28) |
+| S13 to S17 | deferred (Phase 6, HORN-10) |
+| B1 | fixed (HORN-20, and the HTTP path in HORN-62) |
+| B2 | fixed (HORN-19; HORN-45 for the failed-attempt pin) |
+| B3 | deferred (Phase 3, HORN-7) |
+| B4 | fixed (HORN-20) |
+| B5 | fixed in part (HORN-20: caption and coordinates). The microphone-distance check is deferred to HORN-68 (Phase 3) |
+| B6 | deferred (Phase 3, HORN-7) |
+| B7 | deferred (Phase 3, HORN-7) |
+| B8 | deferred (Phase 3, HORN-7) |
+| B9 | deferred (Phase 3, HORN-7) |
+| B10 | deferred (Phase 3, HORN-7) |
+| P1 | fixed (HORN-23). The wording of a preference pick is deferred to HORN-70 |
+| P2 | deferred (Phase 2, HORN-6) |
+| P3 | fixed (HORN-24) |
+| P4 | fixed (HORN-25) |
+| P5 | fixed (HORN-25) |
+| P6 | fixed in part (HORN-25). The thermal rating itself is deferred to HORN-47 |
+| P7 | fixed (HORN-25) |
+| P8 | fixed (HORN-48, merged as HORN-29) |
+| P9 | fixed (HORN-48, merged as HORN-29) |
+| P10 | fixed in part (HORN-26). The non-exponential advise/simulate mismatch is deferred (Phase 2, HORN-6) |
+| P11 | fixed (HORN-24) |
+| P12 | fixed (HORN-26) |
+| P13 | deferred (Phase 6, HORN-10) |
+| P14, P15 | deferred (Phase 6, HORN-10) |
+| U1 | fixed (HORN-27) |
+| U2 | fixed (HORN-27) |
+| U3 | deferred (HORN-40, Phase 4) |
+| U4 | fixed in part (HORN-28: the model re-emits). The GLB reload and the stale chip are deferred to HORN-65 |
+| U5 | deferred (Phase 2, HORN-6) |
+| U6 | deferred (HORN-41, implemented by HORN-59 in Phase 1) |
+| U7 | fixed (HORN-26) |
+| U8, U9 | deferred in part: float noise and the four masses are HORN-69; the rest is Phase 6 (HORN-10) |
+| T1 | fixed (HORN-15) |
+| T2 | fixed (HORN-15) |
+| T3 | deferred (Phase 6, HORN-10) |
+| Hardcoded paths | deferred (HORN-66) |
+
+Findings that the acceptance review added, with no ID in this audit: HORN-63 (concurrent imports answer 500 because pyplot is not thread-safe), HORN-64 (the view ignores `run.status`), HORN-67 (`app.js` wording and 31 dash escapes), HORN-69 (float noise, the duplicated high-pass recommendation, the recomputed decisive winner, and naming HORN-44 and HORN-47 in the docs). HORN-44 (a test that passes by accident) stays open from the audit review itself.
+
 ### Critical / high
 
 **S1. Concurrent writes corrupt `state.json`; corruption is hidden** (high, D)
