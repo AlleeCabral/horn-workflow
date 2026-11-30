@@ -25,6 +25,7 @@ that covers it can drive a throwaway repository.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -92,18 +93,39 @@ def production(root: Path, base: str) -> list[str]:
 
 
 def revert(root: Path, base: str, files: list[str]) -> Path:
-    """Copy the current files aside, then put them back at `base`."""
+    """Copy the current files aside, then put them back at `base`.
+
+    `git show` writes the content only: `git checkout <ref> -- <path>` would also
+    rewrite the index, and the restore would leave every reverted file staged.
+    """
     backup = Path(tempfile.mkdtemp(prefix="revert-proof-"))
     for name in files:
         copy = backup / name
         copy.parent.mkdir(parents=True, exist_ok=True)
         if (root / name).exists():
             shutil.copy2(root / name, copy)
-        if _git(root, "cat-file", "-e", f"{base}:{name}").returncode == 0:
-            _git(root, "checkout", base, "--", name, check=True)
+        old = subprocess.run(["git", "show", f"{base}:{name}"], cwd=root,
+                             capture_output=True)
+        if old.returncode == 0:
+            (root / name).write_bytes(old.stdout)
         else:
             (root / name).unlink(missing_ok=True)   # added by this branch
+        _age(root / name)
     return backup
+
+
+def _age(path: Path) -> None:
+    """Backdate a reverted file so a stale .pyc cannot answer for it.
+
+    A bytecode file is reused when the source size and mtime match the ones recorded
+    when it was compiled. A revert that keeps the size and lands in the same second
+    would then run the code the check is trying to remove, and the tool would report
+    a passing test that did not pass. This was caught by its own test.
+    """
+    if not path.exists():
+        return
+    when = path.stat().st_mtime - 60
+    os.utime(path, (when, when))
 
 
 def restore(root: Path, files: list[str], backup: Path) -> None:
@@ -115,6 +137,51 @@ def restore(root: Path, files: list[str], backup: Path) -> None:
             shutil.copy2(copy, target)
     shutil.rmtree(backup, ignore_errors=True)
 
+
+
+def _only_collected(root: Path, nodes: list[str]) -> list[str]:
+    """Drop node ids pytest does not collect.
+
+    A diff line that looks like a test definition can be part of a string literal
+    (`tests/test_revert_proof.py` builds a test file in one). Collection is the
+    authority, and it runs before the production files are touched. One node at a
+    time: a single unknown id makes pytest refuse the whole invocation, which would
+    quietly discard every other candidate.
+    """
+    kept = []
+    for node in nodes:
+        run = subprocess.run([sys.executable, "-m", "pytest", node, "--collect-only",
+                              "-q", "-p", "no:cacheprovider"],
+                             cwd=root, capture_output=True, text=True)
+        if run.returncode == 0 and node in run.stdout:
+            kept.append(node)
+    return kept
+
+
+def _run_under_pytest(root: Path, nodes: list[str],
+                      files: list[str]) -> tuple[set[str], set[str]]:
+    """Run one pytest invocation per test file; return what failed, by id and by file.
+
+    One invocation for everything would hide the rest: a module that cannot import
+    aborts the session with exit code 4 and nothing else runs (this happened the
+    first time this tool was used, and the module was the one it had just deleted).
+    """
+    failed: set[str] = set()
+    failed_files: set[str] = set()
+    groups: dict[str, list[str]] = {}
+    for node in nodes:
+        groups.setdefault(node.split("::")[0], []).append(node)
+    for name in files:
+        groups.setdefault(name, [])
+    for name, group in groups.items():
+        run = subprocess.run([sys.executable, "-m", "pytest", *(group or [name]),
+                              "-q", "--tb=no", "-p", "no:cacheprovider"],
+                             cwd=root, capture_output=True, text=True)
+        found = {where for _, where in RESULT.findall(run.stdout)}
+        failed |= found
+        if run.returncode != 0:
+            failed_files |= {where.split("::")[0] for where in found} or {name}
+    return failed, failed_files
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -142,20 +209,18 @@ def main(argv: list[str] | None = None) -> int:
         print("revert_proof: this branch changes no production file; nothing to revert")
         return 0
 
+    nodes = _only_collected(root, nodes)
     targets = nodes + files
     print(f"revert_proof: {len(targets)} new test(s), "
           f"{len(files_to_revert)} production file(s) back to {base}")
     backup = revert(root, base, files_to_revert)
     try:
-        run = subprocess.run([sys.executable, "-m", "pytest", *targets, "-q",
-                              "--tb=no", "-p", "no:cacheprovider"],
-                             cwd=root, capture_output=True, text=True)
+        failed, failed_files = _run_under_pytest(root, nodes, files)
     finally:
         restore(root, files_to_revert, backup)
 
-    failed = {where for _, where in RESULT.findall(run.stdout)}
-    failed_files = {where.split("::")[0] for where in failed}
-    suspects = [node for node in nodes if node not in failed]
+    suspects = [node for node in nodes
+                if node not in failed and node.split("::")[0] not in failed_files]
     suspects += [name for name in files if name not in failed_files]
 
     if not suspects:

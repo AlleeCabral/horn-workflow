@@ -5,13 +5,14 @@
 #   tools/check.sh          theory, preflight, then the whole pytest suite
 #
 # Measured on 2026-11-30, this machine: the whole suite is 538 tests and 304 s
-# serial, and almost all of it is the 47 rendered-DOM tests. That belongs at the
-# push, not in the red/green loop. The full run also feeds the real theory count to
-# tools/preflight.py, which is why --fast does not check the counts in the docs.
+# serial. Parallel with pytest-xdist on 8 cores it was 67 s, 126 s and 247 s over
+# three runs, because the 47 rendered-DOM tests launch a browser each. Either way it
+# belongs at the push, not in the red/green loop. The full run also feeds the real
+# theory count to tools/preflight.py, which is why --fast does not check the counts
+# in the docs.
 #
-# pytest-xdist is used when it is installed: 247 s on 8 workers, so it is not the
-# reason the suite is slow, and the DOM tests are timing based (Phase 1 ledger,
-# HORN-76). It is deliberately NOT in requirements-dev.txt.
+# pytest-xdist is used when it is installed. It is deliberately NOT in
+# requirements-dev.txt, and it is not used in CI: see the process review.
 set -u
 cd "$(dirname "$0")/.." || exit 2
 
