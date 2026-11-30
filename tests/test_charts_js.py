@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 UI = ROOT / "hornflow" / "viz" / "viewer" / "ui"
-NEW_SCRIPTS = [UI / "charts.js", UI / "results.js", UI / "bench.js"]
+NEW_SCRIPTS = [UI / "charts.js", UI / "results.js", UI / "bench.js",
+               UI / "diary.js"]
 
 # What "computing physics in the browser" looks like in this codebase.
 FORBIDDEN = [r"Math\.sqrt", r"Math\.pow", r"Math\.log\(", r"\*\s*1\.414",
@@ -126,6 +127,19 @@ def test_app_js_has_no_dash_escapes():
     assert "\\u2013" not in text and "\\u2014" not in text
 
 
+def test_the_diary_keeps_the_newest_answer_and_never_prints_null():
+    """Two picks race; the older diff must not replace the newer comparison.
+
+    A missing value is a gap ("n/a"), and a stored note leaves the box empty
+    (review of HORN-57).
+    """
+    text = (UI / "diary.js").read_text(encoding="utf-8")
+    assert "seq !== state.seq" in text
+    assert "show(row.a)" in text and "String(row.a)" not in text
+    assert "state.note = ''" in text
+    assert "view.diary" in text
+
+
 def test_the_page_loads_the_scripts_after_app():
     html = (ROOT / "hornflow" / "viz" / "viewer" / "index.html").read_text(
         encoding="utf-8")
@@ -146,6 +160,14 @@ def test_the_scene_url_and_its_run_guard_come_from_the_model():
     assert "sceneWanted" in block
     assert block.index("sceneWanted") < block.index("mountRoot(gltf.scene)")
     assert html.index("ui/results.js") < html.index("ui/bench.js")
+    assert html.index("ui/bench.js") < html.index("ui/diary.js")
+
+
+def test_the_diary_tab_reads_the_model_and_writes_one_note():
+    text = (UI / "diary.js").read_text(encoding="utf-8")
+    assert "/api/diary" in text and "/api/diary/note" in text
+    assert "overlay.refused" in text          # the refusal is the model's sentence
+    assert "run_id: runId" in text or "run_id" in text
 
 
 def test_the_bench_reads_the_model_and_guards_its_requests():
