@@ -30,4 +30,3 @@
 - [ ] `history.md` session entry
 - [ ] `docs/adr.md` (if a decision was made)
 - [ ] `docs/migration-notes.md` (if layout/deferrals changed)
-- [ ] `docs/archive/handoff.md` (if the next step changed)
