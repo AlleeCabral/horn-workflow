@@ -343,15 +343,18 @@ def _render(tmp_path, view):
     return Path(out["viewer"])
 
 
+def _dump_dom(url, budget=4000):
+    res = subprocess.run(
+        [_chrome(), "--headless=new", "--disable-gpu", "--no-sandbox",
+         "--virtual-time-budget=%d" % budget, "--dump-dom", url],
+        capture_output=True, text=True, timeout=240)
+    return res.stdout
+
+
 def _dom(html_path, tab="workflow"):
     from urllib.parse import quote
 
-    url = "file://" + quote(str(html_path)) + "?tab=" + tab
-    res = subprocess.run(
-        [_chrome(), "--headless=new", "--disable-gpu", "--no-sandbox",
-         "--virtual-time-budget=4000", "--dump-dom", url],
-        capture_output=True, text=True, timeout=240)
-    return res.stdout
+    return _dump_dom("file://" + quote(str(html_path)) + "?tab=" + tab)
 
 
 def _skip_without_browser():
@@ -383,7 +386,7 @@ def _rendered_pane(dom, pane="pane-workflow"):
     contains the internal keys (that is data, not visible text)."""
     body = dom.split('<script id="app_view"')[0] + \
         dom.split("</script>", 1)[-1] if '<script id="app_view"' in dom else dom
-    m = re.search(r'<section id="%s".*?</section>' % pane, body, re.S)
+    m = re.search(r'<section [^>]*id="%s".*?</section>' % pane, body, re.S)
     return m.group(0) if m else body
 
 
@@ -435,7 +438,9 @@ def test_rendered_dom_disables_freeze_brief_and_says_why(tmp_path):
     dom = _dom(_render(tmp_path, _first_run()))
     assert "Freeze brief" in dom and "Save draft" in dom
     assert "20 required answers still missing." in dom
-    assert "Disabled \u2014" in dom
+    # generated UI text uses a plain hyphen, never an em dash
+    assert "Disabled -" in dom
+    assert chr(0x2014) not in dom
     assert "disabled" in dom
 
 
@@ -515,8 +520,10 @@ def test_headline_badges_match_view_evidence(tmp_path, pipeline_run):
     pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
     for item in view["headline"]:
         assert item["badge"] in pane, item
-
-
+    # the chip class keys on the evidence label, not on the badge wording
+    assert 'class="chip running"' in pane      # 1-D simulation
+    assert 'class="chip validated"' in pane    # 3-D BEM, even with no value
+    assert 'class="chip optional"' in pane     # analytical estimate
 # ---------------------------------------------------------------------------
 #  Bench tab (Phase 1 Task 6) - sliders in, one live curve out
 # ---------------------------------------------------------------------------
@@ -545,7 +552,9 @@ def _preview_body(mean):
         "headline": [{"label": "mean level in the band", "value": mean,
                       "unit": "dB", "badge": "1-D model",
                       "evidence": "ONE_DIMENSIONAL_SIMULATION"}],
-        "derived": {}, "evidence": "ONE_DIMENSIONAL_SIMULATION",
+        "derived": {"mouth_area_cm2": 1452.0, "length_mm": 1500.0,
+                    "outside_size_m": None},
+        "evidence": "ONE_DIMENSIONAL_SIMULATION",
         "elapsed_ms": 5.0, "overrides": {},
     }
 
@@ -582,6 +591,99 @@ def _local_view(pipeline_run):
     return V.build_view(state, run_dir=pipeline_run, host="local", now=FIXED_NOW)
 
 
+def _bench_fetch_script(body, *, wait=20, action="", echo_preview=False):
+    """A page script with a fake /api/preview and one action after boot."""
+    import json as _json
+
+    echo = ""
+    if echo_preview:
+        echo = ("      var posted = document.createElement('div');\n"
+                "      posted.id = 'posted';\n"
+                "      posted.textContent = (opts && opts.body) || '';\n"
+                "      document.body.appendChild(posted);\n")
+    return """(function () {
+  var body = %s;
+  window.fetch = function (url, opts) {
+    if (String(url).indexOf('/api/preview') === 0) {
+%s      return new Promise(function (res) {
+        setTimeout(function () {
+          res({ ok: true, status: 200, json: function () {
+            return Promise.resolve(body); } });
+        }, %d);
+      });
+    }
+    return Promise.resolve({ ok: false, status: 404, json: function () {
+      return Promise.resolve({}); } });
+  };
+  setTimeout(function () { %s }, 200);
+}());""" % (_json.dumps(body), echo, wait, action)
+
+
+DRAG_LENGTH = ("var input = document.querySelector("
+               "'.bench-row[data-key=\"horn.length\"] input');"
+               " if (!input) { return; }"
+               " input.value = '1500';"
+               " input.setAttribute('data-dragged', 'yes');"
+               " input.dispatchEvent(new Event('input'));")
+
+
+def test_bench_keeps_the_slider_it_is_dragging(tmp_path, pipeline_run):
+    """A preview answer repaints the curve, not the controls.
+
+    Rebuilding the slider list on every answer aborted the drag the user was
+    making (review of HORN-55): the marker survives only if the node did.
+    """
+    _skip_without_browser()
+    script = _bench_fetch_script(_preview_body(118.0), action=DRAG_LENGTH)
+    pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
+                                           script), tab="bench"), "pane-bench")
+    assert 'data-dragged="yes"' in pane
+    assert "Preview: mean 118.0 dB" in pane
+    assert "NaN" not in pane
+
+
+def test_bench_posts_the_typed_enum_value(tmp_path, pipeline_run):
+    """The select posts the option's own value: `"4"` is not the order 4."""
+    _skip_without_browser()
+    action = ("var select = document.querySelector("
+              "'.bench-row[data-key=\"simulation.highpass.order\"] select');"
+              " if (!select) { return; }"
+              " select.selectedIndex = select.options.length - 1;"
+              " select.dispatchEvent(new Event('change'));")
+    script = _bench_fetch_script(_preview_body(118.0), action=action,
+                                 echo_preview=True)
+    dom = _dom(_render_with(tmp_path, _local_view(pipeline_run), script),
+               tab="bench")
+    assert '"simulation.highpass.order":4' in dom
+
+
+def test_bench_shows_the_mouth_area_readout(tmp_path, pipeline_run):
+    _skip_without_browser()
+    script = _bench_fetch_script(_preview_body(118.0), action=DRAG_LENGTH)
+    pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
+                                           script), tab="bench"), "pane-bench")
+    assert "mouth area 1452 cm2" in pane
+
+
+def test_bench_resets_overrides_and_the_preview_on_a_run_change(tmp_path,
+                                                               pipeline_run):
+    _skip_without_browser()
+    action = ("var next = JSON.parse(JSON.stringify(window.HornflowView));"
+              " next.run.run_id = 'run_other';"
+              " next.bench.values['horn.length'] = 1800;"
+              " window.HornflowApplyView(next);")
+    script = _bench_fetch_script(_preview_body(118.0), action=DRAG_LENGTH)
+    script = script.replace(
+        "  setTimeout(function () { " + DRAG_LENGTH + " }, 200);",
+        "  setTimeout(function () { " + DRAG_LENGTH + " }, 200);\n"
+        "  setTimeout(function () { " + action + " }, 900);")
+    pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
+                                           script), tab="bench"), "pane-bench")
+    assert "No preview yet." in pane
+    assert "118.0" not in pane
+    assert 'value="1800"' in pane
+
+
 def test_bench_ignores_stale_preview_responses(tmp_path, pipeline_run):
     _skip_without_browser()
     view = _local_view(pipeline_run)
@@ -607,15 +709,28 @@ def test_bench_draws_ghost_and_live_curve(tmp_path, pipeline_run):
 
 def test_bench_is_read_only_in_static_mode(tmp_path):
     _skip_without_browser()
-    pane = _rendered_pane(_dom(_render(tmp_path, _run_view()), "pane-bench"))
+    pane = _rendered_pane(_dom(_render(tmp_path, _run_view()), tab="bench"),
+                          "pane-bench")
     assert "python3 -m hornflow.app" in pane
+    assert "needs the local host" in pane
+    assert "<input" not in pane
 
 
-def test_the_scene_reloads_when_the_run_changes(tmp_path, pipeline_run):
+def test_the_scene_url_comes_from_the_viewer_model(tmp_path, pipeline_run):
+    """The scene sits beside the page, not inside a folder named after it."""
     _skip_without_browser()
     view = _local_view(pipeline_run)
+    assert view["viewer"]["scene"] == "viewer/scene.glb"
     script = """(function () {
-  window.fetch = function () {
+  window.fetch = function (url) {
+    url = String(url);
+    if (url.indexOf('scene.glb') >= 0) {
+      var probe = document.createElement('div');
+      probe.id = 'scene-url';
+      probe.textContent = url;
+      document.body.appendChild(probe);
+      return Promise.reject(new Error('stopped by the test'));
+    }
     return Promise.resolve({ ok: false, status: 404, json: function () {
       return Promise.resolve({}); } });
   };
@@ -626,6 +741,66 @@ def test_the_scene_reloads_when_the_run_changes(tmp_path, pipeline_run):
   }, 300);
 }());"""
     dom = _dom(_render_with(tmp_path, view, script), tab="viewer")
-    assert 'id="stale"' in dom
+    assert 'id="scene-url"' in dom
+    url = re.search('id="scene-url">([^<]*)<', dom).group(1)
+    assert url.split("?")[0].endswith("/viewer/scene.glb"), url
+    assert "viewer/viewer/scene.glb" not in url
+    assert "run=run_other" in url
     assert "run_other" in dom
-    assert "could not be loaded" in dom
+
+def test_a_live_boot_hands_the_live_view_to_a_registered_tab(project,
+                                                             live_server_factory):
+    """Boot live, then open Results from the tab bar.
+
+    A registered renderer reads `window.HornflowView`, which used to be set
+    once at boot: a tab clicked under a live host drew the embedded snapshot.
+    The page is the run's own and the model moved after it was written, so the
+    live and the embedded views differ by one headline number (review of
+    HORN-54).
+    """
+    _skip_without_browser()
+    from conftest import _actions, update_state
+
+    actions = _actions(project)
+    page = actions.run_dir / "deliverables" / "viewer" / "viewer.html"
+    marker = '<script src="ui/app.js"></script>'
+    # The probe waits for the live note itself (a MutationObserver, not a
+    # polling timer: virtual time can pass an interval before the fetch
+    # resolves), then opens Results the way a click does.
+    probe = ("<script>(function () {"
+             " var done = false;"
+             " function open() {"
+             "   if (done) { return; }"
+             "   done = true;"
+             "   var btn = document.querySelector('#tabs .tab[data-pane=results]');"
+             "   if (btn) { btn.click(); }"
+             " }"
+             " var observer = new MutationObserver(function () {"
+             "   var note = document.getElementById('app-note');"
+             "   if (note && /Local host connected/.test(note.textContent)) { open(); }"
+             " });"
+             " observer.observe(document.documentElement, { childList: true,"
+             "   subtree: true, characterData: true });"
+             " setTimeout(open, 5000);"
+             "}());</script>" "\n")
+    text = page.read_text(encoding="utf-8")
+    assert marker in text
+    page.write_text(text.replace(marker, probe + marker, 1), encoding="utf-8")
+
+    def move_the_corner(state):
+        excursion = (state.validation or {})["excursion"]
+        for rec in excursion["highpass_recommendation"]:
+            if rec.get("feasible"):
+                rec["fc_hz"] = 31.5
+                break
+        return state
+
+    update_state(actions.run_dir / "state.json", move_the_corner)
+    server = live_server_factory(actions)
+    dom = _dump_dom(server.base + "/viewer/viewer.html?tab=viewer", 8000)
+    assert "Local host connected" in dom
+    pane = _results_pane(dom)
+    # the headline tile is the live corner, not the 20 Hz the page embedded (a
+    # raw substring search would also hit a chart coordinate)
+    tiles = re.findall('tile-value">([^<]*)', pane)
+    assert "31.5" in tiles, tiles
