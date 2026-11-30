@@ -51,6 +51,11 @@ def safe_under(root: Path, *parts) -> Path:
     for part in parts:
         if part in (None, ""):
             continue
+        if "\x00" in str(part):
+            # A NUL byte is not a name; passing it to the filesystem raises a
+            # ValueError and used to surface as a 500 (batch A verdict, #29).
+            raise ApiError("path_rejected",
+                           f"{part!r} is not an allowed relative name", status=400)
         p = Path(str(part))
         if p.is_absolute() or ".." in p.parts or "~" in str(part):
             raise ApiError("path_rejected",
@@ -545,6 +550,8 @@ class AppActions:
         from . import diary as _diary
 
         run_dir = self._require_run(run_id)
+        if text is not None and not isinstance(text, str):
+            raise ApiError("note_not_text", "a note is text", status=400)
         text = str(text or "").strip()
         if not text:
             raise ApiError("note_required", "write something in the note")
@@ -563,7 +570,13 @@ class AppActions:
             st.decision_log.append(dict(entry))
             return dict(entry)
 
-        written = update_state(run_dir / "state.json", apply)
+        try:
+            written = update_state(run_dir / "state.json", apply)
+        except (OSError, ValueError) as exc:
+            # An unreadable state is reported, never a 500 (batch A verdict, #29).
+            raise ApiError("state_unreadable",
+                           f"this run's state.json cannot be read: {exc}",
+                           status=409) from None
         return {"ok": True, "note": written}
 
     # ------------------------------------------------------------- decision

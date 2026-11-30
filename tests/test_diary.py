@@ -232,3 +232,73 @@ def test_a_note_without_text_does_not_blank_the_row(diary_root, tmp_path):
                  lambda st: st.decision_log.append({"event": "note", "text": ""}))
     row = next(r for r in diary.timeline(root) if r["run_id"] == run_id)
     assert row["note"] == "the real one"
+
+
+# ---------------------------------------------------------------------------
+#  batch A verdict, #29: the badge, the refusals and the overlay rules
+# ---------------------------------------------------------------------------
+def test_the_evidence_badge_names_the_one_dimensional_simulation(diary_root, tmp_path):
+    root, run_id = _note_run(diary_root, tmp_path)
+    row = next(r for r in diary.timeline(root) if r["run_id"] == run_id)
+    badges = {b["kind"]: b["text"] for b in row["badges"]}
+    assert badges["evidence"] == "1-D model"
+
+
+def test_a_note_on_a_corrupt_state_is_a_409(diary_root, tmp_path):
+    root, run_id = _note_run(diary_root, tmp_path)
+    a = _actions(root, run_id)
+    (a.run_dir / "state.json").write_text("{ broken", encoding="utf-8")
+    with pytest.raises(ApiError) as exc:
+        a.diary_note(run_id=run_id, text="x")
+    assert exc.value.code == "state_unreadable" and exc.value.status == 409
+
+
+def test_a_non_string_note_is_refused(diary_root, tmp_path):
+    root, run_id = _note_run(diary_root, tmp_path)
+    a = _actions(root, run_id)
+    with pytest.raises(ApiError) as exc:
+        a.diary_note(run_id=run_id, text=5)
+    assert exc.value.status == 400
+
+
+def test_a_run_id_with_a_nul_byte_is_refused(diary_root, live_server_factory):
+    src = diary_root / _ids(diary_root)[0]
+    srv = live_server_factory(_actions(diary_root, src.name))
+    status, text = srv.get_text("/api/diary/diff?a=%00&b=x")
+    assert status == 400 and json.loads(text)["error"]["code"] == "path_rejected"
+
+
+def test_overlay_refuses_a_different_schema_version(diary_root, tmp_path):
+    root, run_id = _note_run(diary_root, tmp_path)
+    other = root / "run_29990101T000000+0000_other"
+    shutil.copytree(root / run_id, other)
+    raw = json.loads((other / "state.json").read_text(encoding="utf-8"))
+    raw["schema_version"] = "1.1"
+    (other / "state.json").write_text(json.dumps(raw), encoding="utf-8")
+    out = diary.overlay(root, [run_id, other.name])
+    assert out["series"] == [] and "schema" in out["refused"]
+
+
+def test_overlay_tolerates_float_noise_but_not_a_real_shift(diary_root, tmp_path):
+    root, run_id = _note_run(diary_root, tmp_path)
+    same = root / "run_29990102T000000+0000_same"
+    moved = root / "run_29990103T000000+0000_moved"
+    shutil.copytree(root / run_id, same)
+    shutil.copytree(root / run_id, moved)
+    for path, factor in ((same, 1.0 + 1e-12), (moved, 1.001)):
+        raw = json.loads((path / "state.json").read_text(encoding="utf-8"))
+        raw["simulation_runs"][0]["frequency_hz"] = [
+            v * factor for v in raw["simulation_runs"][0]["frequency_hz"]]
+        (path / "state.json").write_text(json.dumps(raw), encoding="utf-8")
+    ok = diary.overlay(root, [run_id, same.name])
+    assert ok["series"] and ok["refused"] is None
+    bad = diary.overlay(root, [run_id, moved.name])
+    assert bad["series"] == [] and "grid" in bad["refused"]
+
+
+def test_created_utc_falls_back_to_the_run_id(diary_root, tmp_path):
+    root, run_id = _note_run(diary_root, tmp_path)
+    a = _actions(root, run_id)
+    update_state(a.run_dir / "state.json", lambda st: st.run.pop("created_utc", None))
+    row = next(r for r in diary.timeline(root) if r["run_id"] == run_id)
+    assert row["created_utc"] and "T" in row["created_utc"]
