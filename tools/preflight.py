@@ -43,7 +43,7 @@ SOURCE_SUFFIXES = (".py", ".js", ".css", ".html")
 PATH_TOKEN = re.compile(r"`([^`\s]+)`")
 THEORY_CLAIM = re.compile(r"(\d+)/(\d+) (?:checks|theory)")
 HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}\b")
-ABS_PATH = re.compile(r"/home/|/Users/|[A-Z]:\\\\")
+ABS_PATH = re.compile(r"/home/|/Users/|[A-Z]:\\\\")  # preflight:ignore the rule's own pattern
 
 # Anything the pipeline or a test writes; a mention of it is not a broken path.
 GENERATED = ("runs/", "results/", "deliverables/", ".hornflow/", ".superpowers/",
