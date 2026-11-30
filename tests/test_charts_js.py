@@ -59,9 +59,58 @@ def test_charts_whitelists_exactly_its_coordinate_mapping():
 
 def test_results_renders_the_models_words():
     text = (UI / "results.js").read_text(encoding="utf-8")
-    assert "No acoustic winner" in text
+    # The sentence is the model's (tables.winner_note): a tie and "nothing
+    # feasible" are different findings (review of HORN-54).
+    assert "winner_note" in text
+    assert "No acoustic winner" not in text
     assert "view.headline" in text and "view.tables" in text
     assert "HornflowCharts" in text
+
+
+def test_the_results_badge_class_comes_from_the_evidence_label():
+    """The class keys on the model's evidence field, not on the badge wording."""
+    text = (UI / "results.js").read_text(encoding="utf-8")
+    assert "item.evidence" in text
+    assert "EVIDENCE_CLASS" in text
+    assert "item.badge === '3-D BEM'" not in text
+    for label in ("MEASURED", "BEM_SIMULATION", "ANALYTICAL_ESTIMATE"):
+        assert label in text, label
+
+
+def test_the_charts_use_the_axis_labels_the_page_sends():
+    results = (UI / "results.js").read_text(encoding="utf-8")
+    charts = (UI / "charts.js").read_text(encoding="utf-8")
+    assert results.count("xLabel:") >= 3 and results.count("yLabel:") >= 3
+    assert "spec.xLabel" in charts and "spec.yLabel" in charts
+    assert "Frequency (Hz)" in results
+
+
+def test_app_js_builds_the_tab_list_from_the_page_and_the_registry():
+    """No hard-coded tab array: the panes and the registry are the list.
+
+    `register(name, label, render)` also has to use its label; it used to
+    ignore it, so a tab could not name itself (review of HORN-54).
+    """
+    text = (UI / "app.js").read_text(encoding="utf-8")
+    assert "['viewer', 'workflow', 'results']" not in text
+    assert "#panes .pane" in text
+    assert text.count("btn.textContent = label") >= 1
+    assert "register: function (name, label, render)" in text
+
+
+def test_apply_view_hands_the_live_view_to_every_tab():
+    """`window.HornflowView` was set once at boot, so a tab clicked later drew
+    the embedded snapshot under a live host (review of HORN-54)."""
+    text = (UI / "app.js").read_text(encoding="utf-8")
+    block = text.split("function applyView(v)")[1].split("function poll(")[0]
+    assert "window.HornflowView = view;" in block
+
+
+def test_the_page_styles_a_stalled_run():
+    text = (UI / "app.js").read_text(encoding="utf-8")
+    css = (UI / "app.css").read_text(encoding="utf-8")
+    assert "state === 'stalled'" in text
+    assert ".chip.stalled" in css
 
 
 def test_app_js_exposes_the_tab_registry_and_reads_the_model():

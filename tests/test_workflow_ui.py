@@ -343,15 +343,18 @@ def _render(tmp_path, view):
     return Path(out["viewer"])
 
 
+def _dump_dom(url, budget=4000):
+    res = subprocess.run(
+        [_chrome(), "--headless=new", "--disable-gpu", "--no-sandbox",
+         "--virtual-time-budget=%d" % budget, "--dump-dom", url],
+        capture_output=True, text=True, timeout=240)
+    return res.stdout
+
+
 def _dom(html_path, tab="workflow"):
     from urllib.parse import quote
 
-    url = "file://" + quote(str(html_path)) + "?tab=" + tab
-    res = subprocess.run(
-        [_chrome(), "--headless=new", "--disable-gpu", "--no-sandbox",
-         "--virtual-time-budget=4000", "--dump-dom", url],
-        capture_output=True, text=True, timeout=240)
-    return res.stdout
+    return _dump_dom("file://" + quote(str(html_path)) + "?tab=" + tab)
 
 
 def _skip_without_browser():
@@ -435,7 +438,9 @@ def test_rendered_dom_disables_freeze_brief_and_says_why(tmp_path):
     dom = _dom(_render(tmp_path, _first_run()))
     assert "Freeze brief" in dom and "Save draft" in dom
     assert "20 required answers still missing." in dom
-    assert "Disabled \u2014" in dom
+    # generated UI text uses a plain hyphen, never an em dash
+    assert "Disabled -" in dom
+    assert chr(0x2014) not in dom
     assert "disabled" in dom
 
 
@@ -515,3 +520,65 @@ def test_headline_badges_match_view_evidence(tmp_path, pipeline_run):
     pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
     for item in view["headline"]:
         assert item["badge"] in pane, item
+    # the chip class keys on the evidence label, not on the badge wording
+    assert 'class="chip running"' in pane      # 1-D simulation
+    assert 'class="chip validated"' in pane    # 3-D BEM, even with no value
+    assert 'class="chip optional"' in pane     # analytical estimate
+
+
+def test_a_live_boot_hands_the_live_view_to_a_registered_tab(project,
+                                                             live_server_factory):
+    """Boot live, then open Results from the tab bar.
+
+    A registered renderer reads `window.HornflowView`, which used to be set
+    once at boot: a tab clicked under a live host drew the embedded snapshot.
+    The page is the run's own and the model moved after it was written, so the
+    live and the embedded views differ by one headline number (review of
+    HORN-54).
+    """
+    _skip_without_browser()
+    from conftest import _actions, update_state
+
+    actions = _actions(project)
+    page = actions.run_dir / "deliverables" / "viewer" / "viewer.html"
+    marker = '<script src="ui/app.js"></script>'
+    # The probe waits for the live note itself (a MutationObserver, not a
+    # polling timer: virtual time can pass an interval before the fetch
+    # resolves), then opens Results the way a click does.
+    probe = ("<script>(function () {"
+             " var done = false;"
+             " function open() {"
+             "   if (done) { return; }"
+             "   done = true;"
+             "   var btn = document.querySelector('#tabs .tab[data-pane=results]');"
+             "   if (btn) { btn.click(); }"
+             " }"
+             " var observer = new MutationObserver(function () {"
+             "   var note = document.getElementById('app-note');"
+             "   if (note && /Local host connected/.test(note.textContent)) { open(); }"
+             " });"
+             " observer.observe(document.documentElement, { childList: true,"
+             "   subtree: true, characterData: true });"
+             " setTimeout(open, 5000);"
+             "}());</script>" "\n")
+    text = page.read_text(encoding="utf-8")
+    assert marker in text
+    page.write_text(text.replace(marker, probe + marker, 1), encoding="utf-8")
+
+    def move_the_corner(state):
+        excursion = (state.validation or {})["excursion"]
+        for rec in excursion["highpass_recommendation"]:
+            if rec.get("feasible"):
+                rec["fc_hz"] = 31.5
+                break
+        return state
+
+    update_state(actions.run_dir / "state.json", move_the_corner)
+    server = live_server_factory(actions)
+    dom = _dump_dom(server.base + "/viewer/viewer.html?tab=viewer", 8000)
+    assert "Local host connected" in dom
+    pane = _results_pane(dom)
+    # the headline tile is the live corner, not the 20 Hz the page embedded (a
+    # raw substring search would also hit a chart coordinate)
+    tiles = re.findall('tile-value">([^<]*)', pane)
+    assert "31.5" in tiles, tiles

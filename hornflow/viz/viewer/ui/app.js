@@ -173,7 +173,9 @@
     tabButtons.forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-pane') === name);
     });
-    ['viewer', 'workflow', 'results'].forEach(function (p) {
+    // The panes are the list: a tab that adds a pane is a tab that activates,
+    // with no array in this file to keep in step (review of HORN-54).
+    paneNames().forEach(function (p) {
       var pane = document.getElementById('pane-' + p);
       if (pane) pane.classList.toggle('inactive', p !== name);
     });
@@ -183,8 +185,28 @@
     window.dispatchEvent(new Event('resize'));
   }
 
-  // The tab registry (Task 5): a module can register the renderer of its pane
-  // instead of app.js growing a branch for every tab.
+  function paneNames() {
+    return Array.prototype.map.call(document.querySelectorAll('#panes .pane'),
+      function (section) { return section.id.replace(/^pane-/, ''); });
+  }
+
+  function tabButton(name) {
+    for (var i = 0; i < tabButtons.length; i += 1) {
+      if (tabButtons[i].getAttribute('data-pane') === name) return tabButtons[i];
+    }
+    return null;
+  }
+
+  function wireTab(btn) {
+    btn.addEventListener('click', function () {
+      var name = btn.getAttribute('data-pane');
+      store('hornflow.tab', name);
+      activate(name);
+    });
+  }
+
+  // The tab registry (Task 5): a module registers the renderer *and the label*
+  // of its pane, so the tab bar names itself instead of the markup deciding.
   var currentTab = 'viewer';
   var tabRenderers = {
     workflow: renderWorkflow,
@@ -195,6 +217,18 @@
     names: function () { return Object.keys(tabRenderers); },
     register: function (name, label, render) {
       tabRenderers[name] = render;
+      var btn = tabButton(name);
+      if (!btn && label) {
+        var nav = document.getElementById('tabs');
+        if (nav) {
+          btn = h('button', { class: 'tab', 'data-pane': name, text: label });
+          nav.insertBefore(btn, document.getElementById('strip') || null);
+          wireTab(btn);
+          tabButtons.push(btn);
+        }
+      } else if (btn && label) {
+        btn.textContent = label;
+      }
       if (currentTab === name) { render(); }
     }
   };
@@ -207,19 +241,14 @@
     activate('viewer');
   }
 
-  tabButtons.forEach(function (b) {
-    b.addEventListener('click', function () {
-      var name = b.getAttribute('data-pane');
-      store('hornflow.tab', name);
-      activate(name);
-    });
-  });
+  tabButtons.forEach(wireTab);
 
   function defaultTab() {
+    var names = paneNames();
     var q = /[?&]tab=([a-z]+)/i.exec(window.location.search);
-    if (q && ['viewer', 'workflow', 'results'].indexOf(q[1]) >= 0) return q[1];
+    if (q && names.indexOf(q[1]) >= 0) return q[1];
     var saved = store('hornflow.tab');
-    if (saved && ['viewer', 'workflow', 'results'].indexOf(saved) >= 0) return saved;
+    if (saved && names.indexOf(saved) >= 0) return saved;
     // decision: a first run opens on Workflow (the questions are the point);
     // an existing run opens on the geometry.
     return view.mode === 'first_run' ? 'workflow' : 'viewer';
@@ -236,6 +265,9 @@
     }
     if (state === 'validated') return 'validated';
     if (state === 'rejected') return 'rejected';
+    // A run that stopped writing is its own state and its own colour: it used
+    // to render as a blank chip beside "running" (review of HORN-54).
+    if (state === 'stalled') return 'stalled';
     if (state === 'failed' || state === 'blocked' || state === 'interrupted') return 'failed';
     if (state === 'running' || state === 'GUI_REQUIRED' ||
         state === 'MANUAL_SOLVE_PENDING' || state === 'MANUAL_SOLVE_COMPLETED') {
@@ -1149,6 +1181,10 @@
   function applyView(v) {
     if (!v || !v.view_schema) { return; }
     view = v;
+    // Every registered tab renders from this, so it has to move with the model:
+    // set once at boot, a tab clicked later drew the embedded snapshot (review
+    // of HORN-54).
+    window.HornflowView = view;
     var saved = store('hornflow.tab');
     renderStrip();
     renderWorkflow();
