@@ -1,0 +1,175 @@
+"""Curves and headline numbers for the Results tab (Phase 1 Task 2).
+
+The view model assembles every array here and the browser only draws it, so the
+page never computes a physics number (ADR-0013).
+
+Two rules this module exists to keep:
+
+* the curve is the run that was actually simulated, scaled from the simulation
+  voltage to the gate voltage by a ratio - the model is linear in drive level,
+  so no second solve is needed and none is done;
+* every headline number carries its evidence label, and the label is as strong
+  as the weakest input that produced it, never as strong as the claim.
+
+The excursion conversions come from :mod:`hornflow.domain.excursion` and the
+high-pass magnitude from :mod:`hornflow.physics.highpass`; nothing here
+re-implements either.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from ..domain.evidence import EvidenceLabel, labelled
+from ..domain.excursion import RMS_TO_PEAK
+from ..physics.highpass import highpass_response
+
+ONE_D = EvidenceLabel.ONE_DIMENSIONAL_SIMULATION.value
+ANALYTICAL = EvidenceLabel.ANALYTICAL_ESTIMATE.value
+BEM = EvidenceLabel.BEM_SIMULATION.value
+
+
+def _sig(value, digits: int = 4):
+    """``value`` rounded to ``digits`` significant digits; non-finite is ``None``."""
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number):
+        return None
+    if number == 0.0:
+        return 0.0
+    return float(f"{number:.{digits}g}")
+
+
+def _sig_list(values, digits: int = 4) -> list:
+    if values is None:
+        return []
+    return [_sig(value, digits) for value in values]
+
+
+def _highpass(analysis) -> dict | None:
+    """The high-pass the excursion curve is drawn with: configured, else recommended.
+
+    A configured corner wins because it is what the DSP actually does; a
+    recommendation is the fallback the bench proposes, and only a feasible one
+    (one that keeps travel inside Xmax) is used.
+    """
+    analysis = analysis or {}
+    hp = analysis.get("highpass")
+    if hp:
+        return {"fc_hz": float(hp["fc_hz"]), "order": int(hp["order"])}
+    for rec in analysis.get("highpass_recommendation") or []:
+        if rec.get("feasible"):
+            return {"fc_hz": float(rec["fc_hz"]), "order": int(rec["order"])}
+    return None
+
+
+def _xmax_mm(analysis, params):
+    """One-way peak Xmax in mm, from the stored analysis, else from the params."""
+    value = (analysis or {}).get("xmax_one_way_peak_mm")
+    if value is not None:
+        return float(value)
+    driver = getattr(params, "driver", None) if params is not None else None
+    limit = getattr(driver, "Xmax_one_way_peak", None) if driver is not None else None
+    return None if limit is None else float(limit) * 1e3
+
+
+def _band_hz(analysis, params):
+    band = (analysis or {}).get("band_hz")
+    if band:
+        return [float(band[0]), float(band[1])]
+    target = getattr(params, "target", None) if params is not None else None
+    if target is not None:
+        return [float(target.f_low), float(target.f_high)]
+    return None
+
+
+
+def curves_from_run(run: dict, params=None, *, analysis: dict | None = None) -> dict:
+    """The curves of one stored simulation run, at the gate voltage.
+
+    ``analysis`` is ``state.validation["excursion"]``: it says which voltage the
+    gate is evaluated at, over which band, and with which high-pass.  Without it
+    the curve stays at the run's own drive voltage, which is what a run with no
+    gate analysis has.
+    """
+    run = dict(run or {})
+    analysis = analysis or {}
+    f = [float(value) for value in (run.get("frequency_hz") or [])]
+
+    re_ohm = np.asarray(run.get("impedance_real_ohm") or [], dtype=float)
+    im_ohm = np.asarray(run.get("impedance_imag_ohm") or [], dtype=float)
+    impedance = (np.hypot(re_ohm, im_ohm) if re_ohm.size and im_ohm.size
+                 else np.zeros(0))
+
+    v_sim = run.get("drive_voltage_v")
+    v_sim = float(v_sim) if v_sim else None
+    v_gate = analysis.get("drive_vrms")
+    v_gate = float(v_gate) if v_gate is not None else v_sim
+    scale = (v_gate / v_sim) if (v_sim and v_gate) else 1.0
+
+    rms_m = np.asarray(run.get("excursion_rms_m") or [], dtype=float)
+    travel_mm = (np.abs(rms_m) * scale * RMS_TO_PEAK * 1e3 if rms_m.size
+                 else np.zeros(0))
+    hp = _highpass(analysis)
+    if hp is not None and f and travel_mm.size == len(f):
+        response = np.abs(highpass_response(np.asarray(f, dtype=float),
+                                            hp["fc_hz"], hp["order"]))
+        travel_hp_mm = travel_mm * response
+    else:
+        travel_hp_mm = None
+
+    group_delay_s = run.get("group_delay_s") or []
+
+    return {
+        "f_hz": _sig_list(f),
+        "spl_db": _sig_list(run.get("spl_db")),
+        "impedance_ohm": _sig_list(impedance),
+        "phase_deg": _sig_list(run.get("phase_deg")),
+        "group_delay_ms": _sig_list([1e3 * float(value) for value in group_delay_s]),
+        "excursion_peak_mm": _sig_list(travel_mm),
+        "excursion_peak_hp_mm": (None if travel_hp_mm is None
+                                 else _sig_list(travel_hp_mm)),
+        "xmax_one_way_peak_mm": _xmax_mm(analysis, params),
+        "band_hz": _band_hz(analysis, params),
+        "drive_vrms": v_gate,
+        "evidence": run.get("fidelity") or ONE_D,
+    }
+
+
+def headline(state: dict, analysis: dict | None = None) -> list[dict]:
+    """At most four labelled numbers: what the run says, and how strong it is.
+
+    The mean level, the loudest the gate voltage allows inside Xmax, the
+    recommended DSP high-pass, and the worst 3-D difference.  The last one is
+    ``None`` until a BEM export was imported and compared: an unperformed check
+    is an unknown, never a pass (decision D3, ADR-0015).
+    """
+    state = state or {}
+    analysis = analysis or {}
+    validation = state.get("validation") or {}
+    metrics = (validation.get("bem_manual") or {}).get("metrics") or {}
+
+    items: list[dict] = []
+    if analysis:
+        items.append({**labelled(analysis.get("spl_mean_db"), "dB", ONE_D),
+                      "label": "mean level in the band"})
+        items.append({**labelled(analysis.get("spl_max_within_xmax_db"),
+                                 "dB", ONE_D),
+                      "label": "loudest within Xmax at the gate voltage"})
+        hp = _highpass(analysis)
+        item = {**labelled(hp["fc_hz"] if hp else None, "Hz", ANALYTICAL),
+                "label": "recommended DSP high-pass"}
+        item["detail"] = (f"Butterworth order {hp['order']}" if hp
+                          else "no corner is needed in the simulated band")
+        items.append(item)
+    item = {**labelled(metrics.get("worst_diff_db"), "dB", BEM),
+            "label": "3-D check (worst difference)"}
+    item["detail"] = f"BEM state {validation.get('bem_status') or 'not started'}"
+    items.append(item)
+    return items[:4]
