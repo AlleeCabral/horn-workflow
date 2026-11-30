@@ -18,6 +18,13 @@ def _fsig(v, nd=3):
         return str(v)
 
 
+def _cell(v):
+    """A table cell: a limit the user did not answer reads "unknown", not "None"."""
+    if v is None:
+        return "unknown"
+    return str(v)
+
+
 def render(ctx: dict) -> str:
     L = []
     p = ctx["params"]
@@ -70,7 +77,7 @@ def render(ctx: dict) -> str:
     # 2 -------------------------------------------------------------------
     L += ["## 2. Input audit", "", "| item | value | unit | status |", "| --- | --- | --- | --- |"]
     for c in ctx.get("constraints", []):
-        L.append(f"| {c.name} | {c.value} | {c.unit} | {c.status} |")
+        L.append(f"| {c.name} | {_cell(c.value)} | {c.unit} | {c.status} |")
     L += [""]
 
     # 3 -------------------------------------------------------------------
