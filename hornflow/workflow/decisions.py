@@ -71,6 +71,27 @@ def _decision_entries(container) -> list:
 
 
 
+def import_notice(stored_state, *, attempt_passed: bool = True) -> dict:
+    """The wording and tone of the import toast, owned by the model (HORN-67).
+
+    The page used to compose this sentence from the raw state, so the same
+    outcome could be worded two ways.  One table, one wording.
+    """
+    state = str(stored_state or "")
+    if not attempt_passed:
+        return {"text": f"Imported: this attempt failed; the run is still {state}",
+                "tone": "bad"}
+    if state == "BEM_VALIDATED":
+        return {"text": "Imported: BEM validated", "tone": "ok"}
+    if state == TOLERANCE_STATE:
+        return {"text": "Imported: accepted with a relaxed tolerance "
+                        "(not validated)", "tone": "warn"}
+    if state == REJECTED_STATE:
+        return {"text": "Imported: the comparison rejected this result",
+                "tone": "bad"}
+    return {"text": f"Imported: {state or 'no state change'}", "tone": "warn"}
+
+
 def outcome_label(bem_state, *, decided: bool = False, tolerance_db=None) -> tuple:
     """``(label, tone)`` for the outcome strip; the model owns this wording (S9)."""
     state = str(bem_state or "")

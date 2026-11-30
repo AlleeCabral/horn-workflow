@@ -630,3 +630,147 @@ def test_refresh_run_keeps_the_report_when_the_viewer_cannot_be_rebuilt(tmp_path
     assert res["errors"] and res["errors"][0]["part"] == "viewer"
     assert res["report"] and Path(res["report"]).is_file()
 
+
+
+# ---------------------------------------------------------------------------
+#  Phase 1 Task 5 - the tables the Results tab renders, from the model
+# ---------------------------------------------------------------------------
+def test_view_tables_match_state():
+    st = _state()
+    st["architecture_candidates"] = [
+        {"architecture_id": "folded_horn", "display_name": "Folded folded_horn",
+         "feasible": True,
+         "metrics": {"spl_mean_db": 100.0, "spl_variation_db": 4.0}},
+        {"architecture_id": "sealed_box", "display_name": "Sealed box",
+         "feasible": True,
+         "metrics": {"spl_mean_db": 97.0, "spl_variation_db": 4.0}},
+    ]
+    st["sensitivity_runs"] = [{
+        "limit": "passband_bottom", "unit": "Hz", "override": "target.f_low",
+        "stricter": {"target.f_low": 69.0, "no_effect": False},
+        "relaxed": {"target.f_low": 51.0, "no_effect": False},
+        "delta_relaxed": {"spl_mean_db_delta": -0.94},
+    }]
+    tables = V.build_view(st, now=FIXED_NOW)["tables"]
+    assert set(tables) == {"architecture", "decisive_winner", "sensitivity",
+                           "winner_note"}
+    rows = tables["architecture"]
+    assert [r["architecture_id"] for r in rows] == ["folded_horn", "sealed_box"]
+    for row in rows:
+        assert set(row) == {"architecture_id", "display_name", "feasible",
+                            "raw_score", "score", "decisive"}
+    assert rows[0]["score"] > rows[1]["score"]
+    assert tables["decisive_winner"] == "folded_horn"
+    assert [r["decisive"] for r in rows] == [True, False]
+    sens = tables["sensitivity"][0]
+    assert set(sens) == {"limit", "unit", "stricter", "relaxed",
+                         "delta_relaxed", "no_effect", "note"}
+    assert sens["stricter"] == 69.0 and sens["relaxed"] == 51.0
+    assert sens["no_effect"] is False and sens["note"] is None
+
+
+def test_the_tables_say_no_winner_on_a_tie():
+    st = _state()
+    st["architecture_candidates"] = [
+        {"architecture_id": "folded_horn", "display_name": "Folded", "feasible": True,
+         "metrics": {"spl_mean_db": 100.0, "spl_variation_db": 4.0}},
+        {"architecture_id": "sealed_box", "display_name": "Sealed", "feasible": True,
+         "metrics": {"spl_mean_db": 100.2, "spl_variation_db": 4.0}},
+    ]
+    tables = V.build_view(st, now=FIXED_NOW)["tables"]
+    assert tables["decisive_winner"] is None
+    assert not any(r["decisive"] for r in tables["architecture"])
+
+
+def test_the_winner_note_is_the_models_sentence():
+    """The page prints the model's note; it used to hard-code the tie sentence.
+
+    A tie and "nothing feasible" are different findings, so the sentence comes
+    from the same place the verdict does (review of HORN-54).
+    """
+    st = _state()
+    st["architecture_candidates"] = [
+        {"architecture_id": "folded_horn", "display_name": "Folded", "feasible": True,
+         "metrics": {"spl_mean_db": 100.0, "spl_variation_db": 4.0}},
+        {"architecture_id": "sealed_box", "display_name": "Sealed", "feasible": True,
+         "metrics": {"spl_mean_db": 100.2, "spl_variation_db": 4.0}},
+    ]
+    note = V.build_view(st, now=FIXED_NOW)["tables"]["winner_note"]
+    assert note.startswith("No acoustic winner: ")
+    assert "score within 0.5 points" in note
+    assert note.endswith("the order shown is preference only.")
+
+    st["architecture_candidates"] = [
+        {"architecture_id": "folded_horn", "display_name": "Folded", "feasible": False,
+         "metrics": {"spl_mean_db": 100.0, "spl_variation_db": 4.0}},
+    ]
+    tables = V.build_view(st, now=FIXED_NOW)["tables"]
+    assert tables["decisive_winner"] is None
+    assert tables["winner_note"].startswith("No feasible candidate")
+    assert "No acoustic winner" not in tables["winner_note"]
+
+    st["architecture_candidates"] = [
+        {"architecture_id": "folded_horn", "display_name": "Folded folded_horn",
+         "feasible": True,
+         "metrics": {"spl_mean_db": 100.0, "spl_variation_db": 4.0}},
+        {"architecture_id": "sealed_box", "display_name": "Sealed box",
+         "feasible": True,
+         "metrics": {"spl_mean_db": 95.0, "spl_variation_db": 4.0}},
+    ]
+    tables = V.build_view(st, now=FIXED_NOW)["tables"]
+    assert tables["decisive_winner"] == "folded_horn"
+    assert tables["winner_note"] == "Decisive winner: Folded folded_horn"
+
+    st["architecture_candidates"] = []
+    assert V.build_view(st, now=FIXED_NOW)["tables"]["winner_note"] == \
+        "No architecture was scored yet."
+
+
+# ---------------------------------------------------------------------------
+#  HORN-64 - an interrupted or failed run is never "running"
+# ---------------------------------------------------------------------------
+def test_the_view_mode_follows_the_run_status():
+    for status in ("failed", "interrupted"):
+        st = _state()
+        st["run"]["status"] = status
+        view = V.build_view(st, now=FIXED_NOW)
+        assert view["mode"] == status
+        assert view["current_state"]["run_status"] == status
+    done = V.build_view(_state(), now=FIXED_NOW)
+    assert done["current_state"]["run_status"] == "completed"
+    assert done["mode"] not in ("failed", "interrupted")
+
+
+# ---------------------------------------------------------------------------
+#  HORN-67 - the page renders the model's chip class, for every BEM state
+# ---------------------------------------------------------------------------
+def test_every_bem_state_has_a_chip_class():
+    from hornflow.physics.solvers.manual import ManualSolveState
+
+    for state in ManualSolveState:
+        st = _state()
+        st.setdefault("validation", {})["bem_manual"] = {"state": state.value}
+        view = V.build_view(st, now=FIXED_NOW)
+        assert view["outcome"]["chip_class"] in {"ok", "warn", "bad"}, state
+    st = _state()
+    st["validation"]["bem_manual"] = {"state": "BEM_ACCEPTED_WITH_TOLERANCE"}
+    assert V.build_view(st, now=FIXED_NOW)["outcome"]["chip_class"] == "warn"
+
+
+def test_w7_locked_text_comes_from_the_model():
+    view = _built()
+    assert view["outcome"]["w7_locked_text"] == V.W7_LOCKED_TEXT
+    assert "BEM_COMPARISON_COMPLETED" in V.W7_LOCKED_TEXT
+
+
+def test_a_stalled_run_does_not_read_as_live_progress():
+    st = _state()
+    st["run"]["status"] = "running"
+    st["stages"] = {"INPUT_AUDIT": {"status": "running",
+                                    "updated_utc": "2026-01-01T00:00:00+00:00"}}
+    view = V.build_view(st, now="2026-01-02T00:00:00+00:00")
+    assert view["mode"] == "stalled"
+    assert view["next_action"]["id"] == "act.run.stalled"
+    st["stages"] = {"INPUT_AUDIT": {"status": "running",
+                                    "updated_utc": "2026-01-01T23:59:00+00:00"}}
+    assert V.build_view(st, now="2026-01-02T00:00:00+00:00")["mode"] == "running"

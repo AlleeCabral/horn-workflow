@@ -1,0 +1,156 @@
+"""Static checks for the Results tab scripts (Phase 1 Task 5).
+
+The rule these tests enforce: the browser never computes physics, verdicts or
+completion.  The two new scripts may format a number the model sent and map it to
+a pixel; they may not derive it.  `charts.js` marks its coordinate mapping with a
+pair of comments so exactly that block is whitelisted, and nothing else is.
+
+Run standalone:   python3 tests/test_charts_js.py
+Run under pytest: python3 -m pytest tests/test_charts_js.py -q
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+UI = ROOT / "hornflow" / "viz" / "viewer" / "ui"
+NEW_SCRIPTS = [UI / "charts.js", UI / "results.js"]
+
+# What "computing physics in the browser" looks like in this codebase.
+FORBIDDEN = [r"Math\.sqrt", r"Math\.pow", r"Math\.log\(", r"\*\s*1\.414",
+             r"\b20\s*\*", r"\b10\s*\*"]
+
+WHITELIST_START = "HORNFLOW-COORDINATES-ONLY BEGIN"
+WHITELIST_END = "HORNFLOW-COORDINATES-ONLY END"
+
+
+def _without_whitelist(text: str) -> str:
+    start = text.find(WHITELIST_START)
+    end = text.find(WHITELIST_END)
+    if start < 0 or end < 0:
+        return text
+    return text[:start] + text[end:]
+
+
+def test_new_js_never_computes_physics():
+    for path in NEW_SCRIPTS:
+        body = _without_whitelist(path.read_text(encoding="utf-8"))
+        for pattern in FORBIDDEN:
+            assert not re.search(pattern, body), f"{path.name} matches {pattern}"
+
+
+def test_charts_whitelists_exactly_its_coordinate_mapping():
+    text = (UI / "charts.js").read_text(encoding="utf-8")
+    assert WHITELIST_START in text and WHITELIST_END in text
+    block = text[text.index(WHITELIST_START):text.index(WHITELIST_END)]
+    assert "Math.log10" in block
+    for pattern in FORBIDDEN:
+        assert pattern != r"Math\.log\(" or "Math.log(" not in block
+
+
+def test_results_renders_the_models_words():
+    text = (UI / "results.js").read_text(encoding="utf-8")
+    # The sentence is the model's (tables.winner_note): a tie and "nothing
+    # feasible" are different findings (review of HORN-54).
+    assert "winner_note" in text
+    assert "No acoustic winner" not in text
+    assert "view.headline" in text and "view.tables" in text
+    assert "HornflowCharts" in text
+
+
+def test_the_results_badge_class_comes_from_the_evidence_label():
+    """The class keys on the model's evidence field, not on the badge wording."""
+    text = (UI / "results.js").read_text(encoding="utf-8")
+    assert "item.evidence" in text
+    assert "EVIDENCE_CLASS" in text
+    assert "item.badge === '3-D BEM'" not in text
+    for label in ("MEASURED", "BEM_SIMULATION", "ANALYTICAL_ESTIMATE"):
+        assert label in text, label
+
+
+def test_the_charts_use_the_axis_labels_the_page_sends():
+    results = (UI / "results.js").read_text(encoding="utf-8")
+    charts = (UI / "charts.js").read_text(encoding="utf-8")
+    assert results.count("xLabel:") >= 3 and results.count("yLabel:") >= 3
+    assert "spec.xLabel" in charts and "spec.yLabel" in charts
+    assert "Frequency (Hz)" in results
+
+
+def test_app_js_builds_the_tab_list_from_the_page_and_the_registry():
+    """No hard-coded tab array: the panes and the registry are the list.
+
+    `register(name, label, render)` also has to use its label; it used to
+    ignore it, so a tab could not name itself (review of HORN-54).
+    """
+    text = (UI / "app.js").read_text(encoding="utf-8")
+    assert "['viewer', 'workflow', 'results']" not in text
+    assert "#panes .pane" in text
+    assert text.count("btn.textContent = label") >= 1
+    assert "register: function (name, label, render)" in text
+
+
+def test_apply_view_hands_the_live_view_to_every_tab():
+    """`window.HornflowView` was set once at boot, so a tab clicked later drew
+    the embedded snapshot under a live host (review of HORN-54)."""
+    text = (UI / "app.js").read_text(encoding="utf-8")
+    block = text.split("function applyView(v)")[1].split("function poll(")[0]
+    assert "window.HornflowView = view;" in block
+
+
+def test_the_page_styles_a_stalled_run():
+    text = (UI / "app.js").read_text(encoding="utf-8")
+    css = (UI / "app.css").read_text(encoding="utf-8")
+    assert "state === 'stalled'" in text
+    assert ".chip.stalled" in css
+
+
+def test_app_js_exposes_the_tab_registry_and_reads_the_model():
+    text = (UI / "app.js").read_text(encoding="utf-8")
+    assert "window.HornflowTabs" in text and "register: function" in text
+    assert "oc.chip_class" in text
+    assert "out.notice" in text
+    assert "w7_locked_text" in text
+
+
+def test_app_js_has_no_dash_escapes():
+    text = (UI / "app.js").read_text(encoding="utf-8")
+    assert "\\u2013" not in text and "\\u2014" not in text
+
+
+def test_the_page_loads_the_scripts_after_app():
+    html = (ROOT / "hornflow" / "viz" / "viewer" / "index.html").read_text(
+        encoding="utf-8")
+    assert html.index("ui/app.js") < html.index("ui/charts.js")
+    assert html.index("ui/charts.js") < html.index("ui/results.js")
+
+
+def test_the_stylesheet_has_the_chart_classes():
+    css = (UI / "app.css").read_text(encoding="utf-8")
+    for name in (".tile", ".chart", ".chart-hline", ".chart-band", ".tile-value",
+                 ".table-box"):
+        assert name in css, name
+
+
+def test_the_new_scripts_parse():
+    """A missing brace is a page that never boots; `node --check` catches it.
+
+    Skipped where Node is not installed: it is not a project dependency, and the
+    Chrome DOM tests in CI are the real gate.  This cheap check runs wherever a
+    Node happens to be on PATH, which is where it caught one.
+    """
+    node = shutil.which("node") or shutil.which("nodejs")
+    if not node:
+        pytest.skip("no node on PATH")
+    for path in NEW_SCRIPTS + [UI / "app.js"]:
+        res = subprocess.run([node, "--check", str(path)],
+                             capture_output=True, text=True)
+        assert res.returncode == 0, f"{path.name}: {res.stderr}"
