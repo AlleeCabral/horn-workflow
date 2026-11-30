@@ -53,7 +53,24 @@ def diary_root(tmp_path_factory):
 
 
 def _ids(run_root) -> list:
-    return sorted(p.name for p in Path(run_root).iterdir() if p.is_dir())
+    """The run ids ordered by their snapshotted horn length, then by name.
+
+    A run id starts with a second-resolution timestamp and ends with a random
+    suffix, so two runs started in the same second sort randomly.  The tests
+    below mean "the 1400 mm run first", and that is what the snapshot says
+    (HORN-78).
+    """
+    def length(p):
+        snap = p / "inputs" / "definition.yaml"
+        try:
+            raw = yaml.safe_load(snap.read_text(encoding="utf-8")) or {}
+            return float((raw.get("horn") or {}).get("length"))
+        except (OSError, TypeError, ValueError):
+            return float("inf")
+
+    return [p.name for p in sorted(
+        (p for p in Path(run_root).iterdir() if p.is_dir()),
+        key=lambda p: (length(p), p.name))]
 
 
 def _actions(run_root, run_id) -> AppActions:
@@ -81,6 +98,15 @@ def test_timeline_lists_every_run_newest_first_and_survives_a_corrupt_state(diar
             assert any(badge["kind"] == "evidence" for badge in row["badges"])
     finally:
         shutil.rmtree(broken)
+
+
+def test_ids_order_runs_by_their_snapshotted_length(tmp_path):
+    """Two runs in the same second must not order by their random suffix."""
+    for name, length in (("run_a", 1600.0), ("run_z", 1400.0)):
+        (tmp_path / name / "inputs").mkdir(parents=True)
+        (tmp_path / name / "inputs" / "definition.yaml").write_text(
+            yaml.safe_dump({"horn": {"length": length}}), encoding="utf-8")
+    assert _ids(tmp_path) == ["run_z", "run_a"]
 
 
 def test_diff_lists_only_changed_input_keys(diary_root):
