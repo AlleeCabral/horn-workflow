@@ -28,6 +28,7 @@ import argparse
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -59,6 +60,25 @@ def base_ref(root: Path, explicit: str) -> str:
         if _git(root, "rev-parse", "--verify", "--quiet", ref).returncode == 0:
             return ref
     return ""
+
+
+def merge_base(root: Path, ref: str) -> str:
+    """The commit this branch started from: what "the branch changed" means.
+
+    Diffing against `main` itself would call every file main gained since the branch
+    was cut a production change of the branch, and the proof would run with main's
+    newer version of code the branch never touched.
+    """
+    found = _git(root, "merge-base", "HEAD", ref)
+    if found.returncode != 0 or not found.stdout.strip():
+        return ref
+    return found.stdout.strip()
+
+
+def is_dirty(root: Path) -> bool:
+    """True when a tracked file has uncommitted changes."""
+    status = _git(root, "status", "--porcelain", "--untracked-files=no").stdout
+    return bool(status.strip())
 
 
 def changed(root: Path, base: str, *paths: str) -> list[str]:
@@ -138,6 +158,25 @@ def restore(root: Path, files: list[str], backup: Path) -> None:
     shutil.rmtree(backup, ignore_errors=True)
 
 
+def install_signal_handlers(root: Path, files: list[str], backup: Path) -> None:
+    """Put the tree back if the run is killed, not only if it returns.
+
+    The reverted files are restored from a copy, so an interrupted run leaves the
+    branch exactly as it was. The working tree also has to be clean before the run
+    starts (see `is_dirty`), so `git checkout -- .` always recovers it.
+    """
+    def leave(signum, _frame):
+        restore(root, files, backup)
+        print(f"revert_proof: signal {signum}, the working tree is restored",
+              file=sys.stderr)
+        raise SystemExit(128 + signum)
+
+    for name in ("SIGTERM", "SIGINT", "SIGHUP"):
+        number = getattr(signal, name, None)
+        if number is not None:
+            signal.signal(number, leave)
+
+
 
 def _only_collected(root: Path, nodes: list[str]) -> list[str]:
     """Drop node ids pytest does not collect.
@@ -194,10 +233,15 @@ def main(argv: list[str] | None = None) -> int:
     if _git(root, "rev-parse", "--is-inside-work-tree").returncode != 0:
         print("revert_proof: not inside a git work tree", file=sys.stderr)
         return 2
-    base = base_ref(root, args.base)
-    if not base:
+    ref = base_ref(root, args.base)
+    if not ref:
         print("revert_proof: no main or origin/main to compare against", file=sys.stderr)
         return 2
+    if is_dirty(root):
+        print("revert_proof: the working tree has uncommitted changes to tracked "
+              "files; commit or stash first", file=sys.stderr)
+        return 2
+    base = merge_base(root, ref)
 
     nodes, files = new_tests(root, base)
     if not nodes and not files:
@@ -212,8 +256,9 @@ def main(argv: list[str] | None = None) -> int:
     nodes = _only_collected(root, nodes)
     targets = nodes + files
     print(f"revert_proof: {len(targets)} new test(s), "
-          f"{len(files_to_revert)} production file(s) back to {base}")
+          f"{len(files_to_revert)} production file(s) back to {base[:9]}")
     backup = revert(root, base, files_to_revert)
+    install_signal_handlers(root, files_to_revert, backup)
     try:
         failed, failed_files = _run_under_pytest(root, nodes, files)
     finally:

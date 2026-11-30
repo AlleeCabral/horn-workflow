@@ -16,6 +16,26 @@
 set -u
 cd "$(dirname "$0")/.." || exit 2
 
+# The 47 rendered-DOM tests need a browser, and WSL puts Chrome and Node outside the
+# PATH a shell inherits. A green check has to mean they ran, not that they skipped
+# (Phase 1 ledger, ruling 5: the shell lost ~/.local/bin and every DOM test skipped).
+add_to_path() {
+    [ -d "$1" ] || return 0
+    case ":$PATH:" in
+        *":$1:"*) ;;
+        *) PATH="$1:$PATH" ;;
+    esac
+}
+add_to_path "$HOME/.local/bin"
+if [ -d "$HOME/.nvm/versions/node" ]; then
+    add_to_path "$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -1)"
+fi
+export PATH
+
+has_browser() {
+    command -v google-chrome >/dev/null 2>&1 || command -v chromium >/dev/null 2>&1
+}
+
 if [ ! -x .venv/bin/python3 ]; then
     echo "check: .venv/bin/python3 is missing; create the venv first" >&2
     exit 2
@@ -28,6 +48,19 @@ case "${1:-}" in
     --fast) mode=fast ;;
     *) echo "usage: tools/check.sh [--fast]" >&2; exit 2 ;;
 esac
+
+if [ "$mode" = full ] && ! has_browser; then
+    if [ "${HORNFLOW_ALLOW_NO_BROWSER:-}" = "1" ]; then
+        echo "check: no google-chrome or chromium; the DOM tests will skip " \
+             "(HORNFLOW_ALLOW_NO_BROWSER=1)" >&2
+    else
+        echo "check: google-chrome and chromium are both missing from PATH, so the" >&2
+        echo "check: 47 rendered-DOM tests would skip and a green run would not be" >&2
+        echo "check: green. Install one, or accept the skip with:" >&2
+        echo "check:     HORNFLOW_ALLOW_NO_BROWSER=1 tools/check.sh" >&2
+        exit 1
+    fi
+fi
 
 status=0
 

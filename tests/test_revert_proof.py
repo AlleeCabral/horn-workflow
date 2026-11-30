@@ -7,9 +7,13 @@ back, the second that it names a test which passes anyway.
 
 from __future__ import annotations
 
+import importlib.util
+import signal
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools" / "revert_proof.py"
@@ -40,13 +44,19 @@ def _repo(tmp_path: Path) -> Path:
     subprocess.run(GIT + ["init", "-q", "-b", "main", "."], cwd=tmp_path,
                    capture_output=True, text=True, check=True)
     (tmp_path / "tiny.py").write_text("def value():\n    return 1\n", encoding="utf-8")
+    (tmp_path / "other.py").write_text("VERSION = 1\n", encoding="utf-8")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "test_tiny.py").write_text(TEST_FILE, encoding="utf-8")
-    _git(tmp_path, "add", "-A")
-    _git(tmp_path, "commit", "-q", "-m", "HORN-1 chore: seed")
+    _commit(tmp_path, "HORN-1 chore: seed")
     _git(tmp_path, "switch", "-q", "-c", "chore/HORN-2-proof")
     (tmp_path / "tiny.py").write_text("def value():\n    return 2\n", encoding="utf-8")
+    _commit(tmp_path, "HORN-2 chore: value is two")
     return tmp_path
+
+
+def _commit(repo: Path, message: str) -> None:
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", message)
 
 
 def _append(repo: Path, text: str) -> None:
@@ -62,6 +72,7 @@ def _prove(repo: Path) -> subprocess.CompletedProcess:
 def test_a_test_that_fails_without_the_change_is_a_proof(tmp_path):
     repo = _repo(tmp_path)
     _append(repo, "\ndef test_it_is_two():\n    assert value() == 2\n")
+    _commit(repo, "HORN-2 test: prove the value is two")
 
     result = _prove(repo)
 
@@ -73,9 +84,70 @@ def test_a_test_that_fails_without_the_change_is_a_proof(tmp_path):
 def test_a_test_that_passes_anyway_is_named(tmp_path):
     repo = _repo(tmp_path)
     _append(repo, "\ndef test_always():\n    assert True\n")
+    _commit(repo, "HORN-2 test: a test that proves nothing")
 
     result = _prove(repo)
 
     assert result.returncode == 1
     assert "tests/test_tiny.py::test_always" in result.stdout
     assert (repo / "tiny.py").read_text(encoding="utf-8") == "def value():\n    return 2\n"
+
+
+def test_a_branch_behind_main_reverts_only_its_own_files(tmp_path):
+    """main has moved on; a file only main touched is not this branch's change."""
+    repo = _repo(tmp_path)
+    _append(repo, "\ndef test_it_is_two():\n    assert value() == 2\n")
+    _commit(repo, "HORN-2 test: prove the value is two")
+    _git(repo, "switch", "-q", "main")
+    (repo / "other.py").write_text("VERSION = 2\n", encoding="utf-8")
+    _commit(repo, "HORN-3 chore: main moves on")
+    _git(repo, "switch", "-q", "chore/HORN-2-proof")
+
+    result = _prove(repo)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 production file(s)" in result.stdout
+    assert (repo / "other.py").read_text(encoding="utf-8") == "VERSION = 1\n"
+
+
+def test_a_dirty_working_tree_is_refused_before_anything_is_reverted(tmp_path):
+    repo = _repo(tmp_path)
+    _append(repo, "\ndef test_it_is_two():\n    assert value() == 2\n")
+
+    result = _prove(repo)
+
+    assert result.returncode == 2
+    assert "commit or stash" in result.stderr
+    assert "def value():\n    return 2" in (repo / "tiny.py").read_text(encoding="utf-8")
+
+
+def test_a_signal_restores_the_tree(tmp_path, monkeypatch):
+    repo = _repo(tmp_path)
+    _append(repo, "\ndef test_it_is_two():\n    assert value() == 2\n")
+    _commit(repo, "HORN-2 test: prove the value is two")
+    tool = _load_tool()
+    monkeypatch.chdir(repo)
+    root = tool.repo_root()
+    base = tool.merge_base(root, tool.base_ref(root, "main"))
+    files = tool.production(root, base)
+    before = {name: (repo / name).read_text(encoding="utf-8") for name in files}
+    backup = tool.revert(root, base, files)
+    previous = signal.getsignal(signal.SIGTERM)
+    try:
+        tool.install_signal_handlers(root, files, backup)
+        handler = signal.getsignal(signal.SIGTERM)
+        with pytest.raises(SystemExit):
+            handler(signal.SIGTERM, None)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+    for name, text in before.items():
+        assert (repo / name).read_text(encoding="utf-8") == text
+
+
+def _load_tool():
+    spec = importlib.util.spec_from_file_location("revert_proof_under_test", TOOL)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
