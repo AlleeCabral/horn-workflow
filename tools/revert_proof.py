@@ -197,7 +197,7 @@ def _only_collected(root: Path, nodes: list[str]) -> list[str]:
         run = subprocess.run([sys.executable, "-m", "pytest", node, "--collect-only",
                               "-q", "-p", "no:cacheprovider"],
                              cwd=root, capture_output=True, text=True)
-        if run.returncode == 0 and node in run.stdout:
+        if run.returncode == 0 and (node in run.stdout or f"{node}[" in run.stdout):
             kept.append(node)
     return kept
 
