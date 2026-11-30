@@ -350,6 +350,19 @@ class Pipeline:
         return "passed"
 
     # ------------------------------------------------------------------ 9
+    # ------------------------------------------------------------------ helpers
+    def _rel(self, value) -> str:
+        """``value`` relative to the run folder when it is inside it (HORN-66).
+
+        A run must describe itself after it is moved or zipped; anything outside
+        the run is named by role, never by an absolute path.
+        """
+        try:
+            return Path(value).resolve().relative_to(
+                self.run_dir.resolve()).as_posix()
+        except (TypeError, ValueError, OSError):
+            return str(value)
+
     def stage_fold_aware(self):
         # area law + length preserved -> 1-D response equals the reference;
         # bend effects are 3-D and are handled by bend screening + stage 10.
@@ -372,15 +385,16 @@ class Pipeline:
                                project=self.params.project,
                                input_path=run_input_path(self.run_dir, self.state),
                                run_dir=self.run_dir)
-        self.state.validation["bem_inputs"] = info["files"]
+        self.state.validation["bem_inputs"] = {
+            k: self._rel(v) for k, v in info["files"].items()}
         self.state.validation["bem_status"] = info["status"]
         self.state.validation["bem_manual"] = {
             "state": info["manual_state"],
             "chain": info["state_chain"],
             "solver": info["solver"],
             "solver_version": info["solver_version"],
-            "export_dir": info["manifest"].export_dir,
-            "manifest": str(Path(info["files"]["manifest"])),
+            "export_dir": self._rel(info["manifest"].export_dir),
+            "manifest": self._rel(info["files"]["manifest"]),
             "reason": info["reason"],
             "next_action": "run the GUI solve, export .vips, then re-run with --bem-import",
         }
@@ -415,7 +429,7 @@ class Pipeline:
         shell = _mb.shell_mesh(c, wall_mm=wall, k=4)
         stl = self.deliverables / "printed.stl"
         exporters.write_stl(shell, stl, "printed")
-        add.artifacts["stl"] = str(stl)
+        add.artifacts["stl"] = self._rel(stl)
         ply = PlywoodTransformer().transform(
             c, {"master": self.master,
                 "facet_len_mm": float(self.limits.get("facet_len_mm", 250.0))})
@@ -503,6 +517,8 @@ class Pipeline:
             "best_folded": self.best_folded, "runs": self.runs,
             "best_overall": self.best_overall, "validation": self.state.validation,
             "decisive_winner": self.state.final_recommendations.get("decisive_winner"),
+            "input_rel": ((self.state.run or {}).get("inputs") or {}).get(
+                "definition", "inputs/definition.yaml"),
             "variants": self.variants, "sensitivity": self.sensitivity,
             "gates": self.gates, "critic": self.findings, "viz_files": self.viz_files,
             "excursion": self.excursion,

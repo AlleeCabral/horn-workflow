@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from ..architecture.registry import TIE_TOLERANCE_POINTS as _TIE_TOLERANCE_POINTS
 from ..architecture.registry import decisive_winner as _decisive_winner
 from ..domain.evidence import (EvidenceLabel, short_label, weakest)
@@ -170,7 +172,7 @@ def render(ctx: dict) -> str:
     L += [f"# HornFlow design report - {p.project}", "",
           f"run id: `{run_id}`  ",
           f"schema: `{ctx.get('schema_version')}`  ",
-          f"input: `{p.source_path}`", ""]
+          f"input: `{ctx.get('input_rel') or Path(str(p.source_path)).name}`", ""]
 
     # 1 -------------------------------------------------------------------
     L += ["## 1. Executive decision", ""]

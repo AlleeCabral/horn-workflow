@@ -170,6 +170,15 @@ def test_run_snapshots_its_inputs(pipeline_run):
     assert not any(str(v).startswith("/") for v in inp.values() if isinstance(v, str))
 
 
+def test_generated_files_carry_no_absolute_paths(pipeline_run):
+    """A run can be moved or zipped: no generated file names its folder (HORN-66)."""
+    root = str(pipeline_run)
+    for rel in ("deliverables/report.md", "deliverables/viewer/app_view.json",
+                "state.json", "deliverables/bem/akabak_recipe.md"):
+        text = (pipeline_run / rel).read_text(encoding="utf-8")
+        assert root not in text, rel
+
+
 def test_the_bem_manifest_paths_are_relative_to_the_run(pipeline_run):
     """Generated files carry no absolute paths (audit S7)."""
     man = json.loads((pipeline_run / "deliverables" / "bem"
