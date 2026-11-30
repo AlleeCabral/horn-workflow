@@ -24,6 +24,7 @@
   <button class="tab active" data-pane="viewer">Viewer</button>
   <button class="tab" data-pane="workflow">Workflow</button>
   <button class="tab" data-pane="results">Results</button>
+  <button class="tab" data-pane="bench">Bench</button>
   <span id="strip"></span>
 </nav>
 <div id="panes">
@@ -34,6 +35,7 @@
     <h1>__TITLE__</h1>
     <div class="dim" id="meta"></div>
     <div id="legend"></div>
+    <div id="stale" class="badge stale" hidden>stale geometry</div>
     <hr style="border-color:#2a2f38"/>
     <button id="btnTransparent">Transparent</button>
     <button id="btnCut">Cutaway</button>
@@ -49,6 +51,7 @@
 </section>
 <section class="pane inactive" id="pane-workflow"></section>
 <section class="pane inactive" id="pane-results"></section>
+<section class="pane inactive" id="pane-bench"></section>
 </div>
 
 <script src="vendor/three.min.js"></script>
@@ -77,15 +80,28 @@ const d2 = new THREE.DirectionalLight(0xffffff, 0.5); d2.position.set(-4,-2,-3);
 const clip = new THREE.Plane(new THREE.Vector3(-1,0,0), 0.0);
 let cutOn = false;
 
-new THREE.GLTFLoader().parse(b64ToArrayBuffer(B64), '', (gltf) => {
-  const root = gltf.scene; scene.add(root);
+let sceneRoot = null;
+function clearLegend() {
+  const legend = document.getElementById('legend');
+  while (legend.firstChild) { legend.removeChild(legend.firstChild); }
+}
+function mountRoot(root) {
+  if (sceneRoot) { scene.remove(sceneRoot); }
+  sceneRoot = root;
+  scene.add(root);
   const box = new THREE.Box3().setFromObject(root);
   const size = box.getSize(new THREE.Vector3()); const c = box.getCenter(new THREE.Vector3());
-  controls.target.copy(c);
-  camera.position.copy(c).add(new THREE.Vector3(size.length()*0.9, size.length()*0.6, size.length()*0.9));
-  controls.update();
+  // Frame the first scene only: a run change keeps the camera where the user
+  // put it (HORN-65).
+  if (!camera.userData.framed) {
+    controls.target.copy(c);
+    camera.position.copy(c).add(new THREE.Vector3(size.length()*0.9, size.length()*0.6, size.length()*0.9));
+    camera.userData.framed = true;
+    controls.update();
+  }
   document.getElementById('info').textContent =
     'bbox ' + size.x.toFixed(2) + ' x ' + size.y.toFixed(2) + ' x ' + size.z.toFixed(2) + ' m';
+  clearLegend();
   const meshes = [];
   root.traverse(o => { if(o.isMesh || o.isLine || o.isPoints) meshes.push(o); });
   const legend = document.getElementById('legend');
@@ -99,7 +115,56 @@ new THREE.GLTFLoader().parse(b64ToArrayBuffer(B64), '', (gltf) => {
     legend.appendChild(el);
   });
   document.getElementById('meta').textContent = meshes.length + ' parts';
-}, (err) => { document.getElementById('info').textContent = 'GLB parse error: ' + err; });
+}
+
+new THREE.GLTFLoader().parse(b64ToArrayBuffer(B64),
+  '', (gltf) => mountRoot(gltf.scene),
+  (err) => { document.getElementById('info').textContent = 'GLB parse error: ' + err; });
+
+// The geometry belongs to a run (HORN-65).  Its URL comes from the view, which
+// names the page and the scene relative to the run's deliverables folder; the
+// page resolves the scene against its own location, because a relative
+// 'viewer/scene.glb' from a page already inside 'viewer/' was one folder too
+// deep (404, review of HORN-55).
+function sceneUrl() {
+  const viewer = ((window.HornflowView || {}).viewer) || {};
+  const html = viewer.html || 'viewer/viewer.html';
+  const scene = viewer.scene || 'viewer/scene.glb';
+  const path = window.location.pathname || '';
+  const cut = path.lastIndexOf('/' + html);
+  return (cut >= 0 ? path.slice(0, cut + 1) : '') + scene;
+}
+
+let sceneWanted = null;
+window.HornflowScene = {
+  runId: (function () {
+    try {
+      const raw = document.getElementById('app_view').textContent.trim();
+      const v = JSON.parse(raw || '{}');
+      return (v.run || {}).run_id || null;
+    } catch (e) { return null; }
+  })(),
+  url: function () { return sceneUrl(); },
+  reload: function (runId) {
+    const wanted = String(runId);
+    sceneWanted = wanted;
+    const url = sceneUrl() + '?run=' + encodeURIComponent(wanted);
+    return fetch(url, { cache: 'no-store', credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); } return r.arrayBuffer(); })
+      .then(function (buf) {
+        return new Promise(function (resolve, reject) {
+          new THREE.GLTFLoader().parse(buf, '', function (gltf) {
+            // A scene that answers a run nobody asks for any more is dropped:
+            // mounting it would put old geometry under the new numbers.
+            if (sceneWanted !== wanted) { resolve(); return; }
+            mountRoot(gltf.scene);
+            window.HornflowScene.runId = wanted;
+            resolve();
+          }, reject);
+        });
+      });
+  }
+};
 
 document.getElementById('btnTransparent').onclick = () => {
   scene.traverse(o => { if(o.isMesh && o.material && 'opacity' in o.material){
@@ -121,5 +186,6 @@ addEventListener('resize', () => {
 <script src="ui/app.js"></script>
 <script src="ui/charts.js"></script>
 <script src="ui/results.js"></script>
+<script src="ui/bench.js"></script>
 </body>
 </html>

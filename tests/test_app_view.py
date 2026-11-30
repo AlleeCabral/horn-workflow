@@ -774,3 +774,15 @@ def test_a_stalled_run_does_not_read_as_live_progress():
     st["stages"] = {"INPUT_AUDIT": {"status": "running",
                                     "updated_utc": "2026-01-01T23:59:00+00:00"}}
     assert V.build_view(st, now="2026-01-02T00:00:00+00:00")["mode"] == "running"
+
+
+def test_the_view_names_the_scene_and_its_run():
+    view = _built()
+    assert view["viewer"]["scene"] == "viewer/scene.glb"
+    assert view["run"]["run_id"]
+
+
+def test_the_bench_does_not_offer_saving_until_the_route_exists():
+    bench = _built()["bench"]
+    assert set(bench) == {"sliders", "values", "can_save_variant"}
+    assert bench["can_save_variant"] is False

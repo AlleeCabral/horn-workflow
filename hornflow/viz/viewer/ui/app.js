@@ -233,7 +233,10 @@
     }
   };
   window.HornflowView = view;
-
+  // One documented entry point for a host that re-reads the model (and the tests
+  // that drive the run-change path): the page never mutates the view anywhere
+  // else (HORN-65).
+  window.HornflowApplyView = function (next) { applyView(next); };
   function viewerOnly() {
     tabButtons.forEach(function (b) {
       if (b.getAttribute('data-pane') !== 'viewer') b.parentNode.removeChild(b);
@@ -1178,6 +1181,39 @@
   }
 
   // ------------------------------------------------------------- live wiring
+  // The scene belongs to the run (HORN-65): when the run on screen changes, the
+  // page reloads that run's geometry and keeps the camera where the user put it.
+  var sceneRun = null;
+  var sceneWanted = null;
+
+  function staleChip(on, why) {
+    var chip = document.getElementById('stale');
+    if (!chip) { return; }
+    chip.hidden = !on;
+    chip.textContent = on ? (why || 'stale geometry') : 'stale geometry';
+    chip.title = on ? 'The numbers on this page are for the run on screen; the ' +
+                      '3-D scene is still the previous run.' : '';
+  }
+
+  function syncScene() {
+    var id = view.run ? view.run.run_id : null;
+    var scene = window.HornflowScene;
+    if (!scene) { return; }
+    if (sceneRun === null) { sceneRun = scene.runId || null; }
+    if (!id || id === sceneRun) { return; }
+    sceneWanted = id;
+    staleChip(true, 'stale geometry: loading run ' + id);
+    scene.reload(id).then(function () {
+      if (sceneWanted !== id) { return; }          // a newer run already asked
+      sceneRun = id;
+      staleChip(false);
+    }).catch(function (err) {
+      if (sceneWanted !== id) { return; }
+      staleChip(true, 'geometry for run ' + id + ' could not be loaded');
+      note('Geometry for the selected run could not be loaded: ' + err.message, 'bad');
+    });
+  }
+
   function applyView(v) {
     if (!v || !v.view_schema) { return; }
     view = v;
@@ -1189,6 +1225,9 @@
     renderStrip();
     renderWorkflow();
     renderResults();
+    if (window.HornflowBench) { window.HornflowBench.render(
+      document.getElementById('pane-bench'), view); }
+    syncScene();
     if (saved) { activate(saved); }
   }
 
