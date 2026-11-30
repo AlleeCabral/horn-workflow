@@ -1356,10 +1356,150 @@ def test_no_post_route_answers_a_500(server):
     """
     base, _actions_under_test = server
     for path in ("/api/brief", "/api/brief/freeze", "/api/run", "/api/import",
-                 "/api/preview", "/api/diary/note", "/api/decision", "/api/select"):
+                 "/api/preview", "/api/variant", "/api/diary/note", "/api/decision",
+                 "/api/select"):
         status, body = _post(base, path, {})
         assert status != 500, (path, body)
-    # the variant route arrives with Task 7 (#33), not with the diary tab
+    # The variant route exists from Task 7 (#33) on: an empty body is a 400 that
+    # names the field, never the generic fault and never a missing endpoint.
     status, body = _post(base, "/api/variant", {})
-    assert status == 404, body
-    assert body["error"]["code"] == "unknown_endpoint"
+    assert status == 400, body
+# --------------------------------------------------------------------------- #
+#  9. a bench variant is a definition and a run (Phase 1 Task 7)
+# --------------------------------------------------------------------------- #
+def test_save_variant_writes_a_loadable_definition_and_starts_a_run(project):
+    from hornflow import config
+
+    proj, run_id = project
+    a = _actions(project, runner=lambda *args: {"run_id": "run_variant_1"})
+    out = a.save_variant(run_id=run_id, overrides={"horn.length": 1650.0})
+    path = proj / out["definition"]
+    assert path.is_file()
+    params = config.load(path)
+    assert params.horn.length == pytest.approx(1.65, rel=1e-6)
+    assert out["run"]["state"] in ("running", "done")
+
+
+def test_variant_records_its_parent_run(project):
+    proj, run_id = project
+    a = _actions(project, runner=lambda *args: {"run_id": "run_variant_2"})
+    out = a.save_variant(run_id=run_id, overrides={"horn.length": 1650.0})
+    raw = yaml.safe_load((proj / out["definition"]).read_text(encoding="utf-8"))
+    assert raw["variant"] == {"parent_run_id": run_id,
+                              "overrides": {"horn.length": 1650.0}}
+    assert not Path(raw["driver"]).is_absolute()
+    assert raw["meta"]["project"]
+
+
+def test_save_variant_rejects_what_preview_rejects(project):
+    proj, run_id = project
+    a = _actions(project, runner=lambda *args: {"run_id": "run_variant_3"})
+    for bad in ({"horn.lenght": 1500.0}, {"target.fc": 5.0}):
+        with pytest.raises(ApiError) as exc:
+            a.save_variant(run_id=run_id, overrides=bad)
+        assert exc.value.code == "bad_override"
+    generated = proj / ".hornflow" / "generated"
+    assert not list(generated.glob("*.yaml")) if generated.is_dir() else True
+
+
+def test_a_variant_is_self_contained_but_its_driver_copy_is_not_runnable(project):
+    """The copied driver sits beside the variant, so it must not be offered as
+    a definition the page or the API could run (review of HORN-56)."""
+    proj, run_id = project
+    a = _actions(project, runner=lambda *args: {"run_id": "run_variant_4"})
+    out = a.save_variant(run_id=run_id, overrides={"horn.length": 1650.0})
+    generated = proj / ".hornflow" / "generated"
+    copies = sorted(generated.glob("*-driver.yaml"))
+    assert len(copies) == 1, copies
+    names = [entry["name"] for entry in a.brief.definitions()]
+    assert copies[0].name not in names
+    assert Path(out["definition"]).name in names
+
+
+def test_a_variant_keeps_the_driver_mapping_and_copies_an_absolute_one(tmp_path):
+    """`{file: X, rear_volume: N}` stays a mapping, with only `file` replaced.
+
+    An absolute reference is copied too: the variant must not reach outside
+    `generated/`, in either shape (review of HORN-56).
+    """
+    from hornflow.app.brief import BriefStore
+
+    source = tmp_path / "defs" / "source.yaml"
+    source.parent.mkdir(parents=True)
+    raw = yaml.safe_load((ROOT / "params" / "horn_jbl_1200b.yaml").read_text(
+        encoding="utf-8"))
+    raw["driver"] = {
+        "file": str(ROOT / "params" / "drivers" / "jbl_1200b.yaml"),
+        "rear_volume": 28.0,
+    }
+    source.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+
+    store = BriefStore(tmp_path, base_definition=source,
+                       definitions_dir=source.parent)
+    variant = store.write_variant(source, {"horn.length": 1650.0},
+                                  parent_run_id="run_x")
+    written = yaml.safe_load(variant.read_text(encoding="utf-8"))
+    assert isinstance(written["driver"], dict)
+    assert written["driver"]["rear_volume"] == 28.0
+    assert not Path(written["driver"]["file"]).is_absolute()
+    assert (variant.parent / written["driver"]["file"]).is_file()
+    assert (variant.parent / written["driver"]["file"]).name.endswith("-driver.yaml")
+
+
+def test_two_variants_from_one_source_never_share_a_name(tmp_path):
+    """Two tabs writing at once used to pick the same `-v1` and overwrite it."""
+    import threading
+
+    from hornflow import config
+    from hornflow.app.brief import BriefStore
+
+    source = tmp_path / "defs" / "source.yaml"
+    source.parent.mkdir(parents=True)
+    source.write_bytes((ROOT / "params" / "horn_jbl_1200b.yaml").read_bytes())
+    driver = ROOT / "params" / "drivers" / "jbl_1200b.yaml"
+    (source.parent / "jbl_1200b.yaml").write_bytes(driver.read_bytes())
+    store = BriefStore(tmp_path, base_definition=source,
+                       definitions_dir=source.parent)
+
+    made, errors = [], []
+
+    def write():
+        try:
+            made.append(store.write_variant(source, {"horn.length": 1650.0},
+                                            parent_run_id="run_race"))
+        except Exception as exc:               # noqa: BLE001 - reported below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=write) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert not errors, errors
+    assert len({path.name for path in made}) == 4
+    for path in made:
+        config.load(path)
+
+
+def test_save_variant_leaves_nothing_behind_when_the_run_is_refused(project):
+    """The definition used to be written before the run lock said no."""
+    proj, run_id = project
+    a = _actions(project, runner=lambda *args: {"run_id": "run_variant_5"})
+    a._run["state"] = "running"
+    with pytest.raises(ApiError) as exc:
+        a.save_variant(run_id=run_id, overrides={"horn.length": 1650.0})
+    assert exc.value.code == "run_in_progress"
+    generated = proj / ".hornflow" / "generated"
+    assert not list(generated.glob("*.yaml")) if generated.is_dir() else True
+
+
+def test_save_variant_refuses_overrides_that_are_not_a_mapping(project):
+    proj, run_id = project
+    a = _actions(project, runner=lambda *args: {"run_id": "run_variant_6"})
+    with pytest.raises(ApiError) as exc:
+        a.save_variant(run_id=run_id, overrides=["horn.length"])
+    assert exc.value.code == "bad_override"
+    assert exc.value.status == 400
+    generated = proj / ".hornflow" / "generated"
+    assert not list(generated.glob("*.yaml")) if generated.is_dir() else True
+
