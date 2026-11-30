@@ -779,11 +779,14 @@ def _diary_data():
                     "next_step": "Import the .vips"}}
 
 
-def _diary_script(action):
+def _diary_script(action, rows=None):
     import json as _json
 
+    rows = rows if rows is not None else [{"key": "horn.length", "a": 1499.0,
+                                          "b": 1600.0}]
     return """(function () {
   var data = %s;
+  var rows = %s;
   window.fetch = function (url, opts) {
     url = String(url);
     if (url.indexOf('/api/diary/note') === 0) {
@@ -797,8 +800,7 @@ def _diary_script(action):
     if (url.indexOf('/api/diary/diff') === 0) {
       return Promise.resolve({ ok: true, status: 200, json: function () {
         return Promise.resolve({ a: 'run_a', b: 'run_b', reason: null,
-          code_version: {},
-          rows: [{ key: 'horn.length', a: 1499.0, b: 1600.0 }] }); } });
+          code_version: {}, rows: rows }); } });
     }
     if (url.indexOf('/api/diary/overlay') === 0) {
       return Promise.resolve({ ok: true, status: 200, json: function () {
@@ -813,7 +815,49 @@ def _diary_script(action):
       return Promise.resolve({}); } });
   };
   setTimeout(function () { %s }, 250);
-}());""" % (_json.dumps(_diary_data()), action)
+}());""" % (_json.dumps(_diary_data()), _json.dumps(rows), action)
+
+
+def _diary_stale_script(action, newer_rows, older_rows):
+    """Two diff answers out of order, by construction (see `_stale_script`)."""
+    import json as _json
+
+    return """(function () {
+  var data = %s, newer = %s, older = %s;
+  var diffs = 0, releaseOlder = null;
+  function reply(body) {
+    return { ok: true, status: 200, json: function () {
+      return Promise.resolve(body); } };
+  }
+  function diff(rows) {
+    return { a: 'run_a', b: 'run_b', reason: null, code_version: {}, rows: rows };
+  }
+  window.fetch = function (url) {
+    url = String(url);
+    if (url.indexOf('/api/diary/diff') === 0) {
+      diffs += 1;
+      if (diffs === 1) {
+        return new Promise(function (res) {
+          releaseOlder = function () { res(reply(diff(older))); };
+        });
+      }
+      return Promise.resolve(reply(diff(newer))).then(function (r) {
+        setTimeout(function () { if (releaseOlder) { releaseOlder(); } }, 0);
+        return r;
+      });
+    }
+    if (url.indexOf('/api/diary/overlay') === 0) {
+      return Promise.resolve(reply({ series: [] }));
+    }
+    if (url.indexOf('/api/diary') === 0) {
+      return Promise.resolve(reply(data));
+    }
+    return Promise.resolve({ ok: false, status: 404, json: function () {
+      return Promise.resolve({}); } });
+  };
+  setTimeout(function () { %s }, 250);
+}());""" % (_json.dumps(_diary_data()), _json.dumps(newer_rows),
+             _json.dumps(older_rows), action)
 
 
 def test_diary_shows_refusal_text_for_mismatched_grids(tmp_path, pipeline_run):
@@ -838,10 +882,66 @@ def test_diary_note_posts_run_id_and_text(tmp_path, pipeline_run):
     assert "run_id" in dom and "tried 1700 mm" in dom
 
 
-def test_diary_is_read_only_in_static_mode(tmp_path):
+def test_diary_is_read_only_in_static_mode(tmp_path, pipeline_run):
+    """The snapshot still shows the run it was written for, from the model."""
     _skip_without_browser()
-    pane = _rendered_pane(_dom(_render(tmp_path, _run_view()), "pane-diary"))
+    view = _pipeline_view(pipeline_run)
+    pane = _rendered_pane(_dom(_render(tmp_path, view), tab="diary"), "pane-diary")
     assert "python3 -m hornflow.app" in pane
+    assert pipeline_run.name in pane
+    assert view["diary"]["timeline"][0]["label"] in pane
+    # comparing two runs and adding a note need the host, so neither is offered
+    assert "Compare" not in pane
+    assert "<textarea" not in pane
+
+
+def test_diary_diff_shows_a_missing_value_as_na(tmp_path, pipeline_run):
+    _skip_without_browser()
+    action = ("window.HornflowDiary.load().then(function () {"
+              " window.HornflowDiary.pick('a', 'run_a');"
+              " window.HornflowDiary.pick('b', 'run_b'); });")
+    rows = [{"key": "horn.length", "a": None, "b": 1600.0}]
+    html = _render_with(tmp_path, _local_view(pipeline_run),
+                        _diary_script(action, rows=rows))
+    pane = _rendered_pane(_dom(html, tab="diary"), "pane-diary")
+    assert "n/a" in pane
+    assert ">null<" not in pane
+
+
+def test_diary_clears_the_note_after_a_successful_save(tmp_path, pipeline_run):
+    _skip_without_browser()
+    action = ("window.HornflowDiary.load().then(function () {"
+              " window.HornflowDiary.state.note = 'tried 1700 mm';"
+              " return window.HornflowDiary.saveNote(window.HornflowView);"
+              "}).then(function () {"
+              " return window.HornflowDiary.load();"
+              "}).then(function () {"
+              " var area = document.querySelector('.diary-text');"
+              " var probe = document.createElement('div');"
+              " probe.id = 'note-value';"
+              " probe.textContent = '[' + ((area && area.value) || '') + ']';"
+              " document.body.appendChild(probe); });")
+    dom = _dom(_render_with(tmp_path, _local_view(pipeline_run),
+                            _diary_script(action)), tab="diary")
+    assert 'id="posted"' in dom and "tried 1700 mm" in dom
+    assert 'id="note-value">[]<' in dom
+
+
+def test_diary_ignores_a_stale_diff_answer(tmp_path, pipeline_run):
+    """Two picks: the older diff must not replace the newer comparison."""
+    _skip_without_browser()
+    action = ("window.HornflowDiary.load().then(function () {"
+              " window.HornflowDiary.pick('a', 'run_a');"
+              " window.HornflowDiary.pick('b', 'run_b');"
+              " setTimeout(function () {"
+              " window.HornflowDiary.pick('b', 'run_c'); }, 100); });")
+    newer = [{"key": "horn.length", "a": 1499.0, "b": 1777.0}]
+    older = [{"key": "horn.length", "a": 1499.0, "b": 1666.0}]
+    html = _render_with(tmp_path, _local_view(pipeline_run),
+                        _diary_stale_script(action, newer, older))
+    pane = _rendered_pane(_dom(html, tab="diary", budget=15000), "pane-diary")
+    assert "1777" in pane
+    assert "1666" not in pane
 
 def test_a_live_boot_hands_the_live_view_to_a_registered_tab(project,
                                                              live_server_factory):

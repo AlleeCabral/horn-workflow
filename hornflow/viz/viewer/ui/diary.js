@@ -57,6 +57,11 @@
     return Number(v).toFixed(digits === undefined ? 1 : digits);
   }
 
+  // A missing value is a gap, not the word "null" in a table cell.
+  function show(v) {
+    return (v === null || v === undefined) ? 'n/a' : String(v);
+  }
+
   var state = {
     data: null,
     a: null,
@@ -64,12 +69,13 @@
     diff: null,
     overlay: null,
     error: null,
-    note: ''
+    note: '',
+    seq: 0                 // the pick whose answer is allowed on screen
   };
 
   function pane() { return document.getElementById('pane-diary'); }
 
-  function timelineRow(row) {
+  function timelineRow(row, withActions) {
     var line = el('div', { class: 'diary-row', 'data-run': row.run_id });
     line.appendChild(el('div', { class: 'diary-head' }, [
       el('strong', { text: row.label || row.run_id }),
@@ -87,14 +93,16 @@
     });
     line.appendChild(badges);
     if (row.note) { line.appendChild(el('div', { class: 'muted', text: row.note })); }
-    var pickers = el('div', { class: 'diary-actions' });
-    ['a', 'b'].forEach(function (which) {
-      var btn = el('button', { class: 'btn', type: 'button',
-                               text: 'Compare ' + which.toUpperCase() });
-      btn.addEventListener('click', function () { pick(which, row.run_id); });
-      pickers.appendChild(btn);
-    });
-    line.appendChild(pickers);
+    if (withActions !== false) {
+      var pickers = el('div', { class: 'diary-actions' });
+      ['a', 'b'].forEach(function (which) {
+        var btn = el('button', { class: 'btn', type: 'button',
+                                 text: 'Compare ' + which.toUpperCase() });
+        btn.addEventListener('click', function () { pick(which, row.run_id); });
+        pickers.appendChild(btn);
+      });
+      line.appendChild(pickers);
+    }
     return line;
   }
 
@@ -130,8 +138,8 @@
     diff.rows.forEach(function (row) {
       table.appendChild(el('tr', {}, [
         el('td', { text: row.key }),
-        el('td', { text: String(row.a) }),
-        el('td', { text: String(row.b) })
+        el('td', { text: show(row.a) }),
+        el('td', { text: show(row.b) })
       ]));
     });
     box.appendChild(table);
@@ -191,14 +199,30 @@
     if (state.a && state.b && state.a !== state.b) {
       var qa = encodeURIComponent(state.a);
       var qb = encodeURIComponent(state.b);
+      // One number for this comparison: an answer for an earlier pick must not
+      // replace the table or the chart on screen (review of HORN-57).
+      var seq = state.seq + 1;
+      state.seq = seq;
       get('/api/diary/diff?a=' + qa + '&b=' + qb).then(function (d) {
+        if (seq !== state.seq) { return; }
         state.diff = d;
+        state.error = null;
         render();
-      }).catch(function (err) { state.error = err.message; render(); });
+      }).catch(function (err) {
+        if (seq !== state.seq) { return; }
+        state.error = err.message;
+        render();
+      });
       get('/api/diary/overlay?ids=' + qa + ',' + qb).then(function (o) {
+        if (seq !== state.seq) { return; }
         state.overlay = o;
+        state.error = null;
         render();
-      }).catch(function (err) { state.error = err.message; render(); });
+      }).catch(function (err) {
+        if (seq !== state.seq) { return; }
+        state.error = err.message;
+        render();
+      });
     }
     render();
   }
@@ -214,7 +238,9 @@
     }
     return post('/api/diary/note', { run_id: runId, text: text })
       .then(function (out) {
-        state.note = out.note ? out.note.text : '';
+        // The note is stored now: the box is empty for the next thought, not
+        // filled with the model's echo (review of HORN-57).
+        state.note = '';
         state.error = null;
         load();
       })
@@ -234,13 +260,27 @@
   }
 
   function staticPane(view) {
-    return el('div', { class: 'diary' }, [
+    // A file:// page has no host to list the other runs, but the model still
+    // knows the one it was written for: show it, and say what needs the host.
+    var diary = view.diary || {};
+    var box = el('div', { class: 'diary' }, [
       el('div', { class: 'placeholder',
-        text: 'The diary needs the local host: open this run with ' +
-              'python3 -m hornflow.app to see every run, compare two and add notes.' }),
-      el('div', { class: 'muted',
-        text: 'This snapshot is run ' + (((view.run || {}).run_id) || 'none') })
+        text: 'Comparing runs and adding a note need the local host: open this '
+              + 'run with python3 -m hornflow.app.' })
     ]);
+    var card = currentCard(diary.current);
+    if (card) { box.appendChild(card); }
+    box.appendChild(el('div', { class: 'chart-title', text: 'This run' }));
+    var list = el('div', { class: 'diary-list' });
+    (diary.timeline || []).forEach(function (row) {
+      list.appendChild(timelineRow(row, false));
+    });
+    if (!(diary.timeline || []).length) {
+      list.appendChild(el('div', { class: 'muted',
+        text: 'This page carries no run of its own.' }));
+    }
+    box.appendChild(list);
+    return box;
   }
 
   function render(view) {

@@ -230,9 +230,7 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/api/preview":
             out = self.actions.preview(run_id=body.get("run_id"),
                                        overrides=body.get("overrides") or {})
-        elif path == "/api/variant":
-            out = self.actions.save_variant(run_id=body.get("run_id"),
-                                            overrides=body.get("overrides") or {})
+
         elif path == "/api/diary/note":
             out = self.actions.diary_note(run_id=body.get("run_id"),
                                           text=body.get("text"))

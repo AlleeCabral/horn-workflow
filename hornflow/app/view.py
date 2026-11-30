@@ -1096,8 +1096,29 @@ def _rerun(gates: list) -> dict:
 # ---------------------------------------------------------------------------
 #  public API
 # ---------------------------------------------------------------------------
+def _diary_block(run_dir, run_rec) -> dict:
+    """The Diary tab's read-only form: the run on screen, and nothing else.
+
+    A file:// page has no host to ask for the other runs, so it shows the one run
+    it was written for - its label, its evidence badges and its note - and says
+    that comparing runs needs the host (Phase 1 Task 8).
+    """
+    from . import diary as _diary
+
+    empty = {"timeline": [], "current": None}
+    if run_dir is None or not (run_rec or {}).get("run_id"):
+        return empty
+    root = Path(run_dir).parent
+    want = run_rec["run_id"]
+    rows = [row for row in _diary.timeline(root) if row.get("run_id") == want]
+    card = _diary.current_card(root)
+    return {"timeline": rows,
+            "current": card if (card or {}).get("run_id") == want else None}
+
+
 def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
-               runs_available=None, host: str = "static", logs=None) -> dict:
+               runs_available=None, host: str = "static", logs=None,
+               include_diary: bool = True) -> dict:
     """Build the read-only app view model from authoritative run artifacts."""
     from ..workflow import decisions as _decisions
 
@@ -1154,6 +1175,10 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
              # then the page renders the button disabled with the reason instead
              # of hiding it (HORN-55, HORN-56).
              "can_save_variant": False}
+    # The Diary tab's static form: the run on screen, from the same reader the
+    # host uses (the card is built without recursing back into this block).
+    diary = (_diary_block(run_dir, run_rec) if include_diary
+             else {"timeline": [], "current": None})
 
     return {
         "view_schema": VIEW_SCHEMA,
@@ -1189,6 +1214,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "curves": curves,
         "headline": headline,
         "bench": bench,
+        "diary": diary,
         "tables": _tables(s),
         "artifacts": _artifacts(run_dir),
         "annotations": annotations_for(s),

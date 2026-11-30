@@ -127,6 +127,19 @@ def test_app_js_has_no_dash_escapes():
     assert "\\u2013" not in text and "\\u2014" not in text
 
 
+def test_the_diary_keeps_the_newest_answer_and_never_prints_null():
+    """Two picks race; the older diff must not replace the newer comparison.
+
+    A missing value is a gap ("n/a"), and a stored note leaves the box empty
+    (review of HORN-57).
+    """
+    text = (UI / "diary.js").read_text(encoding="utf-8")
+    assert "seq !== state.seq" in text
+    assert "show(row.a)" in text and "String(row.a)" not in text
+    assert "state.note = ''" in text
+    assert "view.diary" in text
+
+
 def test_the_page_loads_the_scripts_after_app():
     html = (ROOT / "hornflow" / "viz" / "viewer" / "index.html").read_text(
         encoding="utf-8")

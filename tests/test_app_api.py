@@ -1346,3 +1346,20 @@ def test_the_import_notice_comes_from_the_model(project):
     assert relaxed["notice"] == {
         "text": "Imported: accepted with a relaxed tolerance (not validated)",
         "tone": "warn"}
+
+
+def test_no_post_route_answers_a_500(server):
+    """Every route answers, or refuses by name - never with the generic fault.
+
+    This is the guard for a merge that brought a route without its action: the
+    diary branch used to answer 500 on POST /api/variant (review of HORN-57).
+    """
+    base, _actions_under_test = server
+    for path in ("/api/brief", "/api/brief/freeze", "/api/run", "/api/import",
+                 "/api/preview", "/api/diary/note", "/api/decision", "/api/select"):
+        status, body = _post(base, path, {})
+        assert status != 500, (path, body)
+    # the variant route arrives with Task 7 (#33), not with the diary tab
+    status, body = _post(base, "/api/variant", {})
+    assert status == 404, body
+    assert body["error"]["code"] == "unknown_endpoint"
