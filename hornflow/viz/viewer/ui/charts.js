@@ -25,9 +25,13 @@
     return a + t * (b - a);
   }
 
+  // A value grows upwards on screen, so the low end of the range is the bottom
+  // edge (a) and the high end is the top (b).  Every caller passes them that way;
+  // the old form, `b - t*(b-a)`, put the lowest value at the top and drew every
+  // chart upside down (whole-phase review, item 1).
   function yToPx(v, lo, hi, a, b) {
     var t = (hi === lo) ? 0.5 : (v - lo) / (hi - lo);
-    return b - t * (b - a);
+    return a + t * (b - a);
   }
 
   // Tick positions for a linear or a log axis.

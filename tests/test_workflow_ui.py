@@ -497,6 +497,47 @@ def test_results_tab_draws_three_charts_and_the_xmax_line(tmp_path, pipeline_run
     assert "On-axis level (dB)" in pane
 
 
+def _level_ys(pane_html):
+    """The y pixel of every point of the first level series, in data order.
+
+    A level is bigger upwards, so a pixel y grows downwards: the loudest point
+    must have the smallest y (review of the whole phase, item 1).  Every chart
+    was upside down because yToPx was handed the edges in the other order.
+    """
+    svg = re.search(r'<svg class="chart"[^>]*aria-label="Level \(dB\) vs [^"]*"'
+                    r'[^>]*>(.*?)</svg>', pane_html, re.S)
+    assert svg, "no level chart in the pane"
+    path = re.search(r'<path class="chart-line [^"]*" d="([^"]+)"', svg.group(1))
+    assert path, "the level chart has no series"
+    return [float(pair.split()[1])
+            for pair in re.findall(r"[ML]([\d.]+ [\d.]+)", path.group(1))]
+
+
+def test_the_results_level_chart_puts_the_loudest_point_at_the_top(tmp_path,
+                                                                 pipeline_run):
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    values = view["curves"]["spl_db"]
+    ys = _level_ys(_results_pane(_dom(_render(tmp_path, view), tab="results")))
+
+    assert len(ys) == len(values)
+    assert ys[values.index(max(values))] < ys[values.index(min(values))]
+
+
+def test_the_bench_level_chart_puts_the_loudest_point_at_the_top(tmp_path,
+                                                                pipeline_run):
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    view["host"] = "local"          # the live pane draws the ghost of the saved run
+    values = view["curves"]["spl_db"]
+    ys = _level_ys(_rendered_pane(_dom(_render(tmp_path, view), tab="bench"),
+                                  "pane-bench"))
+
+    assert len(ys) == len(values)
+    assert ys[values.index(max(values))] < ys[values.index(min(values))]
+
+
+
 def test_results_shows_no_acoustic_winner_verbatim(tmp_path):
     _skip_without_browser()
     st = _state()
