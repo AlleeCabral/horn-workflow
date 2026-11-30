@@ -119,3 +119,71 @@ def test_headline_names_the_weakest_source(pipeline_run):
 def test_a_first_run_view_has_no_curves():
     v = V.first_run_view()
     assert v["curves"] is None and v["headline"] == []
+
+
+def test_the_level_curve_is_scaled_to_the_gate_voltage(pipeline_run):
+    """The level curve is at the gate voltage, like the excursion curve.
+
+    Returning the stored SPL (the 2.83 V simulation level) next to an excursion
+    curve at the gate voltage made the chart and the headline tiles disagree by
+    20 log10(gate/simulation), about 18.6 dB on the example run.
+    """
+    state, run, params = _run_and_params(pipeline_run)
+    analysis = _stored_analysis(state, params)
+    c = curves_from_run(run, params, analysis=analysis)
+    factor = 20.0 * math.log10(analysis["drive_vrms"] / run["drive_voltage_v"])
+    assert factor > 10.0                      # the example really is a big step
+    stored_max = max(v for v in run["spl_db"])
+    scaled_max = max(v for v in c["spl_db"] if v is not None)
+    assert scaled_max == pytest.approx(stored_max + factor, abs=0.05)
+
+
+def test_the_level_curve_agrees_with_the_model_own_band_budget(pipeline_run):
+    """The band mean of the curve equals the mean the gate analysis reports."""
+    state, run, params = _run_and_params(pipeline_run)
+    analysis = _stored_analysis(state, params)
+    c = curves_from_run(run, params, analysis=analysis)
+    lo, hi = c["band_hz"]
+    band = [v for f, v in zip(c["f_hz"], c["spl_db"])
+            if lo <= f <= hi and v is not None]
+    assert sum(band) / len(band) == pytest.approx(analysis["spl_mean_db"], abs=0.05)
+
+
+def test_a_configured_highpass_does_not_move_the_level_curve(pipeline_run):
+    """The level curve is one curve at the gate voltage; the high-pass shows on travel."""
+    state, run, params = _run_and_params(pipeline_run)
+    analysis = _stored_analysis(state, params)
+    plain = curves_from_run(run, params, analysis=analysis)
+    with_hp = dict(analysis)
+    with_hp["highpass"] = {"fc_hz": 60.0, "order": 2}
+    hp = curves_from_run(run, params, analysis=with_hp)
+    assert hp["spl_db"] == plain["spl_db"]
+    assert max(hp["excursion_peak_hp_mm"]) < max(hp["excursion_peak_mm"])
+
+
+def test_the_highpass_headline_says_configured_when_one_is_configured(pipeline_run):
+    """A configured corner is not a recommendation (batch A verdict, minor)."""
+    state, run, params = _run_and_params(pipeline_run)
+    analysis = _stored_analysis(state, params)
+    plain = headline(state.to_dict(), analysis)
+    assert plain[2]["label"] == "recommended DSP high-pass"
+    with_hp = dict(analysis)
+    with_hp["highpass"] = {"fc_hz": 45.0, "order": 4}
+    configured = headline(state.to_dict(), with_hp)
+    assert configured[2]["label"] == "configured DSP high-pass"
+    assert configured[2]["value"] == pytest.approx(45.0)
+    assert "configured" in configured[2]["detail"]
+
+
+def test_the_travel_goes_through_the_domain_conversion(monkeypatch, pipeline_run):
+    """The rms to peak step is domain.excursion's, not an inline factor."""
+    from hornflow.app import curves as C
+
+    calls = []
+    real = C.rms_to_peak
+    monkeypatch.setattr(C, "rms_to_peak",
+                        lambda value: calls.append(1) or real(value))
+    state, run, params = _run_and_params(pipeline_run)
+    analysis = _stored_analysis(state, params)
+    C.curves_from_run(run, params, analysis=analysis)
+    assert calls, "the travel did not go through domain.excursion.rms_to_peak"
