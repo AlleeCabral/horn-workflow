@@ -46,12 +46,16 @@
   function tiles(view) {
     var wrap = el('div', { class: 'tiles' });
     (view.headline || []).forEach(function (item) {
+      // A value that does not exist says what the model says ("Not run yet") and
+      // carries no evidence badge: an unperformed check is not evidence (item 5).
+      var missing = item.value === null || item.value === undefined;
       wrap.appendChild(el('div', { class: 'tile' }, [
         el('div', { class: 'tile-label', text: item.label || '' }),
-        el('div', { class: 'tile-value', text: num(item.value, 1) }),
+        el('div', { class: 'tile-value', text: missing ? (item.text || 'n/a')
+                                                       : num(item.value, 1) }),
         el('div', { class: 'tile-unit', text: item.unit || '' }),
-        el('span', { class: 'chip ' + evidenceClass(item.evidence),
-                     text: item.badge || '' }),
+        item.badge ? el('span', { class: 'chip ' + evidenceClass(item.evidence),
+                                  text: item.badge }) : null,
         el('div', { class: 'muted', text: item.detail || '' })
       ]));
     });

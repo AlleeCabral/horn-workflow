@@ -209,7 +209,18 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json({"runs": self.actions.runs(),
                                "current": (self.actions.run_dir.name
                                            if self.actions.run_dir else None)})
+        if path in ("", "/", "/index.html"):
+            # The shell's asset links are relative, so it has to be served from its
+            # own folder: at "/" they resolved against the root and 404'd
+            # (whole-phase review, item 8).  A browser follows the redirect.
+            return self._redirect("/viewer/viewer.html?tab=workflow")
         return self._static(path)
+
+    def _redirect(self, location: str) -> None:
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _handle_post(self, path: str):
         body = self._read_body()
