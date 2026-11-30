@@ -2,32 +2,36 @@
 
 ## The one rule
 
-**`main` is read-only.** Every change — code, tests, docs, config — starts on a
-short-lived branch and lands through a pull request. `main` must always be green
-(`147/147` legacy checks + `122` pytest checks) and always deployable-with-a-clone.
+**`main` is read-only.** Every change, whether code, tests, docs or config, starts on
+a short-lived branch and lands through a pull request. `main` must always be green,
+which is what `tools/check.sh` answers: the physics checks and then the test suite.
 
 A local `pre-commit` hook enforces this (`.githooks/pre-commit`). It refuses to
-commit while `HEAD` is `main`.
+commit while `HEAD` is `main`. Enable it once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
 
 ## Branches
 
 ```bash
-git switch -c feat/workflow-tab          # branch off an up-to-date main
+git switch -c feat/HORN-12-workflow-tab  # branch off an up-to-date main
 # ... work, commit, test ...
-git push -u origin feat/workflow-tab     # GitHub prints the "Compare & pull request" link
+git push -u origin feat/HORN-12-workflow-tab   # GitHub prints the pull request link
 ```
 
 Start from a fresh `main`:
 
 ```bash
 git switch main && git pull
-git switch -c <type>/<slug>
+git switch -c <type>/HORN-<n>-<slug>
 ```
 
 | type | use for |
 |---|---|
-| `feat` | a new capability (e.g. `feat/m4-local-host`) |
-| `fix` | a defect fix (e.g. `fix/vips-crlf-parse`) |
+| `feat` | a new capability (e.g. `feat/HORN-27-m4-local-host`) |
+| `fix` | a defect fix (e.g. `fix/HORN-19-vips-crlf-parse`) |
 | `docs` | documentation only |
 | `test` | tests only |
 | `refactor` | behaviour-preserving change |
@@ -35,15 +39,20 @@ git switch -c <type>/<slug>
 | `build` / `ci` | packaging, dependencies, automation |
 | `chore` | everything else |
 
-Slug rules: lowercase, `-` separated, ≤ 40 chars, describes the change not the
-ticket. One branch = one logical change. Delete the branch after the merge.
+Slug rules: lowercase, `-` separated, describes the change not the ticket. One
+branch is one logical change. The branch carries the Jira key and so does the title
+of its pull request. Delete the branch after the merge.
+
+Every task has a Jira issue in project HORN, filed before the branch exists; the plan
+task is its description.
 
 ## Commits
 
-Conventional Commits, imperative mood, ≤ 72 characters in the subject:
+Conventional Commits, imperative mood, ≤ 72 characters in the subject, starting with
+the Jira key:
 
 ```
-<type>(<scope>): <summary>
+HORN-<n> <type>(<scope>): <summary>
 
 <why it was needed, and what it costs>
 ```
@@ -52,10 +61,10 @@ Scopes are the package names: `app`, `bem`, `fold`, `mfg`, `viz`, `workflow`,
 `docs`, `tests`, `deps`.
 
 ```
-feat(app): emit the workflow view model from state.json
-fix(bem): keep .vips line endings intact on checkout
-docs(adr): record ADR-0011 (local-first UI, no Jira)
-test(fold): pin the J-fold centreline length
+HORN-55 feat(ui): live tuning bench
+HORN-45 fix(bem): only an accepting attempt may pin the Graph_Group
+HORN-31 docs(adr): record ADR-0011 (local-first UI, no Jira)
+HORN-11 test(fold): pin the J-fold centreline length
 ```
 
 Rules:
@@ -67,13 +76,16 @@ Rules:
 ## Before you push
 
 ```bash
-python3 tests/test_theory.py       # 147 legacy checks - must stay 147/147
-python3 -m pytest tests/ -q        # pytest suite - must stay green
+tools/check.sh                     # physics checks, then the test suite
 ```
 
-Both must pass on the branch tip. **Do not weaken a numerical tolerance to make a
-test pass** — if a tolerance looks wrong, fix the premise and say so in the commit
-body (see the `%.10g` duplicate-grid case in `history.md`).
+It exits non zero if either fails, and it must pass on the branch tip. Paste its real
+output into the pull request; `theory: 152/152 checks passed` and the pytest line are
+what a green run looks like.
+
+**Do not weaken a numerical tolerance to make a test pass** — if a tolerance looks
+wrong, fix the premise and say so in the commit body (see the `%.10g` duplicate-grid
+case in `history.md`).
 
 If you touch the acoustic core, `tests/test_baseline.py` must still match the frozen
 JBL numbers byte-for-byte.
@@ -104,7 +116,7 @@ change they describe:
 | file | role |
 |---|---|
 | `history.md` | run-book: commands, paths, ground rules, and a dated session entry per change |
-| `handoff.md` | the prompt to resume work in a fresh session |
+| `docs/cline/HANDOFF.md` | the prompt to resume work in a fresh session |
 | `docs/adr.md` | architecture decisions (problem → alternatives → decision → consequences → validation) |
 | `docs/migration-notes.md` | layout, run map, and what is deliberately deferred |
 
