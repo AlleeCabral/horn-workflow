@@ -20,16 +20,18 @@ import os
 from pathlib import Path
 
 
-def project_rel(path, start=None) -> str | None:
-    """``path`` as it reads from ``start``, the folder a command is run from.
+def project_rel(path, start) -> str | None:
+    """``path`` as it reads from ``start``, the project root a command is run at.
 
-    ``start`` defaults to this process's folder, which is the project root for the
-    pipeline and for the local app.  The result is relative (``..`` is allowed and
-    honest), never absolute, so it carries no machine's home directory.
+    ``start`` is required and is the project root (the folder that holds ``runs/``
+    and ``params/``), never the process folder: a run started from another folder
+    used to record a path climbing out to the caller's home folder, because the
+    default was ``Path.cwd()`` (HORN-90).  The result is relative (``..`` is allowed
+    and honest), never absolute, so it carries no machine's home directory.
     """
     if path is None:
         return None
-    origin = Path(start or Path.cwd())
+    origin = Path(start)
     try:
         return Path(os.path.relpath(Path(path), origin)).as_posix()
     except ValueError:            # another drive on Windows: the name is all we have

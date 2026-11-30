@@ -714,17 +714,20 @@ def _recipe_path(bem: dict):
 
 
 
-def _import_panel(bem: dict, state: dict, export_dir) -> dict:
+def _import_panel(bem: dict, state: dict, export_dir, project_root=None) -> dict:
     stored = bem.get("export_dir")
     # The payload keeps the run-relative folder (state's own form, never absolute);
     # the command names the same folder as typed at the project root, because that is
-    # where it is pasted (whole-phase review, item 2).
+    # where it is pasted (whole-phase review, item 2).  The project root is the folder
+    # above the run root; only a page with no run folder falls back to this process's
+    # folder (HORN-90).
     export = stored or (str(export_dir) if export_dir else None)
     command = None
     target = Path(export_dir) if export_dir is not None else (
         Path(stored) if stored else None)
     if target is not None:
-        command = f"python3 -m hornflow.cli --bem-import {project_rel(target)}"
+        start = Path(project_root) if project_root is not None else Path(".")
+        command = f"python3 -m hornflow.cli --bem-import {project_rel(target, start)}"
     bem_state = bem.get("state") or "INPUTS_GENERATED"
     return {
         "available": False,            # static host: no mutation (M4 adds /api/import)
@@ -1161,7 +1164,8 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         exp_dir = Path(run_dir) / "deliverables" / "bem" / "export"
     exports = _scan_exports(exp_dir)
     manual = _manual_bem(bem, s.get("stages") or {}, exports)
-    import_panel = _import_panel(bem, s, exp_dir)
+    project_root = (Path(run_dir).parent.parent if run_dir is not None else None)
+    import_panel = _import_panel(bem, s, exp_dir, project_root)
     outcome = _outcome(bem, s, s.get("critic_findings") or [])
     mode = _mode(s, bem_state, gates, now)
     project = s.get("project") or {}
