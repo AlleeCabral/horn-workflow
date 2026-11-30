@@ -178,6 +178,14 @@ transport.max_total_mass_kg  = None   # report only
 
 Applied in: Phase 4 Tasks 4.3 to 4.9.
 
+## Decided by the owner (2026-11-30)
+
+### D11. Usage and packaging (HORN-77)
+
+D11 Usage: HornFlow is a desk tool for planning and building the horn. It is not used live at events and needs no network access beyond 127.0.0.1. Docker is not needed now; a packaging task (Dockerfile + docker-compose, optional VS Code dev container, for colleagues) is planned at the start of Phase 3.
+
+Applied in: Phase 3 Task 3.0 (packaging), Phase 4 Task 4.10 (event paperwork).
+
 ## What is left to the builder
 
 - Exact UI layout of the bench, diary and bending editor, within the existing tab shell (`hornflow/viz/viewer/index.html`, `ui/app.js`).
