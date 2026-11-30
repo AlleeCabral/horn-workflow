@@ -59,6 +59,17 @@ def screen(ctx: DesignContext) -> list:
     return [a.synthesize(ctx) for a in WIRED]
 
 
+def _attr(item, key, default=None):
+    """``item[key]`` for a dict, ``getattr`` for a candidate object.
+
+    The pipeline scores candidate objects; the view scores the same candidates
+    read back from ``state.json`` as dicts.  One function, one formula.
+    """
+    if isinstance(item, dict):
+        return item.get(key, default)
+    return getattr(item, key, default)
+
+
 def score(results: list, preference_bonus: dict | None = None) -> list:
     """Rank results (feasible first) with a configurable folded-horn bonus.
 
@@ -75,18 +86,20 @@ def score(results: list, preference_bonus: dict | None = None) -> list:
     bonus = dict(PREFERENCE_BONUS if preference_bonus is None else preference_bonus)
     scored = []
     for r in results:
-        m = r.metrics or {}
+        m = _attr(r, "metrics") or {}
         base = _num(m.get("spl_mean_db", m.get("spl_mean_band_db")))
         flat_pen = _num(m.get("spl_variation_db", m.get("spl_variation_band_db")))
         raw = base - flat_pen
-        scored.append({"architecture_id": r.architecture_id, "display_name": r.display_name,
-                       "fidelity": r.fidelity, "feasible": r.feasible,
+        scored.append({"architecture_id": _attr(r, "architecture_id"),
+                       "display_name": _attr(r, "display_name"),
+                       "fidelity": _attr(r, "fidelity"),
+                       "feasible": bool(_attr(r, "feasible", False)),
                        "score": round(raw, 3),
                        "raw_score": round(raw, 3),
                        "spl_mean_db": m.get("spl_mean_db"),
                        "spl_variation_db": m.get("spl_variation_db"),
                        "preference_bonus": 0.0,
-                       "implementation": r.implementation})
+                       "implementation": _attr(r, "implementation")})
     feasible = [s["raw_score"] for s in scored if s["feasible"]]
     leader = max(feasible) if feasible else None
     for s in scored:

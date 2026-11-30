@@ -1,0 +1,87 @@
+"""Static checks for the Results tab scripts (Phase 1 Task 5).
+
+The rule these tests enforce: the browser never computes physics, verdicts or
+completion.  The two new scripts may format a number the model sent and map it to
+a pixel; they may not derive it.  `charts.js` marks its coordinate mapping with a
+pair of comments so exactly that block is whitelisted, and nothing else is.
+
+Run standalone:   python3 tests/test_charts_js.py
+Run under pytest: python3 -m pytest tests/test_charts_js.py -q
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+UI = ROOT / "hornflow" / "viz" / "viewer" / "ui"
+NEW_SCRIPTS = [UI / "charts.js", UI / "results.js"]
+
+# What "computing physics in the browser" looks like in this codebase.
+FORBIDDEN = [r"Math\.sqrt", r"Math\.pow", r"Math\.log\(", r"\*\s*1\.414",
+             r"\b20\s*\*", r"\b10\s*\*"]
+
+WHITELIST_START = "HORNFLOW-COORDINATES-ONLY BEGIN"
+WHITELIST_END = "HORNFLOW-COORDINATES-ONLY END"
+
+
+def _without_whitelist(text: str) -> str:
+    start = text.find(WHITELIST_START)
+    end = text.find(WHITELIST_END)
+    if start < 0 or end < 0:
+        return text
+    return text[:start] + text[end:]
+
+
+def test_new_js_never_computes_physics():
+    for path in NEW_SCRIPTS:
+        body = _without_whitelist(path.read_text(encoding="utf-8"))
+        for pattern in FORBIDDEN:
+            assert not re.search(pattern, body), f"{path.name} matches {pattern}"
+
+
+def test_charts_whitelists_exactly_its_coordinate_mapping():
+    text = (UI / "charts.js").read_text(encoding="utf-8")
+    assert WHITELIST_START in text and WHITELIST_END in text
+    block = text[text.index(WHITELIST_START):text.index(WHITELIST_END)]
+    assert "Math.log10" in block
+    for pattern in FORBIDDEN:
+        assert pattern != r"Math\.log\(" or "Math.log(" not in block
+
+
+def test_results_renders_the_models_words():
+    text = (UI / "results.js").read_text(encoding="utf-8")
+    assert "No acoustic winner" in text
+    assert "view.headline" in text and "view.tables" in text
+    assert "HornflowCharts" in text
+
+
+def test_app_js_exposes_the_tab_registry_and_reads_the_model():
+    text = (UI / "app.js").read_text(encoding="utf-8")
+    assert "window.HornflowTabs" in text and "register: function" in text
+    assert "oc.chip_class" in text
+    assert "out.notice" in text
+    assert "w7_locked_text" in text
+
+
+def test_app_js_has_no_dash_escapes():
+    text = (UI / "app.js").read_text(encoding="utf-8")
+    assert "\\u2013" not in text and "\\u2014" not in text
+
+
+def test_the_page_loads_the_scripts_after_app():
+    html = (ROOT / "hornflow" / "viz" / "viewer" / "index.html").read_text(
+        encoding="utf-8")
+    assert html.index("ui/app.js") < html.index("ui/charts.js")
+    assert html.index("ui/charts.js") < html.index("ui/results.js")
+
+
+def test_the_stylesheet_has_the_chart_classes():
+    css = (UI / "app.css").read_text(encoding="utf-8")
+    for name in (".tile", ".chart", ".chart-hline", ".chart-band", ".tile-value",
+                 ".table-box"):
+        assert name in css, name

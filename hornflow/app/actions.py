@@ -460,7 +460,7 @@ class AppActions:
         """
         run_dir = self._require_run(run_id)
         from ..physics.solvers import bem_manual
-        from ..workflow import bem_import
+        from ..workflow import bem_import, decisions
 
         if tolerance_db is not None:
             try:
@@ -481,6 +481,9 @@ class AppActions:
         # app back (review of #22).  Each artifact is refreshed on its own.
         self._refresh_outputs(run_dir)
         return {"ok": bool((result.get("validation") or {}).get("passed")),
+                "notice": decisions.import_notice(
+                    result.get("stored_state"),
+                    attempt_passed=result.get("attempt_passed") is not False),
                 "state": result.get("state"),
                 "stored_state": result.get("stored_state"),
                 "attempt_passed": result.get("attempt_passed"),

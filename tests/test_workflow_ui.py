@@ -465,3 +465,53 @@ def test_ui_never_reads_verdict_field():
     assert "s === 'closed_rejected'" in js
     assert "'Imported and compared: BEM_VALIDATED'" not in js
 
+
+
+# ---------------------------------------------------------------------------
+#  Results tab (Phase 1 Task 5) - a real browser draws the model's numbers
+# ---------------------------------------------------------------------------
+def _results_pane(dom):
+    return _rendered_pane(dom, "pane-results")
+
+
+def _pipeline_view(pipeline_run):
+    from hornflow.io.state_store import load_state_file
+
+    state = load_state_file(pipeline_run / "state.json")
+    return V.build_view(state, run_dir=pipeline_run, now=FIXED_NOW)
+
+
+def test_results_tab_draws_three_charts_and_the_xmax_line(tmp_path, pipeline_run):
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    assert view["curves"] is not None
+    pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
+    assert pane.count('class="chart"') >= 3
+    assert "chart-hline xmax" in pane
+    assert "One-way peak travel (mm)" in pane
+    assert "On-axis level (dB)" in pane
+
+
+def test_results_shows_no_acoustic_winner_verbatim(tmp_path):
+    _skip_without_browser()
+    st = _state()
+    st["architecture_candidates"] = [
+        {"architecture_id": "folded_horn", "display_name": "Folded",
+         "feasible": True,
+         "metrics": {"spl_mean_db": 100.0, "spl_variation_db": 4.0}},
+        {"architecture_id": "sealed_box", "display_name": "Sealed",
+         "feasible": True,
+         "metrics": {"spl_mean_db": 100.2, "spl_variation_db": 4.0}},
+    ]
+    view = V.build_view(st, now=FIXED_NOW)
+    assert view["tables"]["decisive_winner"] is None
+    pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
+    assert "No acoustic winner" in pane
+
+
+def test_headline_badges_match_view_evidence(tmp_path, pipeline_run):
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
+    for item in view["headline"]:
+        assert item["badge"] in pane, item

@@ -1,0 +1,177 @@
+/* The Results tab: headline tiles, three curves and two tables.
+ *
+ * It draws the JSON the model returns (ADR-0013): badges, decimals, "No
+ * acoustic winner" and the DSP note all come from `view`, never from a rule
+ * invented here.  Charts are inline SVG from `charts.js`.
+ */
+(function () {
+  'use strict';
+
+  function el(tag, attrs, kids) {
+    var node = document.createElement(tag), key, i;
+    for (key in (attrs || {})) {
+      if (Object.prototype.hasOwnProperty.call(attrs, key)) {
+        if (key === 'text') { node.textContent = attrs[key]; }
+        else { node.setAttribute(key, attrs[key]); }
+      }
+    }
+    for (i = 0; i < (kids || []).length; i += 1) {
+      if (kids[i]) { node.appendChild(kids[i]); }
+    }
+    return node;
+  }
+
+  function num(v, digits) {
+    if (v === null || v === undefined || v !== v) { return 'n/a'; }
+    return Number(v).toFixed(digits === undefined ? 1 : digits);
+  }
+
+  function tiles(view) {
+    var wrap = el('div', { class: 'tiles' });
+    (view.headline || []).forEach(function (item) {
+      wrap.appendChild(el('div', { class: 'tile' }, [
+        el('div', { class: 'tile-label', text: item.label || '' }),
+        el('div', { class: 'tile-value', text: num(item.value, 1) }),
+        el('div', { class: 'tile-unit', text: item.unit || '' }),
+        el('span', { class: 'chip ' + (item.badge === '3-D BEM' ? 'validated'
+                                      : item.badge === 'measured' ? 'ok' : 'optional'),
+                     text: item.badge || '' }),
+        el('div', { class: 'muted', text: item.detail || '' })
+      ]));
+    });
+    return wrap;
+  }
+
+  function chartBlock(title, spec) {
+    var box = el('div', { class: 'chart-box' }, []);
+    box.appendChild(el('div', { class: 'chart-title', text: title }));
+    if (window.HornflowCharts) { window.HornflowCharts.line(box, spec); }
+    return box;
+  }
+
+  function chartList(view) {
+    var c = view.curves;
+    var wrap = el('div', { class: 'charts' });
+    if (!c) {
+      wrap.appendChild(el('div', { class: 'placeholder',
+        text: 'No curves in this page yet: run the pipeline and re-emit the UI.' }));
+      return wrap;
+    }
+    var x = c.f_hz || [];
+    wrap.appendChild(chartBlock('On-axis level (dB)', {
+      x: x, xLog: true, band: c.band_hz,
+      series: [{ name: '1-D model', y: c.spl_db, style: 'solid', tone: 'model' }]
+    }));
+    wrap.appendChild(chartBlock('|Ze| (ohm)', {
+      x: x, xLog: true,
+      series: [{ name: 'impedance', y: c.impedance_ohm, style: 'solid',
+                 tone: 'model' }]
+    }));
+    var series = [{ name: 'peak travel, no high-pass', y: c.excursion_peak_mm,
+                    style: 'solid', tone: 'model' }];
+    if (c.excursion_peak_hp_mm) {
+      series.push({ name: 'peak travel, with high-pass',
+                    y: c.excursion_peak_hp_mm, style: 'dashed', tone: 'highpass' });
+    }
+    wrap.appendChild(chartBlock('One-way peak travel (mm)', {
+      x: x, xLog: true, band: c.band_hz, series: series,
+      hLines: [{ y: c.xmax_one_way_peak_mm, label: 'Xmax', tone: 'xmax' }]
+    }));
+    return wrap;
+
+  function architectureTable(view) {
+    var tables = view.tables || {};
+    var rows = tables.architecture || [];
+    var wrap = el('div', { class: 'table-box' }, []);
+    wrap.appendChild(el('div', { class: 'chart-title',
+                                 text: 'Architecture comparison' }));
+    if (tables.decisive_winner === null || tables.decisive_winner === undefined) {
+      wrap.appendChild(el('div', { class: 'muted no-winner',
+                                   text: 'No acoustic winner' }));
+    } else {
+      wrap.appendChild(el('div', { class: 'muted',
+                                   text: 'Decisive winner: ' + tables.decisive_winner }));
+    }
+    var table = el('table', { class: 'tbl' }, [
+      el('tr', {}, [el('th', { text: 'architecture' }),
+                    el('th', { text: 'feasible' }),
+                    el('th', { text: 'raw score' }),
+                    el('th', { text: 'score' })])
+    ]);
+    rows.forEach(function (row) {
+      table.appendChild(el('tr', { class: row.decisive ? 'decisive' : '' }, [
+        el('td', { text: (row.display_name || '') + (row.decisive ? ' *' : '') }),
+        el('td', { text: row.feasible ? 'yes' : 'no' }),
+        el('td', { text: num(row.raw_score, 2) }),
+        el('td', { text: num(row.score, 2) })
+      ]));
+    });
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  function sensitivityTable(view) {
+    var rows = ((view.tables || {}).sensitivity) || [];
+    var wrap = el('div', { class: 'table-box' }, []);
+    wrap.appendChild(el('div', { class: 'chart-title', text: 'Sensitivity' }));
+    if (!rows.length) {
+      wrap.appendChild(el('div', { class: 'muted', text: 'No sensitivity run yet.' }));
+      return wrap;
+    }
+    var table = el('table', { class: 'tbl' }, [
+      el('tr', {}, [el('th', { text: 'limit' }),
+                    el('th', { text: 'stricter' }),
+                    el('th', { text: 'relaxed' }),
+                    el('th', { text: 'mean SPL delta' }),
+                    el('th', { text: 'note' })])
+    ]);
+    rows.forEach(function (row) {
+      var delta = (row.delta_relaxed || {}).spl_mean_db_delta;
+      table.appendChild(el('tr', {}, [
+        el('td', { text: (row.limit || '') + (row.unit ? ' (' + row.unit + ')' : '') }),
+        el('td', { text: num(row.stricter, 2) }),
+        el('td', { text: num(row.relaxed, 2) }),
+        el('td', { text: num(delta, 2) }),
+        el('td', { text: row.note || '' })
+      ]));
+    });
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  function dspNote(view) {
+    var note = null;
+    (view.headline || []).forEach(function (item) {
+      if (note === null && item.detail && /high-pass/i.test(item.label || '')) {
+        note = item.label + ': ' + num(item.value, 1) + ' ' + (item.unit || '') +
+               ' (' + item.detail + ')';
+      }
+    });
+    return note ? el('div', { class: 'muted dsp-note', text: note }) : null;
+  }
+
+  function render(pane, view) {
+    if (!pane) { return; }
+    while (pane.firstChild) { pane.removeChild(pane.firstChild); }
+    pane.appendChild(tiles(view));
+    pane.appendChild(chartList(view));
+    pane.appendChild(architectureTable(view));
+    pane.appendChild(sensitivityTable(view));
+    var note = dspNote(view);
+    if (note) { pane.appendChild(note); }
+  }
+
+  window.HornflowResults = { render: render };
+
+  // Register the pane with the shell's tab registry (app.js defines it).  The
+  // registry re-renders when this tab is the one on screen, so the page works
+  // whether the user lands here first or clicks in later.
+  if (window.HornflowTabs) {
+    window.HornflowTabs.register('results', 'Results', function () {
+      window.HornflowResults.render(document.getElementById('pane-results'),
+                                   window.HornflowView || {});
+    });
+  }
+}());
+
+  }
