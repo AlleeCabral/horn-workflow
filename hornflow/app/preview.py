@@ -15,6 +15,8 @@ from __future__ import annotations
 import math
 import time
 
+import yaml
+
 SLIDERS: dict[str, dict] = {
     "target.fc": {"kind": "number", "min": 25.0, "max": 200.0, "step": 1.0,
                   "unit": "Hz", "label": "Cut-off frequency"},
@@ -36,6 +38,49 @@ SLIDERS: dict[str, dict] = {
 }
 
 
+def _complete_highpass(path, applied: dict, snapshot: bool) -> dict:
+    """Fill the missing half of a high-pass override, so the loader accepts it.
+
+    The shipped definitions have no ``simulation.highpass`` block, so overriding
+    one high-pass slider used to make the strict loader refuse the definition
+    ("simulation.highpass is missing order, type").  The missing value comes from
+    the run's own configured corner when it has one, else from the recommendation
+    at the gate voltage (batch A verdict, #30).
+    """
+    from .. import config
+
+    if not any(key.startswith("simulation.highpass.") for key in applied):
+        return applied
+    out = dict(applied)
+    out.setdefault("simulation.highpass.type", "butterworth")
+    missing = [name for name in ("fc_hz", "order")
+               if f"simulation.highpass.{name}" not in out]
+    if not missing:
+        return out
+    fallback = {"fc_hz": 40.0, "order": 4}
+    try:
+        params = config.load(path, snapshot=snapshot)
+        configured = params.simulation.highpass or {}
+        recommended = {}
+        if any(configured.get(name) is None for name in missing):
+            from ..physics.highpass import recommend_highpass
+
+            for rec in recommend_highpass(params):
+                if rec.get("feasible"):
+                    recommended = rec
+                    break
+        for name in missing:
+            value = configured.get(name)
+            if value is None:
+                value = recommended.get(name)
+            out[f"simulation.highpass.{name}"] = (value if value is not None
+                                                  else fallback[name])
+    except Exception:                      # noqa: BLE001 - defaults are enough
+        for name in missing:
+            out[f"simulation.highpass.{name}"] = fallback[name]
+    return out
+
+
 def check_overrides(overrides) -> dict:
     """The overrides as the slider table allows them, or ``bad_override``.
 
@@ -45,8 +90,14 @@ def check_overrides(overrides) -> dict:
     """
     from .actions import ApiError
 
+    if overrides is None:
+        overrides = {}
+    if not isinstance(overrides, dict):
+        # A list, a string or a number used to reach dict() and answer 500.
+        raise ApiError("bad_override",
+                       "overrides must be a mapping of slider name to value")
     out: dict = {}
-    for key, value in dict(overrides or {}).items():
+    for key, value in overrides.items():
         spec = SLIDERS.get(str(key))
         if spec is None:
             raise ApiError("bad_override", f"{key!r} is not a bench slider",
@@ -81,7 +132,9 @@ def current_values(run_dir, state) -> dict:
         return {}
     try:
         params = run_params(run_dir, state)
-    except (OSError, ValueError):
+    except (OSError, ValueError, yaml.YAMLError):
+        # A broken snapshot is a bench without values, never a 500 on /api/view
+        # (batch A verdict, #30).  yaml.YAMLError is not a ValueError.
         return {}
     sim, horn, target = params.simulation, params.horn, params.target
     hp = sim.highpass or {}
@@ -117,6 +170,7 @@ def preview(run_dir, state, overrides) -> dict:
     applied = check_overrides(overrides)
     path = run_input_path(run_dir, state)
     snapshot = bool((state.run or {}).get("inputs"))
+    applied = _complete_highpass(path, applied, snapshot)
     start = time.perf_counter()
     try:
         params = config.load(path, applied or None, snapshot=snapshot)
