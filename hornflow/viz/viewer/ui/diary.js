@@ -1,0 +1,283 @@
+/* The Diary tab: what was tried, how two runs differ, how they overlay.
+ *
+ * Every list, number and refusal comes from the model (`/api/diary*`); this file
+ * only renders it (ADR-0013).  A note is the one write, and the model decides
+ * whether it may happen at all.
+ */
+(function () {
+  'use strict';
+
+  var DEBOUNCE_NONE = null;
+
+  function el(tag, attrs, kids) {
+    var node = document.createElement(tag), key, i;
+    for (key in (attrs || {})) {
+      if (Object.prototype.hasOwnProperty.call(attrs, key)) {
+        if (key === 'text') { node.textContent = attrs[key]; }
+        else { node.setAttribute(key, attrs[key]); }
+      }
+    }
+    for (i = 0; i < (kids || []).length; i += 1) {
+      if (kids[i]) { node.appendChild(kids[i]); }
+    }
+    return node;
+  }
+
+  function get(url) {
+    return fetch(url, { cache: 'no-store', credentials: 'same-origin' })
+      .then(function (r) {
+        return r.json().then(function (j) {
+          if (!r.ok) {
+            var err = (j && j.error) || {};
+            throw new Error(err.message || ('HTTP ' + r.status));
+          }
+          return j;
+        });
+      });
+  }
+
+  function post(url, body) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    }).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) {
+          var err = (j && j.error) || {};
+          throw new Error(err.message || ('HTTP ' + r.status));
+        }
+        return j;
+      });
+    });
+  }
+
+  function fmt(v, digits) {
+    if (v === null || v === undefined || v !== v) { return 'n/a'; }
+    return Number(v).toFixed(digits === undefined ? 1 : digits);
+  }
+
+  var state = {
+    data: null,
+    a: null,
+    b: null,
+    diff: null,
+    overlay: null,
+    error: null,
+    note: ''
+  };
+
+  function pane() { return document.getElementById('pane-diary'); }
+
+  function timelineRow(row) {
+    var line = el('div', { class: 'diary-row', 'data-run': row.run_id });
+    line.appendChild(el('div', { class: 'diary-head' }, [
+      el('strong', { text: row.label || row.run_id }),
+      el('span', { class: 'muted', text: ' ' + (row.status || '') }),
+      el('span', { class: 'muted', text: row.created_utc ? ' ' + row.created_utc : '' })
+    ]));
+    var head = row.headline || {};
+    line.appendChild(el('div', { class: 'muted',
+      text: 'mean ' + fmt(head.spl_mean_db, 1) + ' dB, outside ' +
+            (head.outside_mm === null || head.outside_mm === undefined
+              ? 'n/a' : head.outside_mm + ' mm') }));
+    var badges = el('div', { class: 'diary-badges' });
+    (row.badges || []).forEach(function (badge) {
+      badges.appendChild(el('span', { class: 'chip optional', text: badge.text }));
+    });
+    line.appendChild(badges);
+    if (row.note) { line.appendChild(el('div', { class: 'muted', text: row.note })); }
+    var pickers = el('div', { class: 'diary-actions' });
+    ['a', 'b'].forEach(function (which) {
+      var btn = el('button', { class: 'btn', type: 'button',
+                               text: 'Compare ' + which.toUpperCase() });
+      btn.addEventListener('click', function () { pick(which, row.run_id); });
+      pickers.appendChild(btn);
+    });
+    line.appendChild(pickers);
+    return line;
+  }
+
+  function currentCard(current) {
+    if (!current || !current.run_id) { return null; }
+    return el('div', { class: 'diary-card' }, [
+      el('div', { class: 'chart-title', text: 'Current design' }),
+      el('div', { text: current.label || current.run_id }),
+      el('div', { class: 'muted',
+                  text: 'open question: ' + (current.open_question || 'none') }),
+      el('div', { class: 'muted', text: 'next: ' + (current.next_step || 'n/a') })
+    ]);
+  }
+
+  function diffTable(diff) {
+    if (!diff) { return null; }
+    var box = el('div', { class: 'table-box' }, [
+      el('div', { class: 'chart-title', text: 'What differs' })
+    ]);
+    if (!diff.rows) {
+      box.appendChild(el('div', { class: 'muted', text: diff.reason || 'no snapshot' }));
+      return box;
+    }
+    if (!diff.rows.length) {
+      box.appendChild(el('div', { class: 'muted',
+        text: 'The two runs have identical inputs.' }));
+      return box;
+    }
+    var table = el('table', { class: 'tbl' }, [
+      el('tr', {}, [el('th', { text: 'input' }), el('th', { text: 'A' }),
+                    el('th', { text: 'B' })])
+    ]);
+    diff.rows.forEach(function (row) {
+      table.appendChild(el('tr', {}, [
+        el('td', { text: row.key }),
+        el('td', { text: String(row.a) }),
+        el('td', { text: String(row.b) })
+      ]));
+    });
+    box.appendChild(table);
+    return box;
+  }
+
+  function overlayChart(overlay) {
+    var box = el('div', { class: 'charts' }, [
+      el('div', { class: 'chart-title', text: 'Level, both runs' })
+    ]);
+    if (overlay && overlay.refused) {
+      box.appendChild(el('div', { class: 'muted diary-refusal',
+                                  text: overlay.refused }));
+      return box;
+    }
+    if (!overlay || !overlay.series || !overlay.series.length) {
+      box.appendChild(el('div', { class: 'muted',
+        text: 'Pick two runs to overlay their level curves.' }));
+      return box;
+    }
+    var series = overlay.series.map(function (s, i) {
+      return { name: s.run_id, y: s.spl_db, style: i === 0 ? 'solid' : 'dashed',
+               tone: i === 0 ? 'model' : 'highpass' };
+    });
+    if (window.HornflowCharts) {
+      window.HornflowCharts.line(box, { x: overlay.series[0].f_hz, xLog: true,
+                                        series: series });
+    }
+    return box;
+  }
+
+
+  function noteBox(view) {
+    var runId = (view.run || {}).run_id;
+    var box = el('div', { class: 'diary-note' }, [
+      el('div', { class: 'chart-title', text: 'Add a note' })
+    ]);
+    var area = el('textarea', { class: 'diary-text', rows: '3',
+      placeholder: 'What did you try, and what did it show?' });
+    area.value = state.note || '';
+    area.addEventListener('input', function () { state.note = area.value; });
+    var save = el('button', { class: 'btn primary', type: 'button', text: 'Save note' });
+    save.addEventListener('click', function () { saveNote(view); });
+    box.appendChild(area);
+    box.appendChild(el('div', { class: 'diary-actions' }, [save]));
+    if (!runId) {
+      save.setAttribute('disabled', 'disabled');
+      save.setAttribute('title', 'A note belongs to a run; open one first.');
+    }
+    return box;
+  }
+
+  function pick(which, runId) {
+    if (which === 'a') { state.a = runId; } else { state.b = runId; }
+    state.diff = null;
+    state.overlay = null;
+    if (state.a && state.b && state.a !== state.b) {
+      var qa = encodeURIComponent(state.a);
+      var qb = encodeURIComponent(state.b);
+      get('/api/diary/diff?a=' + qa + '&b=' + qb).then(function (d) {
+        state.diff = d;
+        render();
+      }).catch(function (err) { state.error = err.message; render(); });
+      get('/api/diary/overlay?ids=' + qa + ',' + qb).then(function (o) {
+        state.overlay = o;
+        render();
+      }).catch(function (err) { state.error = err.message; render(); });
+    }
+    render();
+  }
+
+  function saveNote(view) {
+    var runId = (view.run || {}).run_id;
+    if (!runId) { return Promise.reject(new Error('no run on screen')); }
+    var text = String(state.note || '').trim();
+    if (!text) {
+      state.error = 'write something in the note first';
+      render();
+      return Promise.resolve();
+    }
+    return post('/api/diary/note', { run_id: runId, text: text })
+      .then(function (out) {
+        state.note = out.note ? out.note.text : '';
+        state.error = null;
+        load();
+      })
+      .catch(function (err) { state.error = err.message; render(); });
+  }
+
+  function load() {
+    if (!window.fetch) { return Promise.resolve(); }
+    return get('/api/diary').then(function (data) {
+      state.data = data;
+      state.error = null;
+      render();
+    }).catch(function (err) {
+      state.error = err.message;
+      render();
+    });
+  }
+
+  function staticPane(view) {
+    return el('div', { class: 'diary' }, [
+      el('div', { class: 'placeholder',
+        text: 'The diary needs the local host: open this run with ' +
+              'python3 -m hornflow.app to see every run, compare two and add notes.' }),
+      el('div', { class: 'muted',
+        text: 'This snapshot is run ' + (((view.run || {}).run_id) || 'none') })
+    ]);
+  }
+
+  function render(view) {
+    var host = pane();
+    if (!host) { return; }
+    if (view) { state.view = view; }
+    view = state.view || window.HornflowView || {};
+    while (host.firstChild) { host.removeChild(host.firstChild); }
+    if (view.host !== 'local') { host.appendChild(staticPane(view)); return; }
+    var box = el('div', { class: 'diary' }, []);
+    if (state.error) {
+      box.appendChild(el('div', { class: 'bench-status bad', text: state.error }));
+    }
+    var data = state.data || {};
+    var card = currentCard(data.current);
+    if (card) { box.appendChild(card); }
+    var list = el('div', { class: 'diary-list' });
+    (data.timeline || []).forEach(function (row) {
+      list.appendChild(timelineRow(row));
+    });
+    box.appendChild(el('div', { class: 'chart-title', text: 'Timeline' }));
+    box.appendChild(list);
+    var diff = diffTable(state.diff);
+    if (diff) { box.appendChild(diff); }
+    box.appendChild(overlayChart(state.overlay));
+    box.appendChild(noteBox(view));
+    host.appendChild(box);
+  }
+
+  window.HornflowDiary = { render: render, load: load, pick: pick,
+                           saveNote: saveNote, state: state };
+
+  if (window.HornflowTabs) {
+    window.HornflowTabs.register('diary', 'Diary', function () {
+      var view = window.HornflowView || null;
+      render(view);
+      load();
+    });
+  }
+}());

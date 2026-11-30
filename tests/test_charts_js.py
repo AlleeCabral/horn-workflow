@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 UI = ROOT / "hornflow" / "viz" / "viewer" / "ui"
-NEW_SCRIPTS = [UI / "charts.js", UI / "results.js", UI / "bench.js"]
+NEW_SCRIPTS = [UI / "charts.js", UI / "results.js", UI / "bench.js",
+               UI / "diary.js"]
 
 # What "computing physics in the browser" looks like in this codebase.
 FORBIDDEN = [r"Math\.sqrt", r"Math\.pow", r"Math\.log\(", r"\*\s*1\.414",
@@ -83,6 +84,14 @@ def test_the_page_loads_the_scripts_after_app():
     assert html.index("ui/app.js") < html.index("ui/charts.js")
     assert html.index("ui/charts.js") < html.index("ui/results.js")
     assert html.index("ui/results.js") < html.index("ui/bench.js")
+    assert html.index("ui/bench.js") < html.index("ui/diary.js")
+
+
+def test_the_diary_tab_reads_the_model_and_writes_one_note():
+    text = (UI / "diary.js").read_text(encoding="utf-8")
+    assert "/api/diary" in text and "/api/diary/note" in text
+    assert "overlay.refused" in text          # the refusal is the model's sentence
+    assert "run_id: runId" in text or "run_id" in text
 
 
 def test_the_bench_reads_the_model_and_guards_its_requests():

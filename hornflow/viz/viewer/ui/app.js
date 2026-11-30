@@ -173,7 +173,7 @@
     tabButtons.forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-pane') === name);
     });
-    ['viewer', 'workflow', 'results', 'bench'].forEach(function (p) {
+    ['viewer', 'workflow', 'results', 'bench', 'diary'].forEach(function (p) {
       var pane = document.getElementById('pane-' + p);
       if (pane) pane.classList.toggle('inactive', p !== name);
     });
@@ -220,9 +220,9 @@
 
   function defaultTab() {
     var q = /[?&]tab=([a-z]+)/i.exec(window.location.search);
-    if (q && ['viewer', 'workflow', 'results', 'bench'].indexOf(q[1]) >= 0) return q[1];
+    if (q && ['viewer', 'workflow', 'results', 'bench', 'diary'].indexOf(q[1]) >= 0) return q[1];
     var saved = store('hornflow.tab');
-    if (saved && ['viewer', 'workflow', 'results', 'bench'].indexOf(saved) >= 0) return saved;
+    if (saved && ['viewer', 'workflow', 'results', 'bench', 'diary'].indexOf(saved) >= 0) return saved;
     // decision: a first run opens on Workflow (the questions are the point);
     // an existing run opens on the geometry.
     return view.mode === 'first_run' ? 'workflow' : 'viewer';
@@ -1191,6 +1191,7 @@
     renderResults();
     if (window.HornflowBench) { window.HornflowBench.render(
       document.getElementById('pane-bench'), view); }
+    if (window.HornflowDiary) { window.HornflowDiary.render(view); }
     syncScene();
     if (saved) { activate(saved); }
   }

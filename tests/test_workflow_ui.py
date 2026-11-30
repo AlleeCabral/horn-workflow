@@ -629,3 +629,86 @@ def test_the_scene_reloads_when_the_run_changes(tmp_path, pipeline_run):
     assert 'id="stale"' in dom
     assert "run_other" in dom
     assert "could not be loaded" in dom
+
+
+# ---------------------------------------------------------------------------
+#  Diary tab (Phase 1 Task 8) - the model's list, refusals and the one write
+# ---------------------------------------------------------------------------
+def _diary_data():
+    return {"timeline": [
+        {"run_id": "run_a", "created_utc": "2026-11-30T10:00:00+00:00",
+         "status": "completed", "label": "u_fold fold, 60-200 Hz",
+         "headline": {"spl_mean_db": 104.5, "outside_mm": 1635},
+         "badges": [{"kind": "evidence", "text": "1-D model"}], "note": ""},
+        {"run_id": "run_b", "created_utc": "2026-11-30T10:05:00+00:00",
+         "status": "completed", "label": "u_fold fold, 1600 mm",
+         "headline": {"spl_mean_db": 103.9, "outside_mm": 1700},
+         "badges": [], "note": "tried a longer horn"}],
+        "current": {"run_id": "run_b", "label": "u_fold fold, 1600 mm",
+                    "open_question": "Q-TGT-01",
+                    "next_step": "Import the .vips"}}
+
+
+def _diary_script(action):
+    import json as _json
+
+    return """(function () {
+  var data = %s;
+  window.fetch = function (url, opts) {
+    url = String(url);
+    if (url.indexOf('/api/diary/note') === 0) {
+      var echo = document.createElement('div');
+      echo.id = 'posted';
+      echo.textContent = (opts && opts.body) || '';
+      document.body.appendChild(echo);
+      return Promise.resolve({ ok: true, status: 200, json: function () {
+        return Promise.resolve({ ok: true, note: { text: 'saved' } }); } });
+    }
+    if (url.indexOf('/api/diary/diff') === 0) {
+      return Promise.resolve({ ok: true, status: 200, json: function () {
+        return Promise.resolve({ a: 'run_a', b: 'run_b', reason: null,
+          code_version: {},
+          rows: [{ key: 'horn.length', a: 1499.0, b: 1600.0 }] }); } });
+    }
+    if (url.indexOf('/api/diary/overlay') === 0) {
+      return Promise.resolve({ ok: true, status: 200, json: function () {
+        return Promise.resolve({ series: [], refused: 'run run_b is on a '
+          + 'different frequency grid; the curves cannot be shown together' }); } });
+    }
+    if (url.indexOf('/api/diary') === 0) {
+      return Promise.resolve({ ok: true, status: 200, json: function () {
+        return Promise.resolve(data); } });
+    }
+    return Promise.resolve({ ok: false, status: 404, json: function () {
+      return Promise.resolve({}); } });
+  };
+  setTimeout(function () { %s }, 250);
+}());""" % (_json.dumps(_diary_data()), action)
+
+
+def test_diary_shows_refusal_text_for_mismatched_grids(tmp_path, pipeline_run):
+    _skip_without_browser()
+    action = ("window.HornflowDiary.load().then(function () {"
+              " window.HornflowDiary.pick('a', 'run_a');"
+              " window.HornflowDiary.pick('b', 'run_b'); });")
+    html = _render_with(tmp_path, _local_view(pipeline_run), _diary_script(action))
+    pane = _rendered_pane(_dom(html, tab="diary"), "pane-diary")
+    assert "different frequency grid" in pane
+    assert "horn.length" in pane
+
+
+def test_diary_note_posts_run_id_and_text(tmp_path, pipeline_run):
+    _skip_without_browser()
+    action = ("window.HornflowDiary.load().then(function () {"
+              " window.HornflowDiary.state.note = 'tried 1700 mm';"
+              " window.HornflowDiary.saveNote(window.HornflowView); });")
+    dom = _dom(_render_with(tmp_path, _local_view(pipeline_run),
+                            _diary_script(action)), tab="diary")
+    assert 'id="posted"' in dom
+    assert "run_id" in dom and "tried 1700 mm" in dom
+
+
+def test_diary_is_read_only_in_static_mode(tmp_path):
+    _skip_without_browser()
+    pane = _rendered_pane(_dom(_render(tmp_path, _run_view()), "pane-diary"))
+    assert "python3 -m hornflow.app" in pane
