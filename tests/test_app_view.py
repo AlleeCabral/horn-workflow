@@ -787,3 +787,28 @@ def test_the_bench_offers_saving_a_variant():
     bench = _built()["bench"]
     assert set(bench) == {"sliders", "values", "can_save_variant"}
     assert bench["can_save_variant"] is True
+
+
+def test_the_static_view_carries_the_current_runs_diary_row(pipeline_run):
+    """A file:// page shows the run it was written for, from the model.
+
+    The tab used to say "open the host" and nothing else, though the model knows
+    the current run's label, evidence badges and next step (plan Task 8).
+    """
+    from hornflow.io.state_store import load_state_file
+
+    state = load_state_file(pipeline_run / "state.json")
+    view = V.build_view(state, run_dir=pipeline_run, now=FIXED_NOW)
+    diary = view["diary"]
+    assert [row["run_id"] for row in diary["timeline"]] == [pipeline_run.name]
+    row = diary["timeline"][0]
+    assert row["label"]
+    assert row["status"] == "completed"
+    assert row["badges"], "the evidence labels travel with the row"
+    assert diary["current"]["run_id"] == pipeline_run.name
+    assert diary["current"]["next_step"] == view["next_action"]["label"]
+
+
+def test_a_view_without_a_run_has_no_diary_rows():
+    assert V.build_view(_state(), now=FIXED_NOW)["diary"] == {"timeline": [],
+                                                              "current": None}

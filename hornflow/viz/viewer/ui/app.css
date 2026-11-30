@@ -252,3 +252,18 @@ details.tb summary { cursor: pointer; color: #9aa3b2; }
 .bench-readout { margin: 0 0 10px; }
 .bench-status.bad { color: #e05252; }
 .badge.stale { background: #5a2a2a; color: #ffd7d7; }
+
+/* ---- diary tab (Phase 1 Task 8) ----------------------------------------- */
+.diary { padding: 4px 2px 18px; }
+.diary-card { border: 1px solid #2a2e36; border-radius: 8px; padding: 10px;
+              margin-bottom: 12px; background: #16181d; }
+.diary-list { display: grid; gap: 8px; margin: 6px 0 14px; }
+.diary-row { border: 1px solid #23262d; border-radius: 8px; padding: 8px; }
+.diary-head { margin-bottom: 2px; }
+.diary-badges { margin: 4px 0; display: flex; gap: 6px; flex-wrap: wrap; }
+.diary-actions { margin-top: 6px; }
+.diary-text { width: 100%; box-sizing: border-box; background: #14161a;
+              color: #e8e8ea; border: 1px solid #2a2e36; border-radius: 6px;
+              padding: 6px; font: inherit; }
+.diary-note { margin-top: 14px; }
+.diary-refusal { font-weight: 600; }
