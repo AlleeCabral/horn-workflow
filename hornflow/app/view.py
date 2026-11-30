@@ -216,6 +216,9 @@ FIELD_HELP = {
     "thermal_power_w": "The voice-coil power rating, not the amplifier power.",
     "max_external_volume_m3": "Optional - derived from width x height x depth "
                               "when left blank.",
+    "max_depth_mm": "The outside depth of the finished horn: box depth when "
+                    "folded, total extended length when straight. It is not the "
+                    "horn's path length.",
 }
 # ---------------------------------------------------------------------------
 #  the nine progressive stages (docs/app-local-multitab.md §4)

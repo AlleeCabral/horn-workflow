@@ -306,9 +306,27 @@ class Pipeline:
 
     # ------------------------------------------------------------------ 7
     def stage_fold_validation(self):
-        valid = [c for c in self.fold_candidates if c.valid]
+        # D6: a fold whose outside depth exceeds the budget is never chosen.  The
+        # budget comes from the brief (`max_outside_depth_mm`), not from the path.
+        depth_mm = self.limits.get("max_outside_depth_mm")
+        for cand in self.fold_candidates:
+            fits = True
+            if depth_mm is not None:
+                fits = cand.packaging.get("bbox_d_m", 0.0) * 1000.0 <= float(depth_mm)
+            cand.fits_depth = fits
+        self.state.fold_candidates = [c.to_dict() for c in self.fold_candidates]
+        valid = [c for c in self.fold_candidates if c.valid and c.fits_depth]
         if not valid:
             from ..domain.failures import StageFailure
+            if depth_mm is not None and any(c.valid for c in self.fold_candidates):
+                return StageFailure(
+                    stage=Stage.FOLD_GEOMETRY_VALIDATION.value, category="GEOMETRY",
+                    failed_checks=["no fold fits the depth budget"],
+                    recoverable=True,
+                    recommended_upstream_revision=(
+                        "raise the brief's max depth or shorten the horn"),
+                    evidence={"max_outside_depth_mm": float(depth_mm),
+                              "n_candidates": len(self.fold_candidates)})
             return StageFailure(
                 stage=Stage.FOLD_GEOMETRY_VALIDATION.value, category="GEOMETRY",
                 failed_checks=["no valid fold preserves area law and clearances"],

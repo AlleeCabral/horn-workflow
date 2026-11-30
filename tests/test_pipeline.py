@@ -361,6 +361,32 @@ def test_the_preference_bonus_is_one_point_on_the_db_scale():
     assert registry.decisive_winner(scores) is None
 
 
+def test_depth_budget_filters_folds_by_outside_depth(tmp_path):
+    """A fold whose box is deeper than the budget is never chosen (D6, HORN-41)."""
+    s = _run(tmp_path, limits={"wall_mm": 18.0, "max_outside_depth_mm": 900.0})
+    state = json.loads(Path(s["run_dir"], "state.json").read_text())
+    by_id = {c["fold_id"]: c for c in state["fold_candidates"]}
+    chosen = state["final_recommendations"]["best_folded_horn"]["fold_id"]
+    assert by_id[chosen]["fits_depth"] is True
+    assert by_id[chosen]["packaging"]["bbox_d_m"] * 1000.0 <= 900.0
+    assert any(c["fits_depth"] is False for c in by_id.values())
+    for cand in by_id.values():
+        fits = cand["packaging"]["bbox_d_m"] * 1000.0 <= 900.0
+        assert cand["fits_depth"] is fits
+
+
+def test_no_fold_fits_is_a_typed_failure(tmp_path):
+    """No fold inside the depth budget is a GEOMETRY failure, said plainly."""
+    s = _run(tmp_path, limits={"wall_mm": 18.0, "max_outside_depth_mm": 700.0})
+    state = json.loads(Path(s["run_dir"], "state.json").read_text())
+    stage = state["stages"]["FOLD_GEOMETRY_VALIDATION"]
+    assert stage["status"] == "failed"
+    failure = stage["failure"]
+    assert failure["category"] == "GEOMETRY"
+    assert any("no fold fits the depth budget" in check
+               for check in failure["failed_checks"])
+
+
 def test_no_feasible_candidate_is_said_plainly():
     """Zero feasible candidates is not a tie between two blank names (P1)."""
     from hornflow.architecture import registry
