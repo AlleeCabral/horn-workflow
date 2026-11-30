@@ -824,6 +824,47 @@ def test_the_static_view_carries_the_current_runs_diary_row(pipeline_run):
     assert diary["current"]["next_step"] == view["next_action"]["label"]
 
 
+def test_a_view_reads_the_run_on_screen_and_no_other(tmp_path, pipeline_run,
+                                                     monkeypatch):
+    """HORN-72: every view read every run's state, then rebuilt the card.
+
+    A project with many runs paid a full state read per run on every page render,
+    and the card ran a second `build_view` even when the diary was not asked for.
+    The page now reads the run on screen, plus the newest completed run for the
+    card: two reads, not one per run plus one.
+    """
+    import shutil
+
+    from hornflow.app import diary as D
+    from hornflow.io.state_store import load_state_file
+
+    root = tmp_path / "runs"
+    root.mkdir()
+    names = ["run_20260101T000000+0000_aaaaaa",
+             "run_20260102T000000+0000_bbbbbb",
+             "run_20260103T000000+0000_cccccc"]
+    for name in names:
+        shutil.copytree(pipeline_run, root / name)
+    newest = root / names[-1]
+
+    reads = []
+    real = D.load_state_file
+
+    def counting(path):
+        reads.append(Path(path).parent.name)
+        return real(path)
+
+    monkeypatch.setattr(D, "load_state_file", counting)
+    # the copied folder is a run of its own: its state names the folder it is in
+    state = load_state_file(newest / "state.json").to_dict()
+    state["run"]["run_id"] = newest.name
+    view = V.build_view(state, run_dir=newest, now=FIXED_NOW)
+
+    assert [row["run_id"] for row in view["diary"]["timeline"]] == [newest.name]
+    assert view["diary"]["current"]["run_id"] == newest.name
+    assert len(reads) <= 2, reads
+
+
 def test_a_view_without_a_run_has_no_diary_rows():
     assert V.build_view(_state(), now=FIXED_NOW)["diary"] == {"timeline": [],
                                                               "current": None}

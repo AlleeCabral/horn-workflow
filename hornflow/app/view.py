@@ -1122,8 +1122,10 @@ def _diary_block(run_dir, run_rec) -> dict:
         return empty
     root = Path(run_dir).parent
     want = run_rec["run_id"]
-    rows = [row for row in _diary.timeline(root) if row.get("run_id") == want]
-    card = _diary.current_card(root)
+    # One row for one run, and the card only when this run is the newest
+    # completed one (HORN-72: every view used to read every run's state).
+    rows = [_diary.row(run_dir)]
+    card = _diary.current_card(root, only_run_id=want)
     return {"timeline": rows,
             "current": card if (card or {}).get("run_id") == want else None}
 

@@ -141,25 +141,30 @@ def _created_utc(state: dict, run_id: str) -> str | None:
             f"{offset[:3]}:{offset[3:]}")
 
 
+def row(run_dir) -> dict:
+    """One timeline row: what this run produced, and what it rests on.
+
+    A view of one run needs one row, not every run's state (HORN-72).
+    """
+    run_dir = Path(run_dir)
+    state = _state(run_dir)
+    if state is None:
+        return {"run_id": run_dir.name, "status": "unreadable"}
+    run = state.get("run") or {}
+    return {
+        "run_id": run_dir.name,
+        "created_utc": _created_utc(state, run_dir.name),
+        "status": str(run.get("status") or "completed"),
+        "label": _label(state),
+        "headline": _headline(state),
+        "badges": _badges(state),
+        "note": _last_note(state),
+    }
+
+
 def timeline(run_root) -> list:
     """Every run, newest first, with what it produced and what it rests on."""
-    rows = []
-    for run_dir in _dirs(run_root):
-        state = _state(run_dir)
-        if state is None:
-            rows.append({"run_id": run_dir.name, "status": "unreadable"})
-            continue
-        run = state.get("run") or {}
-        rows.append({
-            "run_id": run_dir.name,
-            "created_utc": _created_utc(state, run_dir.name),
-            "status": str(run.get("status") or "completed"),
-            "label": _label(state),
-            "headline": _headline(state),
-            "badges": _badges(state),
-            "note": _last_note(state),
-        })
-    return rows
+    return [row(run_dir) for run_dir in _dirs(run_root)]
 
 
 def _flatten(node, prefix: str = "") -> dict:
@@ -286,16 +291,24 @@ def overlay(run_root, ids: list) -> dict:
     return {"series": series, "refused": None}
 
 
-def current_card(run_root) -> dict:
-    """The newest completed run, its open question and its next step."""
+def current_card(run_root, only_run_id=None) -> dict:
+    """The newest completed run, its open question and its next step.
+
+    ``only_run_id`` answers the empty card as soon as the newest completed run is a
+    different one, so a view of one run does not read every state to find that out
+    (HORN-72).
+    """
     from . import view as _view
 
+    empty = {"run_id": None, "label": None, "open_question": None, "next_step": None}
     for run_dir in _dirs(run_root):
         state = _state(run_dir)
         if state is None:
             continue
         if str((state.get("run") or {}).get("status") or "") != "completed":
             continue
+        if only_run_id is not None and run_dir.name != only_run_id:
+            return empty
         view = _view.build_view(state, run_dir=run_dir, include_diary=False)
         question = next((q for q in view.get("questions") or [] if q.get("blocking")),
                         None)
@@ -306,6 +319,6 @@ def current_card(run_root) -> dict:
             if question else None,
             "next_step": (view.get("next_action") or {}).get("label"),
         }
-    return {"run_id": None, "label": None, "open_question": None, "next_step": None}
+    return empty
 
     return str(notes[-1].get("text") or "") if notes else ""
