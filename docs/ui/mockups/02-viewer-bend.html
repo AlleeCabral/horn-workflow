@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>HornFlow bend editor (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#F2A33A}a:hover{color:#FFC36B}
+input[type=range]{accent-color:#F2A33A;width:100%}
+</style>
+</head>
+<body>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #0F1318; color: #E8ECF1; font-family: Inter, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column">
+  <header style="height: 64px; display: flex; align-items: center; gap: 32px; padding: 0 28px; border-bottom: 1px solid #2A323D; background: #12171D">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: 0.5px">Horn<span style="color: #F2A33A">Flow</span></div>
+    <nav aria-label="Main" style="display: flex; gap: 4px">
+      <a href="01-bench.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Bench</a>
+      <a href="02-viewer-bend.html" style="padding: 10px 16px; border-radius: 8px; background: #F2A33A; color: #14110B; font-weight: 600; text-decoration: none">Viewer</a>
+      <a href="#workflow" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Workflow</a>
+      <a href="04-diary.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Diary</a>
+      <a href="05-build-telescoping.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Build</a>
+      <a href="03-sound-at-event.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Sound</a>
+    </nav>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: 12px; color: #9AA6B2">
+      <span>Run</span>
+      <span style="padding: 8px 12px; border: 1px solid #2A323D; border-radius: 8px; color: #E8ECF1">r5 · JBL 1200B · U-fold · 27 Nov 16:49</span>
+    </div>
+  </header>
+
+  <div style="flex: 1; display: flex; min-height: 0">
+    <main style="flex: 1; position: relative; display: flex; flex-direction: column; min-width: 0">
+      <div role="toolbar" aria-label="View tools" style="display: flex; gap: 8px; padding: 14px 20px; border-bottom: 1px solid #2A323D; align-items: center; flex-wrap: wrap">
+        <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 13px Inter, sans-serif">Orbit</button>
+        <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 13px Inter, sans-serif">Cutaway</button>
+        <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 13px Inter, sans-serif">Dimensions</button>
+        <button type="button" aria-pressed="true" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #F2A33A; background: rgba(242,163,58,0.15); color: #F2A33A; font: 600 13px Inter, sans-serif">Edit bends</button>
+        <span style="width: 1px; height: 28px; background: #2A323D; margin: 0 6px"></span>
+        <span style="color: #9AA6B2; font-size: 13px">Start from</span>
+        <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 13px Inter, sans-serif">Straight</button>
+        <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 13px Inter, sans-serif">J</button>
+        <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #F2A33A; background: transparent; color: #F2A33A; font: 500 13px Inter, sans-serif">U</button>
+        <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 13px Inter, sans-serif">S</button>
+      </div>
+      <div style="flex: 1; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 45%, #1A212A 0%, #0F1318 70%)">
+        <svg width="900" height="720" viewBox="160 120 620 640" role="img" aria-label="Side view of a U-folded horn with one 180 degree bend, a drag handle on the bend and the outer box dimensions">
+          <rect x="250" y="160" width="410" height="550" fill="none" stroke="#5B6573" stroke-width="1.5" stroke-dasharray="6 6"></rect>
+          <path d="M280,620 L260,320 A150,150 0 0 1 560,320 L650,700 L390,700 L480,320 A70,70 0 0 0 340,320 L320,620 Z" fill="rgba(79,195,232,0.16)" stroke="#4FC3E8" stroke-width="2.5"></path>
+          <path d="M260,320 A150,150 0 0 1 560,320" fill="none" stroke="#F2A33A" stroke-width="7" stroke-linecap="round" opacity="0.85"></path>
+          <path d="M300,620 L300,320 A110,110 0 0 1 520,320 L520,700" fill="none" stroke="#E8ECF1" stroke-width="1.5" stroke-dasharray="4 6" opacity="0.7"></path>
+          <g fill="#4FC3E8"><circle cx="300" cy="420" r="3"></circle><circle cx="300" cy="520" r="3"></circle><circle cx="520" cy="420" r="3"></circle><circle cx="520" cy="520" r="3"></circle><circle cx="520" cy="620" r="3"></circle></g>
+          <circle cx="410" cy="210" r="15" fill="#F2A33A" stroke="#14110B" stroke-width="3"></circle>
+          <path d="M403,210 L417,210 M410,203 L410,217" stroke="#14110B" stroke-width="2.5"></path>
+          <rect x="268" y="620" width="64" height="40" rx="6" fill="#2A323D" stroke="#9AA6B2"></rect>
+          <g fill="#C9D2DC" font-size="15" font-family="Inter, sans-serif">
+            <text x="418" y="182" fill="#F2A33A" font-weight="600">Bend 1 · 180° · R 0.33 m</text>
+            <text x="276" y="684">driver</text>
+            <text x="480" y="740">mouth 1.60 × 1.00 m</text>
+            <text x="672" y="440">1.60 m</text>
+            <text x="420" y="150">1.30 m wide · 0.80 m deep</text>
+          </g>
+          <path d="M662,165 L662,705" stroke="#9AA6B2" stroke-width="1"></path>
+          <path d="M255,140 L655,140" stroke="#9AA6B2" stroke-width="1"></path>
+        </svg>
+      </div>
+      <p style="position: absolute; left: 20px; bottom: 16px; margin: 0; color: #9AA6B2; font-size: 12px">Drag the orange handle to move the bend · scroll on it to change the radius · path length stays 1499 mm</p>
+    </main>
+
+    <aside style="width: 380px; box-sizing: border-box; padding: 22px; border-left: 1px solid #2A323D; background: #141920; display: flex; flex-direction: column; gap: 16px">
+      <h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px">Bend 1</h2>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <div style="display: flex; justify-content: space-between"><label for="ang">Angle</label><span style="color: #F2A33A; font-weight: 600">180°</span></div>
+        <input id="ang" type="range" min="0" max="180" value="180">
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <div style="display: flex; justify-content: space-between"><label for="rad">Radius</label><span style="color: #F2A33A; font-weight: 600">0.33 m</span></div>
+        <input id="rad" type="range" min="5" max="60" value="33">
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <div style="display: flex; justify-content: space-between"><label for="pos">Position along path</label><span style="color: #F2A33A; font-weight: 600">0.42 m</span></div>
+        <input id="pos" type="range" min="0" max="150" value="42">
+      </div>
+      <button type="button" style="height: 44px; border-radius: 10px; border: 1px dashed #5B6573; background: transparent; color: #C9D2DC; font: 500 14px Inter, sans-serif">+ Add a bend</button>
+
+      <div style="border-top: 1px solid #2A323D; padding-top: 14px; display: flex; flex-direction: column; gap: 10px">
+        <h3 style="margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: #9AA6B2">Live checks</h3>
+        <div style="display: flex; justify-content: space-between"><span>Area law along path</span><span style="color: #5BD18B; font-weight: 600">within 2 %</span></div>
+        <div style="display: flex; justify-content: space-between"><span>Wall clearance</span><span style="color: #5BD18B; font-weight: 600">ok</span></div>
+        <div style="display: flex; justify-content: space-between"><span>Self-intersection</span><span style="color: #5BD18B; font-weight: 600">none</span></div>
+        <div style="display: flex; justify-content: space-between"><span>Bend reflection risk</span><span style="color: #F2A33A; font-weight: 600">medium above 180 Hz</span></div>
+        <div style="display: flex; justify-content: space-between"><span>Outside size</span><span style="font-weight: 600">1.30 × 1.60 × 0.80 m</span></div>
+        <div style="display: flex; justify-content: space-between"><span>Plywood panels</span><span style="font-weight: 600">14 · about 48 kg</span></div>
+      </div>
+
+      <div style="background: rgba(242,163,58,0.1); border: 1px solid #F2A33A; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px">
+        <span style="font-weight: 600; color: #F2A33A">Sound: needs a 3-D check</span>
+        <span style="color: #C9D2DC; font-size: 13px; line-height: 1.45">The 1-D model cannot see bends, so its curve is unchanged. Run the headless BEM to hear what this bend costs.</span>
+      </div>
+
+      <div style="margin-top: auto; display: flex; gap: 10px">
+        <button type="button" style="flex: 1; height: 44px; border-radius: 10px; border: 0; background: #F2A33A; color: #14110B; font: 600 14px Inter, sans-serif">Save as fold candidate</button>
+        <button type="button" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 14px Inter, sans-serif">Run 3-D</button>
+      </div>
+    </aside>
+  </div>
+</div>
+</body>
+</html>

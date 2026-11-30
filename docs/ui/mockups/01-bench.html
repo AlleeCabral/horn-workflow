@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>HornFlow bench (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#F2A33A}a:hover{color:#FFC36B}
+input[type=range]{accent-color:#F2A33A;width:100%}
+</style>
+</head>
+<body>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #0F1318; color: #E8ECF1; font-family: Inter, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column">
+  <header style="height: 64px; display: flex; align-items: center; gap: 32px; padding: 0 28px; border-bottom: 1px solid #2A323D; background: #12171D">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: 0.5px">Horn<span style="color: #F2A33A">Flow</span></div>
+    <nav aria-label="Main" style="display: flex; gap: 4px">
+      <a href="01-bench.html" style="padding: 10px 16px; border-radius: 8px; background: #F2A33A; color: #14110B; font-weight: 600; text-decoration: none">Bench</a>
+      <a href="02-viewer-bend.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Viewer</a>
+      <a href="#workflow" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Workflow</a>
+      <a href="04-diary.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Diary</a>
+      <a href="05-build-telescoping.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Build</a>
+      <a href="03-sound-at-event.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Sound</a>
+    </nav>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: 12px; color: #9AA6B2">
+      <span>Run</span>
+      <span style="padding: 8px 12px; border: 1px solid #2A323D; border-radius: 8px; color: #E8ECF1">r5 · JBL 1200B · U-fold · 27 Nov 16:49</span>
+    </div>
+  </header>
+
+  <div style="flex: 1; display: flex; min-height: 0">
+    <aside style="width: 340px; box-sizing: border-box; padding: 24px; border-right: 1px solid #2A323D; background: #141920; display: flex; flex-direction: column; gap: 18px">
+      <div style="display: flex; align-items: center; justify-content: space-between">
+        <h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px">Tune</h2>
+        <span style="font-size: 12px; color: #4FC3E8; border: 1px solid #4FC3E8; border-radius: 999px; padding: 3px 10px">live 1-D preview</span>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <div style="display: flex; justify-content: space-between"><label for="fc">Cut-off fc</label><span style="color: #F2A33A; font-weight: 600">62 Hz</span></div>
+        <input id="fc" type="range" min="30" max="120" value="62">
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <div style="display: flex; justify-content: space-between"><label for="len">Path length</label><span style="color: #F2A33A; font-weight: 600">1499 mm</span></div>
+        <input id="len" type="range" min="600" max="3000" value="1499">
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <div style="display: flex; justify-content: space-between"><label for="mouth">Mouth area</label><span style="color: #F2A33A; font-weight: 600">1.60 m²</span></div>
+        <input id="mouth" type="range" min="20" max="300" value="160">
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <div style="display: flex; justify-content: space-between"><label for="throat">Throat diameter</label><span style="color: #F2A33A; font-weight: 600">260 mm</span></div>
+        <input id="throat" type="range" min="80" max="400" value="260">
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <label for="profile">Profile</label>
+        <select id="profile" style="background: #0F1318; color: #E8ECF1; border: 1px solid #2A323D; border-radius: 8px; padding: 10px; font: inherit">
+          <option>Exponential</option><option>Hyperbolic</option><option>Tractrix</option>
+        </select>
+      </div>
+
+      <div style="border-top: 1px solid #2A323D; padding-top: 16px; display: flex; flex-direction: column; gap: 12px">
+        <h3 style="margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: #9AA6B2">Your amplifier</h3>
+        <div style="display: flex; justify-content: space-between"><span>Class D, full power</span><span style="font-weight: 600">300 W · 34.6 V</span></div>
+        <div style="display: flex; justify-content: space-between"><span>DSP high-pass</span><span style="font-weight: 600; color: #5BD18B">38 Hz · 4th order</span></div>
+      </div>
+
+      <div style="margin-top: auto; display: flex; gap: 10px">
+        <button type="button" style="flex: 1; height: 44px; border-radius: 10px; border: 0; background: #F2A33A; color: #14110B; font: 600 14px Inter, sans-serif">Save as new run</button>
+        <button type="button" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 14px Inter, sans-serif">Reset</button>
+      </div>
+    </aside>
+
+    <main style="flex: 1; padding: 24px 28px; display: flex; flex-direction: column; gap: 18px; min-width: 0">
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px">
+        <div style="background: #171C23; border: 1px solid #2A323D; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+          <span style="color: #9AA6B2; font-size: 12px">Mean level 60 to 200 Hz</span>
+          <span style="font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 600">104.5 dB</span>
+          <span style="font-size: 11px; color: #4FC3E8">1-D model · 2.83 V, 1 m</span>
+        </div>
+        <div style="background: #171C23; border: 1px solid #2A323D; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+          <span style="color: #9AA6B2; font-size: 12px">Loudest within Xmax at 300 W</span>
+          <span style="font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 600">121 dB</span>
+          <span style="font-size: 11px; color: #4FC3E8">1-D model · with high-pass</span>
+        </div>
+        <div style="background: #171C23; border: 1px solid #2A323D; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+          <span style="color: #9AA6B2; font-size: 12px">Recommended DSP high-pass</span>
+          <span style="font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 600; color: #5BD18B">38 Hz</span>
+          <span style="font-size: 11px; color: #4FC3E8">1-D model · Butterworth 4th</span>
+        </div>
+        <div style="background: #171C23; border: 1px solid #F2A33A; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+          <span style="color: #9AA6B2; font-size: 12px">3-D check of this design</span>
+          <span style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; color: #F2A33A">Not run yet</span>
+          <a href="#bem" style="font-size: 12px">Run headless BEM (about 2 min)</a>
+        </div>
+      </div>
+
+      <section aria-label="Sound pressure level" style="background: #171C23; border: 1px solid #2A323D; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; align-items: center; gap: 18px">
+          <h3 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 16px">Level at 1 m</h3>
+          <span style="display: flex; align-items: center; gap: 6px; color: #C9D2DC; font-size: 12px"><span style="width: 18px; height: 3px; background: #4FC3E8"></span>this tweak</span>
+          <span style="display: flex; align-items: center; gap: 6px; color: #C9D2DC; font-size: 12px"><span style="width: 18px; height: 0; border-top: 2px dashed #7C8794"></span>ghost: r5 as saved</span>
+          <span style="display: flex; align-items: center; gap: 6px; color: #C9D2DC; font-size: 12px"><span style="width: 18px; height: 10px; background: rgba(242,163,58,0.18)"></span>your band 60 to 200 Hz</span>
+        </div>
+        <svg width="100%" height="230" viewBox="-40 -10 700 250" preserveAspectRatio="none" role="img" aria-label="Level curve: about 104 dB across 60 to 200 Hz, ghost of the saved run slightly lower at the bottom end">
+          <rect x="218.4" y="0" width="239.4" height="200" fill="rgba(242,163,58,0.12)"></rect>
+          <g stroke="#232A33" stroke-width="1">
+            <line x1="0" y1="0" x2="640" y2="0"></line><line x1="0" y1="40" x2="640" y2="40"></line><line x1="0" y1="80" x2="640" y2="80"></line><line x1="0" y1="120" x2="640" y2="120"></line><line x1="0" y1="160" x2="640" y2="160"></line><line x1="0" y1="200" x2="640" y2="200"></line>
+            <line x1="137.8" y1="0" x2="137.8" y2="200"></line><line x1="320" y1="0" x2="320" y2="200"></line><line x1="457.8" y1="0" x2="457.8" y2="200"></line>
+          </g>
+          <polyline fill="none" stroke="#7C8794" stroke-width="2" stroke-dasharray="6 5" points="0,196 80.6,164 137.8,124 182.2,88 218.4,60 249,44 275.6,40 320,44 356.2,36 386.8,48 413.4,38 457.8,44 502.2,56 538.4,72 595.6,88 640,100"></polyline>
+          <polyline fill="none" stroke="#4FC3E8" stroke-width="3" points="0,180 80.6,148 137.8,108 182.2,72 218.4,48 249,36 275.6,44 320,32 356.2,46 386.8,36 413.4,44 457.8,38 502.2,52 538.4,68 595.6,84 640,96"></polyline>
+          <g fill="#9AA6B2" font-size="11" font-family="Inter, sans-serif">
+            <text x="-36" y="4">115</text><text x="-36" y="84">95</text><text x="-36" y="204">65 dB</text>
+            <text x="0" y="222">20</text><text x="130" y="222">40</text><text x="310" y="222">100</text><text x="448" y="222">200</text><text x="615" y="222">500 Hz</text>
+          </g>
+        </svg>
+      </section>
+
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; flex: 1; min-height: 0">
+        <section aria-label="Cone excursion" style="background: #171C23; border: 1px solid #2A323D; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap">
+            <h3 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 16px">Cone travel at 300 W</h3>
+            <span style="display: flex; align-items: center; gap: 6px; color: #C9D2DC; font-size: 12px"><span style="width: 18px; height: 3px; background: #5BD18B"></span>with high-pass</span>
+            <span style="display: flex; align-items: center; gap: 6px; color: #C9D2DC; font-size: 12px"><span style="width: 18px; height: 3px; background: #7C8794"></span>without</span>
+          </div>
+          <svg width="100%" height="180" viewBox="-30 -10 690 190" preserveAspectRatio="none" role="img" aria-label="Without high-pass the cone exceeds Xmax below about 32 Hz; with the 38 Hz high-pass it stays below Xmax everywhere">
+            <line x1="0" y1="30.3" x2="640" y2="30.3" stroke="#FF6B6B" stroke-width="2" stroke-dasharray="8 6"></line>
+            <rect x="0" y="0" width="90" height="30.3" fill="rgba(255,107,107,0.15)"></rect>
+            <polyline fill="none" stroke="#7C8794" stroke-width="2.5" points="44.4,0 80.6,28.6 137.8,68.6 182.2,102.9 218.4,125.7 275.6,137.1 320,141.7 400.6,148.6 457.8,150.9 538.4,154.3 640,156.6"></polyline>
+            <polyline fill="none" stroke="#5BD18B" stroke-width="3" points="0,131.4 80.6,97.1 137.8,82.3 182.2,107.4 218.4,125.7 275.6,137.1 320,141.7 400.6,148.6 457.8,150.9 538.4,154.3 640,156.6"></polyline>
+            <g fill="#9AA6B2" font-size="11" font-family="Inter, sans-serif"><text x="470" y="24" fill="#FF8A8A">Xmax 11.35 mm (one way)</text><text x="0" y="176">20</text><text x="310" y="176">100</text><text x="610" y="176">500 Hz</text></g>
+          </svg>
+          <p style="margin: 0; font-size: 12px; color: #FF8A8A">Without the high-pass the cone passes Xmax below 32 Hz.</p>
+        </section>
+        <section aria-label="Notes on this tweak" style="background: #171C23; border: 1px solid #2A323D; border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+          <h3 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 16px">What changed against r5</h3>
+          <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; color: #C9D2DC; line-height: 1.45">
+            <li>Cut-off 62 Hz (was 66): about +3 dB at 60 Hz.</li>
+            <li>Box grows to 1.30 × 1.60 × 0.80 m.</li>
+            <li>Upper band unchanged within 0.5 dB.</li>
+          </ul>
+          <div style="margin-top: auto; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #9AA6B2">
+            <span>Every number carries its source:</span>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap">
+              <span style="border: 1px solid #9AA6B2; border-radius: 999px; padding: 3px 10px">estimate</span>
+              <span style="border: 1px solid #4FC3E8; color: #4FC3E8; border-radius: 999px; padding: 3px 10px">1-D model</span>
+              <span style="border: 1px solid #F2A33A; color: #F2A33A; border-radius: 999px; padding: 3px 10px">3-D BEM</span>
+              <span style="border: 1px solid #5BD18B; color: #5BD18B; border-radius: 999px; padding: 3px 10px">measured</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>
