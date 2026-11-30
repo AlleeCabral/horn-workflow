@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import shutil
 import sys
 import threading
@@ -1389,13 +1390,16 @@ def test_the_import_notice_comes_from_the_model(project):
 def test_no_post_route_answers_a_500(server):
     """Every route answers, or refuses by name - never with the generic fault.
 
-    This is the guard for a merge that brought a route without its action: the
-    diary branch used to answer 500 on POST /api/variant (review of HORN-57).
+    The list is parsed out of `_handle_post` itself: a route added there without
+    its action (or kept after the action went) is covered without editing this
+    test, and the lower bound stops a broken parse from matching nothing
+    (HORN-74).
     """
     base, _actions_under_test = server
-    for path in ("/api/brief", "/api/brief/freeze", "/api/run", "/api/import",
-                 "/api/preview", "/api/variant", "/api/diary/note", "/api/decision",
-                 "/api/select"):
+    source = (ROOT / "hornflow" / "app" / "server.py").read_text(encoding="utf-8")
+    routes = re.findall(r'(?:el)?if path == "(/api/[^"]+)":', source)
+    assert len(routes) >= 9, routes
+    for path in routes:
         status, body = _post(base, path, {})
         assert status != 500, (path, body)
     # The variant route exists from Task 7 (#33) on: an empty body is a 400 that
