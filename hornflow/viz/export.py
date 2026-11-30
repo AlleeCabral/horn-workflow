@@ -33,6 +33,26 @@ def export_glb(candidate, path) -> Path:
     return gltf.write_glb(build_scene_parts(candidate), path)
 
 
+def render_shell(title: str = "folded horn", *, app_view=None, annotations=None,
+                 glb_b64: str = "") -> str:
+    """The packaged viewer template with the scene and the view model filled in.
+
+    One implementation serves a finished run (``write_viewer``) and the app's
+    first-run page, which has no scene yet (audit U2).  An empty ``glb_b64`` and
+    an empty ``app_view`` mean "nothing to show": the shell hides every tab except
+    Viewer, exactly as before.
+    """
+    tpl = (_VIEWER_DIR / "index.html").read_text(encoding="utf-8")
+    return (tpl.replace("__GLB_B64__", glb_b64)
+               .replace("__TITLE__", title)
+               .replace("__APP_VIEW__", _embedded_json(app_view, annotations)))
+
+
+def viewer_dir() -> Path:
+    """The packaged viewer folder (shell, ``ui/`` and ``vendor/``)."""
+    return _VIEWER_DIR
+
+
 def write_viewer(candidate, out_dir, title: str = "folded horn", app_view=None,
                  annotations=None, glb_source=None) -> dict:
     """Write scene.glb, the self-contained viewer shell and the vendored assets.
@@ -57,10 +77,8 @@ def write_viewer(candidate, out_dir, title: str = "folded horn", app_view=None,
         glb_path = gltf.write_glb(parts, glb_path)
 
     b64 = base64.b64encode(glb_path.read_bytes()).decode("ascii")
-    tpl = (_VIEWER_DIR / "index.html").read_text(encoding="utf-8")
-    html = (tpl.replace("__GLB_B64__", b64)
-               .replace("__TITLE__", title)
-               .replace("__APP_VIEW__", _embedded_json(app_view, annotations)))
+    html = render_shell(title, app_view=app_view, annotations=annotations,
+                        glb_b64=b64)
     viewer = out / "viewer.html"
     viewer.write_text(html, encoding="utf-8")
 

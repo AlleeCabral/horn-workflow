@@ -150,7 +150,8 @@ python3 run_pipeline.py params/horn_jbl_1200b.yaml --out runs
 
 # the app, with a live host: editable brief, real Start run, real import
 python3 -m hornflow.app --run-dir runs/<run_id>          # newest run if omitted
-python3 -m hornflow.app --base params/horn_jbl_1200b.yaml --open   # no run yet
+python3 -m hornflow.app --open                           # no run yet: serve the page
+python3 -m hornflow.app --base params/horn_jbl_1200b.yaml --open   # --base is optional
 
 # the same page, read-only, offline (the GLB is embedded, so file:// works)
 firefox runs/<run_id>/deliverables/viewer/viewer.html

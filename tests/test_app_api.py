@@ -21,11 +21,12 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from hornflow.app.actions import ACCEPT_REASONS, ApiError, safe_under  # noqa: E402
+from hornflow.app.actions import ACCEPT_REASONS, ApiError, AppActions, safe_under  # noqa: E402
 from hornflow.app.brief import BriefStore, slugify, validate_values      # noqa: E402
 from hornflow.app.server import create_server                            # noqa: E402
 from hornflow.app.view import VIEW_SCHEMA                                # noqa: E402
@@ -963,7 +964,148 @@ def test_a_loopback_bind_is_quiet(project, monkeypatch, capsys):
     assert capsys.readouterr().err == ""
 
 
+# --------------------------------------------------------------------------- #
+#  7. the app starts on the right project, and with no runs (audit U1, U2)
+#
+#  The brief used to start from the alphabetically first definition in params/
+#  whatever was on screen, so a user who opened a run and froze a brief built a
+#  different horn.  With no run at all the static route answered a JSON 404, so
+#  a fresh project never reached the questions it has to answer.
+# --------------------------------------------------------------------------- #
+def test_freeze_uses_the_selected_runs_definition(project):
+    """The brief starts from the run on screen, not the first file (U1)."""
+    proj, run_id = project
+    a = AppActions(proj)                     # no --base: the open run decides
+    assert a.run_dir is not None and a.run_dir.name == run_id
+    out = a.freeze(dict(ANSWERS))
+    assert out["ok"] is True, out.get("field_errors")
+    gen = yaml.safe_load(a.brief.generated_path().read_text(encoding="utf-8"))
+    params = yaml.safe_load(
+        (proj / "params" / "horn_jbl_1200b.yaml").read_text(encoding="utf-8"))
+    assert gen["meta"]["project"] == params["meta"]["project"]
+    # 260 mm for the JBL horn, 300 mm for the 80-250 Hz one: this is the check
+    # that the base is the run's definition and not the first name in params/
+    assert gen["horn"]["throat_diameter"] == params["horn"]["throat_diameter"]
+    assert gen["horn"]["throat_diameter"] != 300.0
+
+
+def test_selecting_a_run_switches_the_base_definition(project):
+    """A run selected after startup is the base from then on (U1)."""
+    proj, run_id = project
+    a = AppActions(proj, base_definition=proj / "params" / "horn_80_250Hz.yaml")
+    assert a.brief.base_definition.name == "horn_80_250Hz.yaml"
+    a.select_run(run_id)
+    snapshot = (proj / "runs" / run_id / "inputs" / "definition.yaml").resolve()
+    assert a.brief.base_definition == snapshot
+
+
+def test_two_definitions_and_no_run_is_refused(project):
+    """Two definitions, no run: the app names the choice, it never guesses (U1)."""
+    proj, _ = project
+    store = BriefStore(proj)                 # no --base, params/ has two files
+    assert store.base_definition is None
+    with pytest.raises(ApiError) as info:
+        store.freeze(dict(ANSWERS))
+    assert info.value.code == "base_ambiguous"
+    assert info.value.status == 409
+    assert {Path(c).name for c in info.value.extra["choices"]} == {
+        "horn_80_250Hz.yaml", "horn_jbl_1200b.yaml"}
+
+
+def test_first_run_page_is_served(tmp_path, live_server_factory):
+    """With no runs the packaged shell answers, carrying the first-run view (U2)."""
+    shutil.copytree(ROOT / "params", tmp_path / "params")
+    a = AppActions(tmp_path, base_definition=tmp_path / "params" / "horn_jbl_1200b.yaml")
+    assert a.run_dir is None
+    srv = live_server_factory(a)
+    for path in ("/viewer/viewer.html", "/"):
+        status, body = srv.get_text(path)
+        assert status == 200, path
+        assert '"mode": "first_run"' in body, path
+        assert '"view_schema"' in body, path
+    # the page's own assets come from the package, not from a run
+    status, js = srv.get_text("/viewer/ui/app.js")
+    assert status == 200 and "acc-head" in js
+    status, css = srv.get_text("/viewer/ui/app.css")
+    assert status == 200 and ".acc" in css
+    # anything else is still a structured 404, never a 500
+    status, body = srv.get_text("/nope.html")
+    assert status == 404 and json.loads(body)["error"]["code"] == "not_found"
 
 
 
+
+
+
+# --------------------------------------------------------------------------- #
+#  8. review of #21: a broken run is shown, never fatal; a 1.1 run is not trusted
+# --------------------------------------------------------------------------- #
+def test_a_corrupt_state_does_not_stop_the_app_from_starting(project):
+    """A corrupt newest state must show state_error, not raise at startup (S2)."""
+    proj, run_id = project
+    (proj / "runs" / run_id / "state.json").write_text("{ broken", encoding="utf-8")
+    a = AppActions(proj)                     # no --base and no explicit run
+    assert a.run_dir is not None and a.run_dir.name == run_id
+    v = a.view()
+    assert v["mode"] == "state_error"
+    assert v["error"]["code"] == "state_unreadable"
+
+
+def test_selecting_a_corrupt_run_reports_state_error(project):
+    """``select_run`` used to let ``_StateUnreadable`` escape as a 500."""
+    proj, run_id = project
+    a = AppActions(proj, base_definition=proj / "params" / "horn_jbl_1200b.yaml")
+    (proj / "runs" / run_id / "state.json").write_text("{ broken", encoding="utf-8")
+    out = a.select_run(run_id)               # must not raise
+    assert out["run_id"] == run_id
+    assert a.view()["mode"] == "state_error"
+
+
+def test_a_run_without_a_snapshot_never_moves_the_base_definition(project):
+    """A 1.1 run only records a path, and that path may point anywhere (U1)."""
+    proj, run_id = project
+    old = proj / "runs" / "run_old"
+    old.mkdir()
+    state = json.loads((proj / "runs" / run_id / "state.json").read_text(
+        encoding="utf-8"))
+    state["schema_version"] = "1.1"
+    state["run"].pop("inputs", None)
+    state["run"]["input_path"] = "/etc/hostname"     # exists, outside the project
+    (old / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+    base = (proj / "params" / "horn_jbl_1200b.yaml").resolve()
+    a = AppActions(proj, base_definition=base, run_dir=old)
+    assert a.brief.base_definition == base
+    a.select_run("run_old")
+    assert a.brief.base_definition == base           # the recorded path is ignored
+
+    b = AppActions(proj, run_dir=old)                # no --base at all
+    assert b.brief.base_definition is None           # never /etc/hostname
+
+
+def test_static_responses_declare_charset_once(tmp_path, live_server_factory):
+    """``_send`` appended ``; charset=utf-8`` to a type that already had it."""
+    shutil.copytree(ROOT / "params", tmp_path / "params")
+    a = AppActions(tmp_path, base_definition=tmp_path / "params" / "horn_jbl_1200b.yaml")
+    srv = live_server_factory(a)
+    status, _ = srv.get_text("/")
+    assert status == 200
+    ctype = srv.get_headers("/")["content-type"]
+    assert ctype.count("charset") == 1
+
+
+def test_only_the_shell_and_its_assets_are_served_without_a_run(tmp_path,
+                                                               live_server_factory):
+    """The raw template and the app's folder layout are not URLs (U2 review)."""
+    shutil.copytree(ROOT / "params", tmp_path / "params")
+    a = AppActions(tmp_path, base_definition=tmp_path / "params" / "horn_jbl_1200b.yaml")
+    srv = live_server_factory(a)
+    for path in ("/viewer/", "/viewer/index.html", "/ui/app.js"):
+        status, body = srv.get_text(path)
+        assert status == 404, path
+        assert json.loads(body)["error"]["code"] == "not_found", path
+    status, body = srv.get_text("/viewer/viewer.html")
+    assert status == 200 and '"view_schema"' in body
+    status, js = srv.get_text("/viewer/ui/app.js")
+    assert status == 200 and "acc-head" in js
 

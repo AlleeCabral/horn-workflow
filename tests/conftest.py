@@ -20,6 +20,9 @@ import json
 import os
 import shutil
 import sys
+import threading
+import urllib.error
+import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -30,6 +33,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from hornflow.app.actions import ACCEPT_REASONS, ApiError, AppActions  # noqa: E402
+from hornflow.app.server import create_server                          # noqa: E402
 from hornflow.io.artifacts import atomic_write                          # noqa: E402
 from hornflow.io.state_store import load_state_file                     # noqa: E402
 from hornflow.workflow.orchestrator import run_pipeline                 # noqa: E402
@@ -38,7 +42,7 @@ BASE_DEFINITION = "params/horn_jbl_1200b.yaml"
 BEM_FIXTURES = ROOT / "tests" / "fixtures" / "bem_export"
 BEM_MANIFEST = Path("deliverables") / "bem" / "bem_manifest.json"
 
-__all__ = ["ACCEPT_REASONS", "ApiError", "AppActions", "copy_exports",
+__all__ = ["ACCEPT_REASONS", "ApiError", "AppActions", "copy_exports", "live_server_factory",
            "load_state_file", "project", "pipeline_run", "run_copy", "update_state"]
 
 
@@ -89,6 +93,52 @@ def run_copy(pipeline_run, tmp_path) -> Path:
     dst = tmp_path / "run"
     shutil.copytree(pipeline_run, dst)
     return dst
+
+
+class _LiveServer:
+    """A real server on an ephemeral port plus the one client the tests need."""
+
+    def __init__(self, httpd) -> None:
+        self.httpd = httpd
+        host, port = httpd.server_address[:2]
+        self.base = f"http://{host}:{port}"
+
+    def get_text(self, path: str) -> tuple:
+        """``(status, body)`` for a GET, decoded as UTF-8 (4xx is not raised)."""
+        try:
+            with urllib.request.urlopen(self.base + path, timeout=30) as r:
+                return r.status, r.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read().decode("utf-8", errors="replace")
+
+    def get_headers(self, path: str) -> dict:
+        """The response headers of a GET, lower-cased (4xx included)."""
+        try:
+            with urllib.request.urlopen(self.base + path, timeout=30) as r:
+                return {k.lower(): v for k, v in r.headers.items()}
+        except urllib.error.HTTPError as exc:
+            return {k.lower(): v for k, v in exc.headers.items()}
+
+
+@pytest.fixture
+def live_server_factory():
+    """Start the app's real HTTP server for an ``AppActions`` (port 0 = free).
+
+    The tests that need the socket (the first-run page, the static guard) use
+    this instead of hand-rolling a thread; every server it started is shut down.
+    """
+    started = []
+
+    def factory(actions) -> _LiveServer:
+        httpd = create_server(actions, port=0)
+        started.append(httpd)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        return _LiveServer(httpd)
+
+    yield factory
+    for httpd in started:
+        httpd.shutdown()
+        httpd.server_close()
 
 
 def _actions(project, *, runner=None, run_dir=None) -> AppActions:
