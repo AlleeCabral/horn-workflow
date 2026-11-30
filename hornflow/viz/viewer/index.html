@@ -4,30 +4,33 @@
 <meta charset="utf-8"/>
 <title>hornflow - __TITLE__</title>
 <style>
-  html,body{margin:0;height:100%;font:13px system-ui,sans-serif;background:#14161a;color:#e8e8ea}
+  html,body{margin:0;height:100%;font:13px system-ui,sans-serif;background:var(--bg);color:var(--text)}
   #wrap{display:flex;height:100%}
   #view{flex:1;position:relative}
-  #panel{width:270px;padding:12px;background:#1c1f25;overflow:auto}
+  #panel{width:270px;padding:12px;background:var(--header);overflow:auto}
   h1{font-size:14px;margin:.2em 0 .6em}
   label{display:block;margin:3px 0;cursor:pointer}
-  button{margin:3px 3px 3px 0;padding:4px 8px;background:#2a2f38;color:#e8e8ea;border:1px solid #3a4150;border-radius:4px;cursor:pointer}
-  button:hover{background:#333a45}
-  .dim{color:#9aa3b2}
+  button{margin:3px 3px 3px 0;padding:4px 8px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:4px;cursor:pointer}
+  button:hover{background:rgba(255,255,255,.09)}
+  .dim{color:var(--muted)}
   .swatch{display:inline-block;width:11px;height:11px;margin-right:6px;border-radius:2px;vertical-align:middle}
-  #info{position:absolute;left:10px;bottom:10px;color:#9aa3b2}
-  .badge{background:#2a2f38;border-radius:3px;padding:1px 5px;margin-left:6px;color:#9aa3b2;font-size:11px}
+  #info{position:absolute;left:10px;bottom:10px;color:var(--muted)}
+  .badge{background:var(--panel);border-radius:3px;padding:1px 5px;margin-left:6px;color:var(--muted);font-size:11px}
 </style>
 <link rel="stylesheet" href="ui/app.css"/>
 </head>
 <body>
-<nav id="tabs">
-  <button class="tab active" data-pane="viewer">Viewer</button>
-  <button class="tab" data-pane="workflow">Workflow</button>
-  <button class="tab" data-pane="results">Results</button>
-  <button class="tab" data-pane="bench">Bench</button>
-  <button class="tab" data-pane="diary">Diary</button>
-  <span id="strip"></span>
-</nav>
+<header id="header">
+  <div class="wordmark">Horn<span>Flow</span></div>
+  <nav id="tabs" aria-label="Main">
+    <button class="tab active" data-pane="viewer">Viewer</button>
+    <button class="tab" data-pane="workflow">Workflow</button>
+    <button class="tab" data-pane="results">Results</button>
+    <button class="tab" data-pane="bench">Bench</button>
+    <button class="tab" data-pane="diary">Diary</button>
+    <span id="strip"></span>
+  </nav>
+</header>
 <div id="panes">
 <section class="pane" id="pane-viewer">
 <div id="wrap">
@@ -37,7 +40,7 @@
     <div class="dim" id="meta"></div>
     <div id="legend"></div>
     <div id="stale" class="badge stale" hidden>stale geometry</div>
-    <hr style="border-color:#2a2f38"/>
+    <hr style="border-color:var(--panel)"/>
     <button id="btnTransparent">Transparent</button>
     <button id="btnCut">Cutaway</button>
     <button id="btnReset">Reset view</button>
@@ -73,7 +76,7 @@ const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(devicePixelRatio); renderer.setSize(container.clientWidth, container.clientHeight);
 renderer.localClippingEnabled = true;
 container.appendChild(renderer.domElement);
-const scene = new THREE.Scene(); scene.background = new THREE.Color(0x14161a);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
 const camera = new THREE.PerspectiveCamera(45, container.clientWidth/container.clientHeight, 0.01, 1000);
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x333333, 1.1));
@@ -108,7 +111,7 @@ function mountRoot(root) {
   root.traverse(o => { if(o.isMesh || o.isLine || o.isPoints) meshes.push(o); });
   const legend = document.getElementById('legend');
   meshes.forEach((m, i) => {
-    const col = (m.material && m.material.color) ? '#'+m.material.color.getHexString() : '#888';
+    const col = (m.material && m.material.color) ? '#'+m.material.color.getHexString() : 'var(--muted)';
     const kind = m.isMesh ? 'mesh' : (m.isLine ? 'line' : 'points');
     const el = document.createElement('label');
     el.innerHTML = '<input type="checkbox" checked> <span class="swatch" style="background:'+col+'"></span>'
