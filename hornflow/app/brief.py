@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime as _dt
 import math
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -239,11 +240,76 @@ class BriefStore:
                 continue
             out.append({"name": p.name, "path": str(p.relative_to(self.root))})
         for p in sorted(self.generated.glob("*.yaml")):
+            # A variant's driver copy sits beside it, but it is not a definition
+            # a run may start from (review of HORN-56).
+            if p.stem.endswith("-driver"):
+                continue
             out.append({"name": p.name,
                         "path": str(p.relative_to(self.root)), "generated": True})
         return out
 
     # ----------------------------------------------------------------- freeze
+    def write_variant(self, source_definition, overrides, *, parent_run_id) -> Path:
+        """Write a run's snapshot with ``overrides`` applied, as a new definition.
+
+        The variant is self-contained: the driver the source names is copied
+        beside the variant under a name of its own, so a definition never reads
+        outside its folder and never holds an absolute path.  A ``{file: ...}``
+        mapping keeps its inline values; only ``file`` is replaced.  The name is
+        claimed with an exclusive create, so two tabs never write the same file,
+        and a variant that does not load leaves nothing behind (Phase 1 Task 7,
+        review of HORN-56).
+        """
+        source = Path(source_definition)
+        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+        if not isinstance(raw, dict):
+            raise ValueError(f"{source.name} is not a definition mapping")
+        if overrides is not None and not isinstance(overrides, dict):
+            raise ValueError("overrides must be a mapping of slider name to value")
+        raw = config.apply_overrides(raw, dict(overrides or {}))
+        slug = slugify((raw.get("meta") or {}).get("project") or "variant",
+                       fallback="variant")
+        self.generated.mkdir(parents=True, exist_ok=True)
+        path, n = self._reserve_variant(slug)
+        copied = []
+        try:
+            driver = raw.get("driver")
+            reference = driver.get("file") if isinstance(driver, dict) else driver
+            beside = config.driver_path(source) if reference else None
+            if beside is not None and beside.is_file():
+                driver_name = f"{slug}-v{n}-driver{beside.suffix or '.yaml'}"
+                shutil.copyfile(beside, self.generated / driver_name)
+                copied.append(driver_name)
+                if isinstance(driver, dict):
+                    raw["driver"] = dict(driver, file=driver_name)
+                else:
+                    raw["driver"] = driver_name
+            raw["variant"] = {"parent_run_id": str(parent_run_id),
+                              "overrides": dict(overrides or {})}
+            self._write_yaml(path, raw)
+            config.load(path)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            for name in copied:
+                (self.generated / name).unlink(missing_ok=True)
+            raise
+        return path
+
+    def _reserve_variant(self, slug: str):
+        """Claim ``<slug>-v<n>.yaml`` with an exclusive create, and return it.
+
+        The exists-then-write loop let two tabs choose the same ``n`` and the
+        later write replaced the earlier variant (review of HORN-56).
+        """
+        n = 1
+        while True:
+            path = self.generated / f"{slug}-v{n}.yaml"
+            try:
+                with path.open("x", encoding="utf-8"):
+                    return path, n
+            except FileExistsError:
+                n += 1
+
     def limits(self, values: dict) -> dict:
         """The pipeline limits implied by the brief (only what maps cleanly)."""
         out = {}

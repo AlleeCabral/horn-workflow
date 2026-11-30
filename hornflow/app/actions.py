@@ -515,6 +515,57 @@ class AppActions:
                            "it to end", status=409)
         return _preview(run_dir, state, overrides or {})
 
+    # ---------------------------------------------------------------- variant
+    def save_variant(self, *, run_id, overrides) -> dict:
+        """Save the bench overrides as a new definition and start a run with it.
+
+        The definition is written by the brief store (self-contained, proved
+        loadable with the strict loader), then started through the one
+        allow-listed path, so a variant is an ordinary run: it mints a new id and
+        overwrites nothing (Phase 1 Task 7).
+        """
+        from ..io.state_store import run_input_path
+        from .preview import check_overrides
+
+        run_dir = self._require_run(run_id)
+        try:
+            state = load_state_file(run_dir / "state.json")
+        except (OSError, ValueError) as exc:
+            # An unreadable state is reported, never a 500 (batch A verdict, #30).
+            raise ApiError("state_unreadable",
+                           f"this run's state.json cannot be read: {exc}",
+                           status=409) from None
+        if str((state.run or {}).get("status") or "") == "running":
+            raise ApiError("run_in_progress",
+                           "this run is still being written; save the variant "
+                           "when it ends", status=409)
+        applied = check_overrides(overrides)
+        # Ask the run lock before writing anything: a refused start used to leave
+        # the variant behind in generated/ (review of HORN-56).
+        with self._lock:
+            if self._run.get("state") == "running":
+                raise ApiError("run_in_progress",
+                               "a run is already in flight", status=409)
+        path = self.brief.write_variant(run_input_path(run_dir, state), applied,
+                                        parent_run_id=run_dir.name)
+        try:
+            started = self.start_run(definition=path.name)
+        except ApiError:
+            # start_run re-checks under the lock, so it can still refuse; the
+            # definition must not survive a refusal.
+            self._remove_variant(path)
+            raise
+        return {"definition": str(path.relative_to(self.root)), "run": started}
+
+    def _remove_variant(self, path: Path) -> None:
+        """Delete a variant definition and the driver copy written beside it."""
+        stem = path.with_suffix("")
+        for candidate in [path, *sorted(path.parent.glob(stem.name + "-driver.*"))]:
+            try:
+                candidate.unlink()
+            except FileNotFoundError:
+                pass
+
     # ----------------------------------------------------------------- diary
     def diary(self) -> dict:
         """The Design Diary: every run, and the newest completed run's card."""

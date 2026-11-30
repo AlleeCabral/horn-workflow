@@ -56,11 +56,15 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "environment": {"platform", "ath_exe", "wine_prefix", "gmsh_cmd",
                     "gnuplot_path", "akabak_exe", "output_root"},
     "output": {"dir", "csv", "plots", "report_md"},
+    # A bench variant is a run's snapshot with slider overrides applied; the
+    # block records where it came from and is otherwise unused (Phase 1 Task 7).
+    "variant": {"parent_run_id", "overrides"},
 }
 
 # top level sections; "brief" is written by the app and "sweep" holds parameter
 # paths as keys, so both are free-form records rather than key sets
-TOP_LEVEL = {name.split(".")[0] for name in KNOWN_KEYS} | {"brief", "sweep"}
+TOP_LEVEL = ({name.split(".")[0] for name in KNOWN_KEYS}
+             | {"brief", "sweep", "variant"})
 
 # numbers that must be strictly positive
 POSITIVE = {
