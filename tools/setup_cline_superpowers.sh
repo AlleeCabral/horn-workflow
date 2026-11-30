@@ -13,6 +13,13 @@ mkdir -p "$root/.cline/skills"
 cp -r "$tmp/superpowers/skills/"* "$root/.cline/skills/"
 git -C "$tmp/superpowers" rev-parse --short HEAD > "$root/.cline/skills/.superpowers-version"
 
+# Project skills live in docs/skills/<name>/SKILL.md and are copied on top, so a
+# name clash loses to the project's own copy.
+for dir in "$root"/docs/skills/*/; do
+  [ -d "$dir" ] || continue
+  cp -r "$dir" "$root/.cline/skills/"
+done
+
 echo "Installed skills:"
 ls -1 "$root/.cline/skills"
 echo "superpowers commit: $(cat "$root/.cline/skills/.superpowers-version")"
