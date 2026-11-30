@@ -351,10 +351,10 @@ def _dump_dom(url, budget=4000):
     return res.stdout
 
 
-def _dom(html_path, tab="workflow"):
+def _dom(html_path, tab="workflow", budget=4000):
     from urllib.parse import quote
 
-    return _dump_dom("file://" + quote(str(html_path)) + "?tab=" + tab)
+    return _dump_dom("file://" + quote(str(html_path)) + "?tab=" + tab, budget)
 
 
 def _skip_without_browser():
@@ -559,31 +559,6 @@ def _preview_body(mean):
     }
 
 
-def _preview_script(first, second, waits):
-    import json as _json
-
-    return """(function () {
-  var n = 0;
-  var bodies = [%s, %s];
-  var waits = %s;
-  window.fetch = function (url) {
-    if (String(url).indexOf('/api/preview') === 0) {
-      var mine = n; n += 1;
-      return new Promise(function (res) {
-        setTimeout(function () {
-          res({ ok: true, status: 200, json: function () {
-            return Promise.resolve(bodies[mine]); } });
-        }, waits[mine]);
-      });
-    }
-    return Promise.resolve({ ok: false, status: 404, json: function () {
-      return Promise.resolve({}); } });
-  };
-  setTimeout(function () { window.HornflowBench.set('horn.length', 1500); }, 200);
-  setTimeout(function () { window.HornflowBench.set('horn.length', 1700); }, 500);
-}());""" % (_json.dumps(first), _json.dumps(second), _json.dumps(waits))
-
-
 def _local_view(pipeline_run):
     from hornflow.io.state_store import load_state_file
 
@@ -684,27 +659,64 @@ def test_bench_resets_overrides_and_the_preview_on_a_run_change(tmp_path,
     assert 'value="1800"' in pane
 
 
+def _stale_script(older, newer):
+    """Two preview requests whose answers arrive out of order, by construction.
+
+    The older answer is released only once the newer one is on its way, so the
+    test cannot pass by never delivering it (a slow machine used to decide).
+    """
+    import json as _json
+
+    return """(function () {
+  var older = %s, newer = %s;
+  var n = 0, releaseOlder = null;
+  function reply(body) {
+    return { ok: true, status: 200, json: function () {
+      return Promise.resolve(body); } };
+  }
+  window.fetch = function (url) {
+    if (String(url).indexOf('/api/preview') === 0) {
+      var mine = n; n += 1;
+      if (mine === 0) {
+        return new Promise(function (res) {
+          releaseOlder = function () { res(reply(older)); };
+        });
+      }
+      return Promise.resolve(reply(newer)).then(function (r) {
+        setTimeout(function () { if (releaseOlder) { releaseOlder(); } }, 0);
+        return r;
+      });
+    }
+    return Promise.resolve({ ok: false, status: 404, json: function () {
+      return Promise.resolve({}); } });
+  };
+  setTimeout(function () { window.HornflowBench.set('horn.length', 1500); }, 200);
+  setTimeout(function () { window.HornflowBench.set('horn.length', 1700); }, 500);
+}());""" % (_json.dumps(older), _json.dumps(newer))
+
+
 def test_bench_ignores_stale_preview_responses(tmp_path, pipeline_run):
     _skip_without_browser()
-    view = _local_view(pipeline_run)
-    html = _render_with(tmp_path, view,
-                        _preview_script(_preview_body(111.0),
-                                        _preview_body(222.0), [900, 20]))
-    pane = _rendered_pane(_dom(html, tab="bench"), "pane-bench")
+    script = _stale_script(_preview_body(111.0), _preview_body(222.0))
+    # Two debounced requests and a released answer: the page needs virtual time
+    # for all three, and a loaded machine gets it only with a wider budget.
+    pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
+                                           script), tab="bench", budget=15000),
+                          "pane-bench")
     assert "mean 222.0 dB" in pane
     assert "mean 111.0 dB" not in pane
 
 
 def test_bench_draws_ghost_and_live_curve(tmp_path, pipeline_run):
     _skip_without_browser()
-    view = _local_view(pipeline_run)
-    html = _render_with(tmp_path, view,
-                        _preview_script(_preview_body(120.0),
-                                        _preview_body(120.0), [20, 900]))
-    pane = _rendered_pane(_dom(html, tab="bench"), "pane-bench")
+    # One immediate answer: the ghost is drawn from the start, the live curve
+    # arrives with the first preview.
+    script = _bench_fetch_script(_preview_body(120.0), action=DRAG_LENGTH)
+    pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
+                                           script), tab="bench"), "pane-bench")
     assert "chart-line ghost" in pane
     assert "chart-line solid model" in pane
-    assert "Bench" in pane or "saved run" in pane
+    assert "saved run" in pane or "preview" in pane
 
 
 def test_bench_is_read_only_in_static_mode(tmp_path):
