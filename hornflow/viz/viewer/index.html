@@ -121,8 +121,21 @@ new THREE.GLTFLoader().parse(b64ToArrayBuffer(B64),
   '', (gltf) => mountRoot(gltf.scene),
   (err) => { document.getElementById('info').textContent = 'GLB parse error: ' + err; });
 
-// The geometry belongs to a run (HORN-65). app.js calls reload() when the run on
-// screen changes; the camera is not reframed and the stale chip is the page's.
+// The geometry belongs to a run (HORN-65).  Its URL comes from the view, which
+// names the page and the scene relative to the run's deliverables folder; the
+// page resolves the scene against its own location, because a relative
+// 'viewer/scene.glb' from a page already inside 'viewer/' was one folder too
+// deep (404, review of HORN-55).
+function sceneUrl() {
+  const viewer = ((window.HornflowView || {}).viewer) || {};
+  const html = viewer.html || 'viewer/viewer.html';
+  const scene = viewer.scene || 'viewer/scene.glb';
+  const path = window.location.pathname || '';
+  const cut = path.lastIndexOf('/' + html);
+  return (cut >= 0 ? path.slice(0, cut + 1) : '') + scene;
+}
+
+let sceneWanted = null;
 window.HornflowScene = {
   runId: (function () {
     try {
@@ -131,16 +144,21 @@ window.HornflowScene = {
       return (v.run || {}).run_id || null;
     } catch (e) { return null; }
   })(),
-  sceneUrl: 'viewer/scene.glb',
+  url: function () { return sceneUrl(); },
   reload: function (runId) {
-    const url = this.sceneUrl + '?run=' + encodeURIComponent(String(runId));
+    const wanted = String(runId);
+    sceneWanted = wanted;
+    const url = sceneUrl() + '?run=' + encodeURIComponent(wanted);
     return fetch(url, { cache: 'no-store', credentials: 'same-origin' })
       .then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); } return r.arrayBuffer(); })
       .then(function (buf) {
         return new Promise(function (resolve, reject) {
           new THREE.GLTFLoader().parse(buf, '', function (gltf) {
+            // A scene that answers a run nobody asks for any more is dropped:
+            // mounting it would put old geometry under the new numbers.
+            if (sceneWanted !== wanted) { resolve(); return; }
             mountRoot(gltf.scene);
-            window.HornflowScene.runId = runId;
+            window.HornflowScene.runId = wanted;
             resolve();
           }, reject);
         });

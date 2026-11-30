@@ -777,6 +777,43 @@ def _decided(state: dict) -> bool:
 
 
 
+def _winner_note(scored: list, winner: str | None) -> str:
+    """The one sentence the Results tab prints about the winner (or the absence).
+
+    A tie and "nothing feasible" are different findings, and the report already
+    words them differently, so the page reads this instead of hard-coding the
+    tie sentence for both (review of HORN-54).
+    """
+    from ..architecture import registry as _registry
+
+    feasible = [row for row in scored if row.get("feasible")]
+    if winner:
+        name = next((row.get("display_name") or row.get("architecture_id")
+                     for row in scored
+                     if row.get("architecture_id") == winner), winner)
+        return f"Decisive winner: {name}"
+    if not scored:
+        return "No architecture was scored yet."
+    if not feasible:
+        return (f"No feasible candidate: all {len(scored)} scored "
+                f"architecture{'s' if len(scored) != 1 else ''} were infeasible.")
+
+    def raw(row):
+        value = row.get("raw_score", row.get("score"))
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return 0.0
+        return number if number == number else 0.0
+
+    top = sorted(feasible, key=lambda row: -raw(row))[:2]
+    names = [row.get("display_name") or row.get("architecture_id") for row in top]
+    first, second = names[0], (names[1] if len(names) > 1 else names[0])
+    return (f"No acoustic winner: {first} and {second} score within "
+            f"{_registry.TIE_TOLERANCE_POINTS:g} points; the order shown is "
+            "preference only.")
+
+
 def _tables(state: dict) -> dict:
     """The tables the Results tab renders, computed by the model (Task 5).
 
@@ -813,6 +850,7 @@ def _tables(state: dict) -> dict:
             "note": ("the lever had no effect" if no_effect else None),
         })
     return {"architecture": rows, "decisive_winner": winner,
+            "winner_note": _winner_note(scored, winner),
             "sensitivity": sensitivity}
 
 
@@ -1115,6 +1153,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
              # POST /api/variant exists from Task 7 (HORN-56) on, so the page can
              # offer saving a variant as a new run (HORN-55, HORN-56).
              "can_save_variant": True}
+
 
     return {
         "view_schema": VIEW_SCHEMA,

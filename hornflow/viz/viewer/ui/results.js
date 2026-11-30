@@ -26,6 +26,23 @@
     return Number(v).toFixed(digits === undefined ? 1 : digits);
   }
 
+  // The chip class keys on the model's evidence label, never on the badge
+  // wording: two labels may print the same short text, and a renamed badge must
+  // not silently change what the colour claims (review of HORN-54).
+  var EVIDENCE_CLASS = {
+    MEASURED: 'validated',
+    BEM_SIMULATION: 'validated',
+    FEM_SIMULATION: 'validated',
+    ONE_DIMENSIONAL_SIMULATION: 'running',
+    ANALYTICAL_ESTIMATE: 'optional',
+    STRUCTURAL_SCREENING: 'optional',
+    USER_INPUT: 'optional'
+  };
+
+  function evidenceClass(evidence) {
+    return EVIDENCE_CLASS[evidence] || 'optional';
+  }
+
   function tiles(view) {
     var wrap = el('div', { class: 'tiles' });
     (view.headline || []).forEach(function (item) {
@@ -33,8 +50,7 @@
         el('div', { class: 'tile-label', text: item.label || '' }),
         el('div', { class: 'tile-value', text: num(item.value, 1) }),
         el('div', { class: 'tile-unit', text: item.unit || '' }),
-        el('span', { class: 'chip ' + (item.badge === '3-D BEM' ? 'validated'
-                                      : item.badge === 'measured' ? 'ok' : 'optional'),
+        el('span', { class: 'chip ' + evidenceClass(item.evidence),
                      text: item.badge || '' }),
         el('div', { class: 'muted', text: item.detail || '' })
       ]));
@@ -60,10 +76,12 @@
     var x = c.f_hz || [];
     wrap.appendChild(chartBlock('On-axis level (dB)', {
       x: x, xLog: true, band: c.band_hz,
+      xLabel: 'Frequency (Hz)', yLabel: 'Level (dB)',
       series: [{ name: '1-D model', y: c.spl_db, style: 'solid', tone: 'model' }]
     }));
     wrap.appendChild(chartBlock('|Ze| (ohm)', {
       x: x, xLog: true,
+      xLabel: 'Frequency (Hz)', yLabel: '|Ze| (ohm)',
       series: [{ name: 'impedance', y: c.impedance_ohm, style: 'solid',
                  tone: 'model' }]
     }));
@@ -74,7 +92,9 @@
                     y: c.excursion_peak_hp_mm, style: 'dashed', tone: 'highpass' });
     }
     wrap.appendChild(chartBlock('One-way peak travel (mm)', {
-      x: x, xLog: true, band: c.band_hz, series: series,
+      x: x, xLog: true, band: c.band_hz,
+      xLabel: 'Frequency (Hz)', yLabel: 'One-way peak travel (mm)',
+      series: series,
       hLines: [{ y: c.xmax_one_way_peak_mm, label: 'Xmax', tone: 'xmax' }]
     }));
     return wrap;
@@ -87,12 +107,12 @@
     var wrap = el('div', { class: 'table-box' }, []);
     wrap.appendChild(el('div', { class: 'chart-title',
                                  text: 'Architecture comparison' }));
-    if (tables.decisive_winner === null || tables.decisive_winner === undefined) {
-      wrap.appendChild(el('div', { class: 'muted no-winner',
-                                   text: 'No acoustic winner' }));
-    } else {
-      wrap.appendChild(el('div', { class: 'muted',
-                                   text: 'Decisive winner: ' + tables.decisive_winner }));
+    // The sentence is the model's (tables.winner_note): a tie and "nothing
+    // feasible" read differently, and neither is the page's invention.
+    if (tables.winner_note) {
+      wrap.appendChild(el('div', { class: 'muted'
+                                    + (tables.decisive_winner ? '' : ' no-winner'),
+                                   text: tables.winner_note }));
     }
     var table = el('table', { class: 'tbl' }, [
       el('tr', {}, [el('th', { text: 'architecture' }),
