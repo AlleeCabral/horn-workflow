@@ -1,53 +1,43 @@
 # HornFlow project rules
 
 ## Where things are
-
-- **Design spec:** `docs/superpowers/specs/2026-11-26-hornflow-roadmap-design.md`.
-- **Roadmap (all phases):** `docs/superpowers/plans/2026-11-26-hornflow-roadmap.md`.
-- **Phase 0 plan (detailed, ready):** `docs/superpowers/plans/2026-11-26-phase0-trustworthy-core.md`.
-- **Audit (finding IDs such as S1, P3, B2):** `docs/audit/2026-11-26-hornflow-audit.md`.
-- **Handoff and start prompt:** `docs/cline/HANDOFF.md`.
+- Spec `docs/superpowers/specs/2026-11-26-hornflow-roadmap-design.md`, plans and roadmap
+  `docs/superpowers/plans/`, audit (`S1`, `P3`, `B2`) `docs/audit/2026-11-26-hornflow-audit.md`.
+- Status lives in Jira, project HORN, and nowhere else. `HANDOFF.md`, untracked, is at most
+  30 lines: the next step and the open pull requests. `docs/archive/history.md` is history; do
+  not add to it. A phase ledger is local while the phase is open and copied into
+  `docs/superpowers/plans/` when it closes: it records why, never what is left to do.
 
 ## One task = one Jira issue = one branch = one pull request
+- Issue first, then branch `<type>/HORN-<n>-<slug>` from the latest `main` (or from the branch
+  it depends on, and say so in the pull request).
+- The commit subject starts with that key; `.githooks/commit-msg` refuses a subject whose key
+  names another task.
+- The pull request title starts with the key, and its body follows
+  `.github/pull_request_template.md`, linking the issue and the plan task. Jira moves
+  In Progress, then In Review, then Done.
+- Never commit to `main` (`.githooks/pre-commit`). Enable both with
+  `git config core.hooksPath .githooks`.
 
-- Every plan task has a Jira issue in project **HORN**. Create it before the branch if it is missing.
-- Branch name: `<type>/HORN-<n>-<short-slug>`, where type is `fix`, `feat`, `docs`, `test` or `chore`. Example: `test/HORN-12-run-fixture`.
-- Branch from the latest `main`. When a task depends on an unmerged earlier task, branch from that task's branch and say so in the pull request.
-- Every commit message starts with the issue key: `HORN-12 test: self-contained run fixture`.
-- The pull request title starts with the issue key. The body links the Jira issue and the plan task, and fills `.github/pull_request_template.md`.
-- Move the Jira issue to In Progress when the branch is created, to In Review when the pull request opens, and to Done when it merges.
-- Never commit to `main` (the `.githooks/pre-commit` hook enforces this; enable it with `git config core.hooksPath .githooks`).
+## Checks
+- `tools/check.sh --fast` while working: preflight, then the tests that touch your modules.
+- `tools/check.sh` once before the push: theory, preflight, the whole suite. Run
+  `tools/revert_proof.py` too; it reverts the production diff and names any new test that
+  still passes.
+- `.venv/bin/python3`, never the system interpreter. A command that runs over 30 s goes in
+  the background (`nohup ... > /tmp/x.log &`) and you read the log back; short commands are
+  read from the command itself. Never wait for CI: push, open the pull request, read CI at
+  the batch boundary. Reports are at most 10 lines.
+- A fresh Cline task starts each batch; `HANDOFF.md` and Jira carry the state.
 
-## Logins and connections
+## Logins
+Never guess or skip a credential: stop and ask the owner, then wait. Never write a token
+anywhere.
 
-Never guess or skip credentials. When a step needs GitHub, Atlassian, an MCP server or any other login, **stop and ask the user to do it**, with exact instructions. Then wait.
+## Conventions (spec, Global Constraints)
+- rms/peak and Xmax only through `hornflow/domain/excursion.py`; `state.json` writes only
+  through `hornflow/io/state_store.py`; the browser renders what the view model emits and
+  computes no completion, verdict or physics.
+- No new production dependencies (optional ones in `requirements-optional.txt`, imported
+  lazily). No absolute paths in code or generated files. No em dashes or en dashes.
 
-Never write tokens into files, commits, rules or chat.
-
-## Tests
-
-- **Full suite:** `tools/check.sh` (theory checks, then pytest; non-zero on failure).
-- **Single test:** `.venv/bin/python3 -m pytest tests/<file>.py::<test> -q`.
-- **Baseline before Phase 0:** 147/147 theory checks; pytest 198 passed, 34 errors, all in `tests/test_app_api.py` (missing `runs/`). Phase 0 Task 1 fixes those errors.
-- Paste real command output before claiming a task is done.
-
-## Speed rules (owner, 2026-11-30)
-
-- Always run Python as `.venv/bin/python3`; never the system interpreter.
-- Red/green: run only the tests you touched (`-k ...`).
-- The full suite runs once, right before the push, and only through `tools/check.sh`.
-- Never redirect command output to files; read it back from the command.
-- Never sleep-wait for CI: push, open the PR, keep working, read CI at batch time.
-- Do not re-read files you already read in this session.
-- A fresh Cline task starts at each batch boundary; `HANDOFF.md` and the ledger carry the state.
-- Status reports are at most 10 lines.
-
-
-## Conventions (from the spec's Global Constraints)
-
-- All rms/peak and Xmax conversions go through `hornflow/domain/excursion.py`.
-- All `state.json` writes go through `hornflow/io/state_store.py`.
-- The browser never computes completion, verdicts or physics; the Python model does.
-- No new production dependencies. Optional ones go in `requirements-optional.txt` and are imported lazily.
-- No absolute paths in code or generated files.
-- Generated report and UI text uses no em dashes or en dashes.

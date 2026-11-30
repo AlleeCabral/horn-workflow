@@ -23,7 +23,7 @@ htmlcov/
 # unpacked into AKABAK/ for the manual GUI solve.  It is third-party software
 # redistributed by RDTeam, not part of this project, and far too large for git.
 # Keep it on disk; the pipeline only needs its path (params/environment.akabak_exe).
-# See history.md section 0 and docs/migration-notes.md.
+# See docs/archive/history.md section 0 and docs/migration-notes.md.
 AKABAK/
 
 # --- editor / OS noise ------------------------------------------------------

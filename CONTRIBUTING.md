@@ -79,16 +79,23 @@ Rules:
 ## Before you push
 
 ```bash
-tools/check.sh                     # physics checks, then the test suite
+tools/check.sh --fast              # preflight, then only the tests your change touches
+tools/check.sh                     # preflight, the physics checks, then the whole suite
+tools/revert_proof.py              # revert the production diff; name any new test that still passes
 ```
 
-It exits non zero if either fails, and it must pass on the branch tip. Paste its real
-output into the pull request; `theory: 152/152 checks passed` and the pytest line are
-what a green run looks like.
+`tools/check.sh` exits non zero if anything fails, and it must pass on the branch tip.
+Paste its real output into the pull request; `theory: 152/152 checks passed` and the
+pytest line are what a green run looks like.
+
+`tools/revert_proof.py` is the honest check on the other half of a fix: it puts the
+production files back to their state on `main`, runs the tests the branch adds, and
+prints every one that passed anyway. A test that passes without the change proves
+nothing, and a reviewer would say so.
 
 **Do not weaken a numerical tolerance to make a test pass** — if a tolerance looks
 wrong, fix the premise and say so in the commit body (see the `%.10g` duplicate-grid
-case in `history.md`).
+case in `docs/archive/history.md`).
 
 If you touch the acoustic core, `tests/test_baseline.py` must still match the frozen
 JBL numbers byte-for-byte.
@@ -113,17 +120,21 @@ their sha256.
 
 ## The working documents
 
-Four files carry the project's memory; keep them current in the same PR as the
-change they describe:
+Three files carry the project's memory, and the board carries its state:
 
 | file | role |
 |---|---|
-| `history.md` | run-book: commands, paths, ground rules, and a dated session entry per change |
-| `docs/cline/HANDOFF.md` | the prompt to resume work in a fresh session |
-| `docs/adr.md` | architecture decisions (problem → alternatives → decision → consequences → validation) |
+| `HANDOFF.md` (untracked) | at most 30 lines: the next step, and the pull requests that are open |
+| `docs/adr.md` | architecture decisions (problem, alternatives, decision, consequences, validation) |
 | `docs/migration-notes.md` | layout, run map, and what is deliberately deferred |
 
-A change that alters behaviour without touching one of these is incomplete.
+Status is Jira, project HORN: one issue per task, In Progress, then In Review, then Done.
+The session log is archived in `docs/archive/history.md` and is not added to. A phase ledger
+is local while the phase is open and copied into `docs/superpowers/plans/` when it closes;
+it records the rulings, not the status.
+
+A change that alters behaviour without updating the decision record it touches is incomplete.
+
 
 ## Dependencies
 

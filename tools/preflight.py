@@ -1,0 +1,174 @@
+"""Repository invariants that a review keeps finding by hand.
+
+Each rule is here because the same class of finding came back more than once; the
+counts are in `.superpowers/sdd/process-review.md`.  A rule is a script, not a
+paragraph in `.clinerules`, so it cannot be forgotten and it costs nothing to run.
+
+  paths     a reference to a file that was renamed or moved.  Two sessions of
+            notes cite `.github/workflows/checks.yml`; the file is `ci.yml`.
+  counts    the theory-check line in the documents an agent reads every batch.
+            They said `147/147` for a whole phase after the suite reached 152.
+  dashes    generated report and UI text uses no em dash and no en dash.
+  absolute  no absolute path in code or generated files.  This was HORN-66:
+            four writers, 21 sites, and a task of its own.
+  plotting  the app and workflow layers import no plotting library.  A
+            process-global matplotlib figure is why HORN-63 needed a lock.
+  colours   the viewer's colours live in `app.css`; a hex literal in a script is
+            a colour outside the one file that owns them.
+
+Usage:
+    tools/preflight.py                  exit 1 if any rule breaks
+    HORNFLOW_THEORY_LINE="theory: 152/152 checks passed" tools/preflight.py
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# The documents an agent reads at the start of every batch, plus the template
+# every pull request is written from.  These must be true today.  The plans, the
+# audit, the closed-phase ledgers and `docs/archive/` are frozen history: they keep
+# the paths and the numbers they were written with.
+LIVE_DOCS = (".clinerules/", ".github/", "README.md", "CONTRIBUTING.md",
+             "docs/cline/", "HANDOFF.md")
+
+SOURCE_SUFFIXES = (".py", ".js", ".css", ".html")
+
+PATH_TOKEN = re.compile(r"`([^`\s]+)`")
+THEORY_CLAIM = re.compile(r"(\d+)/(\d+) (?:checks|theory)")
+HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}\b")
+ABS_PATH = re.compile(r"/home/|/Users/|[A-Z]:\\\\")  # preflight:ignore the rule's own pattern
+
+# Anything the pipeline or a test writes; a mention of it is not a broken path.
+GENERATED = ("runs/", "results/", "deliverables/", ".hornflow/", ".superpowers/",
+             ".cline/", ".venv/", "AKABAK/")
+
+
+def tracked_files() -> list[str]:
+    out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True,
+                         text=True, check=True).stdout
+    return [line for line in out.splitlines() if line]
+
+
+def _skip(path: str) -> bool:
+    return "/vendor/" in path or path.startswith("tests/fixtures/")
+
+
+def _lines(name: str):
+    text = (ROOT / name).read_text(encoding="utf-8", errors="replace")
+    return enumerate(text.splitlines(), 1)
+
+
+
+def rule_paths(files: list[str]) -> list[str]:
+    bad = []
+    for name in files:
+        if not name.endswith(".md") or not name.startswith(LIVE_DOCS):
+            continue
+        for number, row in _lines(name):
+            for token in PATH_TOKEN.findall(row):
+                if not _looks_like_a_path(token):
+                    continue
+                if not (ROOT / token).exists():
+                    bad.append(f"{name}:{number}: `{token}` does not exist")
+    return bad
+
+
+def _looks_like_a_path(token: str) -> bool:
+    if "/" not in token or token.startswith(GENERATED):
+        return False
+    if token.startswith(("http", "~", "/", "$", "git@", "<", "#")) or "*" in token:
+        return False
+    token = token.split("#")[0]
+    token = re.sub(r":\d+$", "", token)
+    return bool(re.search(r"\.[A-Za-z0-9]{1,6}$", token))
+
+
+def rule_counts(files: list[str]) -> list[str]:
+    line = os.environ.get("HORNFLOW_THEORY_LINE", "").strip()
+    actual = THEORY_CLAIM.search(line)
+    if not actual:
+        return []                  # nothing to compare against; check.sh sets it
+    want = f"{actual.group(1)}/{actual.group(2)}"
+    bad = []
+    for name in files:
+        if not name.endswith(".md") or not name.startswith(LIVE_DOCS):
+            continue
+        for number, row in _lines(name):
+            for found in THEORY_CLAIM.finditer(row):
+                got = f"{found.group(1)}/{found.group(2)}"
+                if got != want:
+                    bad.append(f"{name}:{number}: says {got}, the suite is {want}")
+    return bad
+
+
+def rule_dashes(files: list[str]) -> list[str]:
+    return _scan(files,
+                 lambda p: p.startswith("hornflow/") and p.endswith(SOURCE_SUFFIXES),
+                 lambda row: "\u2014" in row or "\u2013" in row,
+                 "an em or en dash")
+
+
+def rule_absolute(files: list[str]) -> list[str]:
+    suffixes = SOURCE_SUFFIXES + (".yaml", ".yml")
+    return _scan(files,
+                 lambda p: p.endswith(suffixes)
+                 and not p.startswith(("docs/", "tests/")),
+                 lambda row: bool(ABS_PATH.search(row)), "an absolute path")
+
+
+def rule_plotting(files: list[str]) -> list[str]:
+    layers = ("hornflow/app/", "hornflow/domain/", "hornflow/io/",
+              "hornflow/workflow/")
+    return _scan(files, lambda p: p.startswith(layers) and p.endswith(".py"),
+                 lambda row: "matplotlib" in row and "import" in row,
+                 "matplotlib imported here")
+
+
+def rule_colours(files: list[str]) -> list[str]:
+    return _scan(files,
+                 lambda p: p.startswith("hornflow/viz/viewer/")
+                 and p.endswith(".js"),
+                 lambda row: bool(HEX_COLOUR.search(row)),
+                 "a hex colour literal")
+
+
+def _scan(files: list[str], wanted, hit, label: str) -> list[str]:
+    bad = []
+    for name in files:
+        if _skip(name) or not wanted(name):
+            continue
+        for number, row in _lines(name):
+            if "preflight:ignore" in row:
+                continue
+            if hit(row):
+                bad.append(f"{name}:{number}: {label}: {row.strip()[:80]}")
+    return bad
+
+
+def main() -> int:
+    files = tracked_files()
+    checks = (("paths", rule_paths), ("counts", rule_counts),
+              ("dashes", rule_dashes), ("absolute", rule_absolute),
+              ("plotting", rule_plotting), ("colours", rule_colours))
+    failed = 0
+    for name, check in checks:
+        found = check(files)
+        for line in found:
+            print(f"preflight: {name}: {line}")
+        failed += len(found)
+    if failed:
+        print(f"preflight: {failed} violation(s) in {len(checks)} rules")
+        return 1
+    print(f"preflight: ok ({len(checks)} rules, {len(files)} tracked files)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
