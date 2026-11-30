@@ -25,7 +25,9 @@ def build_parser() -> argparse.ArgumentParser:
         prog="hornflow.cli",
         description="Run the gated folded-horn design pipeline (deterministic, "
                     "state-driven, artifact-producing).")
-    p.add_argument("definition", help="path to the YAML definition file")
+    p.add_argument("definition", nargs="?",
+                   help="path to the YAML definition file (not needed with "
+                        "--bem-import: the run is found from the export folder)")
     p.add_argument("--out", default="runs", help="run root directory (default: runs)")
     p.add_argument("--wall-mm", type=float, default=18.0, help="wall thickness [mm]")
     p.add_argument("--min-bend-radius-m", type=float, default=0.0,
@@ -71,7 +73,8 @@ def overall_line(summary: dict) -> str:
 
 def main(argv=None) -> int:
 
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     limits = {
         "wall_mm": args.wall_mm,
         "min_bend_radius_m": args.min_bend_radius_m,
@@ -151,6 +154,8 @@ def main(argv=None) -> int:
         print(f"  report: {res['report']}")
         return 0 if v["passed"] else 1
 
+    if not args.definition:
+        parser.error("a definition path is required unless --bem-import is given")
     try:
         summary = run_pipeline(args.definition, out_root=args.out, limits=limits,
                                progress=progress)
