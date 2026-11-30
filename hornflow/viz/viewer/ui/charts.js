@@ -99,7 +99,8 @@
     var log = !!spec.xLog;
     var svg = el('svg', { class: 'chart', viewBox: '0 0 ' + W + ' ' + H,
                           role: 'img',
-                          'aria-label': spec.yLabel || 'chart' });
+                          'aria-label': ((spec.yLabel || 'chart') + ' vs ' +
+                                         (spec.xLabel || 'frequency')) });
     var xlo = x.length ? x[0] : 0, xhi = x.length ? x[x.length - 1] : 1;
     var ye = extent(series.concat([{ y: (spec.hLines || []).map(function (l) {
       return l.y;
@@ -147,6 +148,16 @@
       text(svg, { class: 'chart-label', x: W - RIGHT, y: py - 4,
                   'text-anchor': 'end' }, h.label || '');
     });
+
+    // Axis titles come from the page, never from a unit guessed here.
+    if (spec.xLabel) {
+      text(svg, { class: 'chart-axis-label', x: W - RIGHT, y: H - 4,
+                  'text-anchor': 'end' }, spec.xLabel);
+    }
+    if (spec.yLabel) {
+      text(svg, { class: 'chart-axis-label', x: LEFT, y: 10,
+                  'text-anchor': 'start' }, spec.yLabel);
+    }
 
     series.forEach(function (s) {
       var d = pathFor(x, s.y || [], xlo, xhi, ylo, yhi, log);

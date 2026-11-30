@@ -652,7 +652,8 @@ def test_view_tables_match_state():
         "delta_relaxed": {"spl_mean_db_delta": -0.94},
     }]
     tables = V.build_view(st, now=FIXED_NOW)["tables"]
-    assert set(tables) == {"architecture", "decisive_winner", "sensitivity"}
+    assert set(tables) == {"architecture", "decisive_winner", "sensitivity",
+                           "winner_note"}
     rows = tables["architecture"]
     assert [r["architecture_id"] for r in rows] == ["folded_horn", "sealed_box"]
     for row in rows:
@@ -679,6 +680,50 @@ def test_the_tables_say_no_winner_on_a_tie():
     tables = V.build_view(st, now=FIXED_NOW)["tables"]
     assert tables["decisive_winner"] is None
     assert not any(r["decisive"] for r in tables["architecture"])
+
+
+def test_the_winner_note_is_the_models_sentence():
+    """The page prints the model's note; it used to hard-code the tie sentence.
+
+    A tie and "nothing feasible" are different findings, so the sentence comes
+    from the same place the verdict does (review of HORN-54).
+    """
+    st = _state()
+    st["architecture_candidates"] = [
+        {"architecture_id": "folded_horn", "display_name": "Folded", "feasible": True,
+         "metrics": {"spl_mean_db": 100.0, "spl_variation_db": 4.0}},
+        {"architecture_id": "sealed_box", "display_name": "Sealed", "feasible": True,
+         "metrics": {"spl_mean_db": 100.2, "spl_variation_db": 4.0}},
+    ]
+    note = V.build_view(st, now=FIXED_NOW)["tables"]["winner_note"]
+    assert note.startswith("No acoustic winner: ")
+    assert "score within 0.5 points" in note
+    assert note.endswith("the order shown is preference only.")
+
+    st["architecture_candidates"] = [
+        {"architecture_id": "folded_horn", "display_name": "Folded", "feasible": False,
+         "metrics": {"spl_mean_db": 100.0, "spl_variation_db": 4.0}},
+    ]
+    tables = V.build_view(st, now=FIXED_NOW)["tables"]
+    assert tables["decisive_winner"] is None
+    assert tables["winner_note"].startswith("No feasible candidate")
+    assert "No acoustic winner" not in tables["winner_note"]
+
+    st["architecture_candidates"] = [
+        {"architecture_id": "folded_horn", "display_name": "Folded folded_horn",
+         "feasible": True,
+         "metrics": {"spl_mean_db": 100.0, "spl_variation_db": 4.0}},
+        {"architecture_id": "sealed_box", "display_name": "Sealed box",
+         "feasible": True,
+         "metrics": {"spl_mean_db": 95.0, "spl_variation_db": 4.0}},
+    ]
+    tables = V.build_view(st, now=FIXED_NOW)["tables"]
+    assert tables["decisive_winner"] == "folded_horn"
+    assert tables["winner_note"] == "Decisive winner: Folded folded_horn"
+
+    st["architecture_candidates"] = []
+    assert V.build_view(st, now=FIXED_NOW)["tables"]["winner_note"] == \
+        "No architecture was scored yet."
 
 
 # ---------------------------------------------------------------------------
