@@ -40,4 +40,5 @@ anywhere.
   computes no completion, verdict or physics.
 - No new production dependencies (optional ones in `requirements-optional.txt`, imported
   lazily). No absolute paths in code or generated files. No em dashes or en dashes.
+- UI work: read `.cline/skills/hornflow-ui/SKILL.md` first; its section 9 visual check and section 10 checklist are part of every UI pull request.
 

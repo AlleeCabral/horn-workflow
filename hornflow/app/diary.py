@@ -64,12 +64,22 @@ def _label(state: dict) -> str:
 
 
 def _headline(state: dict) -> dict:
-    """Two numbers for the timeline: the mean level, and how big the box is."""
+    """Two numbers for the timeline: the mean level, and how big the box is.
+
+    The level names how it was taken.  Results reports the same run at the gate
+    voltage, so a bare "104.5 dB" here against "123.1 dB" there reads as a
+    contradiction rather than two different drives (whole-phase review, item 4).
+    """
+    runs = state.get("simulation_runs") or []
     best = (state.get("final_recommendations") or {}).get("best_overall") or {}
     spl = best.get("spl_mean_db")
     if spl is None:
-        runs = state.get("simulation_runs") or []
         spl = ((runs[0] or {}).get("metrics") or {}).get("spl_mean_db")
+    analysis = (state.get("validation") or {}).get("excursion") or {}
+    distance = float(analysis.get("observation_distance_m") or 1.0)
+    volts = (runs[0] or {}).get("drive_voltage_v") if runs else None
+    label = (f"at {float(volts):.4g} V, {distance:g} m" if volts
+             else f"at the simulation level, {distance:g} m")
     outside_mm = None
     folds = state.get("fold_candidates") or []
     if folds:
@@ -79,6 +89,7 @@ def _headline(state: dict) -> dict:
         if dims:
             outside_mm = int(round(max(dims) * 1e3))
     return {"spl_mean_db": None if spl is None else round(float(spl), 2),
+            "spl_mean_label": label,
             "outside_mm": outside_mm}
 
 

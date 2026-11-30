@@ -510,6 +510,19 @@ def test_a_value_that_does_not_exist_says_not_run_yet(tmp_path, pipeline_run):
     assert "Not run yet" in tile.group(1)
     assert "chip" not in tile.group(1)
 
+def test_the_levels_on_the_page_name_their_drive_and_distance(tmp_path,
+                                                              pipeline_run):
+    """Results says 24 V (the gate), the Diary 2.83 V (the run), both at 1 m."""
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    html = _render(tmp_path, view)
+
+    results = _results_pane(_dom(html, tab="results"))
+    diary = _rendered_pane(_dom(html, tab="diary"), "pane-diary")
+
+    assert "at 24 V rms, 1 m" in results
+    assert "at 2.83 V, 1 m" in diary
+
 def _level_ys(pane_html):
     """The y pixel of every point of the first level series, in data order.
 
