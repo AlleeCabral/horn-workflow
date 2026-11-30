@@ -235,6 +235,8 @@ class _Handler(BaseHTTPRequestHandler):
                                             overrides=body.get("overrides") or {})
 
 
+
+
         elif path == "/api/diary/note":
             out = self.actions.diary_note(run_id=body.get("run_id"),
                                           text=body.get("text"))
