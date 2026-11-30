@@ -1,5 +1,11 @@
 # horn-workflow — history & run-book
 
+> **Archived 2026-11-30 (HORN-81).** The log stops at 2026-10-05 and its CURRENT STATE
+> section is a snapshot from that month. Status lives in Jira (project HORN) and in
+> `HANDOFF.md`; the per-phase ledgers hold the rulings. Kept because section 0 to 2 are the
+> only written record of the AKABAK ground rules, which Phase 6 moves to their own document.
+> Do not add to this file.
+
 > **How to use this file.** The *frozen header* below (sections 0–2) holds the
 > commands, paths and ground rules. It does not change.
 > Below the divider, sessions are appended chronologically — newest last.

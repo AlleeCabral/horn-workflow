@@ -1,28 +1,15 @@
 # Superpowers bootstrap
 
-Skills live in `.cline/skills/<name>/SKILL.md`. Install or refresh them with `bash tools/setup_cline_superpowers.sh`.
+Skills live in `.cline/skills/<name>/SKILL.md` (gitignored; `bash tools/setup_cline_superpowers.sh`
+installs or refreshes them). Before a non-trivial task, list that folder and read the
+`SKILL.md` files that apply. They are the process, not decoration.
 
-When the user asks to build, change, debug, test, plan, review or finish software:
-1. First list the applicable skills from `.cline/skills/`.
-2. Read and follow their `SKILL.md` instructions before editing files.
+The usual set: `brainstorming` (unless an approved plan covers the task), `writing-plans`,
+`executing-plans`, `test-driven-development`, `systematic-debugging`,
+`verification-before-completion`, `requesting-code-review`.
 
-Before starting any non-trivial implementation task:
+Plans name skills as `superpowers:writing-plans`; in Cline that is
+`.cline/skills/writing-plans/SKILL.md`. `subagent-driven-development` needs subagents Cline
+does not have: use `executing-plans`, and run the review step of `requesting-code-review`
+in a NEW Cline task that sees only the diff, the plan task and the spec.
 
-1. Inspect the available skills under `.cline/skills/`.
-2. Read the relevant `SKILL.md` files before acting.
-3. For any feature, refactor, debugging task or multi-step change:
-   - Start with `brainstorming`, unless an approved plan already covers the task. In that case, open the plan instead.
-   - Produce an implementation plan with `writing-plans`.
-   - Use `test-driven-development` where tests are feasible.
-   - Use `systematic-debugging` rather than guessing.
-   - Use `verification-before-completion` before claiming anything is done.
-4. Do not write production code before the intended outcome and acceptance criteria are clear.
-5. Keep tasks small, reversible and independently verifiable.
-
-If a requested task is trivial, state why the full Superpowers workflow is unnecessary, then proceed directly.
-
-## Name mapping
-
-Plans in `docs/superpowers/plans/` name skills as `superpowers:<name>` (Claude Code style). In Cline, that is the folder `.cline/skills/<name>/`; for example, `superpowers:writing-plans` means `.cline/skills/writing-plans/SKILL.md`.
-
-`subagent-driven-development` needs subagents that Cline does not have. Use `executing-plans` instead. After each task, do the review step of `requesting-code-review` in a **new Cline task** that sees only the diff, the plan task and the spec. That approximates a fresh reviewer.

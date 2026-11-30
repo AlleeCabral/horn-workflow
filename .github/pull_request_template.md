@@ -4,17 +4,15 @@
 
 ## Branch and commits
 
-- [ ] work is on a branch off an up-to-date `main` (not committed to `main`)
-- [ ] branch name follows `<type>/<slug>` (`CONTRIBUTING.md`)
-- [ ] commits follow Conventional Commits, one logical change each
+- [ ] branch is `<type>/HORN-<n>-<slug>` off an up-to-date `main`, and the key names this task
+- [ ] every commit subject starts with that key, one logical change each
 
 ## Evidence
 
-- [ ] `python3 tests/test_theory.py` → 147/147
-- [ ] `python3 -m pytest tests/ -q` → green
-- [ ] new behaviour is covered by a test that would fail without the change
+- [ ] `tools/check.sh` on the branch tip, pasted verbatim below (`theory: ...` and the pytest line)
+- [ ] `tools/revert_proof.py` pasted below: every new test failed without the change
 
-<!-- paste the two result lines, or say which check you could not run and why -->
+<!-- paste the result lines, or say which check you could not run and why -->
 
 ## What it costs
 
@@ -27,6 +25,6 @@
 
 ## Docs kept current
 
-- [ ] `history.md` session entry
 - [ ] `docs/adr.md` (if a decision was made)
-- [ ] `docs/migration-notes.md` (if layout/deferrals changed)
+- [ ] `docs/migration-notes.md` (if layout or deferrals changed)
+
