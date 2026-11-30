@@ -1,0 +1,197 @@
+"""The design diary: timeline, diff, overlay and notes (Phase 1 Task 3).
+
+The diary is read-only over the run folders, with one exception: a note, which
+goes through the locked writer into `decision_log` and is never a decision.  Two
+real runs are produced here (the same design at two horn lengths) so the diff and
+the overlay compare something that actually ran.
+
+Run standalone:   python3 tests/test_diary.py
+Run under pytest: python3 -m pytest tests/test_diary.py -q
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from hornflow import config                                             # noqa: E402
+from hornflow.app import diary                                          # noqa: E402
+from hornflow.app.actions import ApiError, AppActions                   # noqa: E402
+from hornflow.io.state_store import load_state_file, update_state       # noqa: E402
+from hornflow.workflow import decisions                                 # noqa: E402
+from hornflow.workflow.orchestrator import run_pipeline                # noqa: E402
+
+PARAMS = ROOT / "params"
+DEFINITION = PARAMS / "horn_jbl_1200b.yaml"
+
+
+@pytest.fixture(scope="module")
+def diary_root(tmp_path_factory):
+    """Two real runs of the JBL design, at horn.length 1400 mm and 1600 mm."""
+    base = tmp_path_factory.mktemp("diary")
+    params_dir = base / "params"
+    shutil.copytree(PARAMS, params_dir)
+    raw = yaml.safe_load(DEFINITION.read_text(encoding="utf-8"))
+    runs = base / "runs"
+    for name, length in (("short.yaml", 1400.0), ("long.yaml", 1600.0)):
+        path = params_dir / name
+        path.write_text(yaml.safe_dump(config.apply_overrides(
+            raw, {"horn.length": length})), encoding="utf-8")
+        run_pipeline(path, out_root=runs)
+    return runs
+
+
+def _ids(run_root) -> list:
+    return sorted(p.name for p in Path(run_root).iterdir() if p.is_dir())
+
+
+def _actions(run_root, run_id) -> AppActions:
+    run_root = Path(run_root)
+    return AppActions(run_root.parent, run_root=run_root.name,
+                      run_dir=run_root / run_id, author="tester")
+
+
+def test_timeline_lists_every_run_newest_first_and_survives_a_corrupt_state(diary_root):
+    broken = diary_root / "run_99999999T000000+0000_broken"
+    broken.mkdir()
+    (broken / "state.json").write_text("{ not json", encoding="utf-8")
+    try:
+        rows = diary.timeline(diary_root)
+        assert [r["run_id"] for r in rows] == sorted(
+            (r["run_id"] for r in rows), reverse=True)
+        assert rows[0] == {"run_id": broken.name, "status": "unreadable"}
+        good = [r for r in rows if r["status"] != "unreadable"]
+        assert len(good) == 2
+        for row in good:
+            assert {"run_id", "created_utc", "status", "label", "headline",
+                    "badges", "note"} <= set(row)
+            assert row["headline"]["spl_mean_db"] is not None
+            assert row["headline"]["outside_mm"] is not None
+            assert any(badge["kind"] == "evidence" for badge in row["badges"])
+    finally:
+        shutil.rmtree(broken)
+
+
+def test_diff_lists_only_changed_input_keys(diary_root):
+    short, long = _ids(diary_root)
+    d = diary.diff(diary_root, short, long)
+    assert [row["key"] for row in d["rows"]] == ["horn.length"]
+    assert d["rows"][0]["a"] == pytest.approx(1400.0)
+    assert d["rows"][0]["b"] == pytest.approx(1600.0)
+    assert d["code_version"]["a"] and d["code_version"]["b"]
+    assert d["reason"] is None
+
+
+
+def test_diff_without_a_snapshot_says_so(diary_root, tmp_path):
+    old = tmp_path / "run_20200101T000000+0000_old"
+    old.mkdir()
+    raw = json.loads((diary_root / _ids(diary_root)[0] / "state.json").read_text())
+    raw["run"].pop("inputs", None)
+    (old / "state.json").write_text(json.dumps(raw), encoding="utf-8")
+    d = diary.diff(tmp_path, old.name, _ids(diary_root)[0])
+    assert d["rows"] is None
+    assert "snapshot" in d["reason"]
+
+
+def test_overlay_returns_one_series_per_run(diary_root):
+    out = diary.overlay(diary_root, _ids(diary_root))
+    assert out["refused"] is None
+    assert len(out["series"]) == 2
+    for series in out["series"]:
+        assert len(series["f_hz"]) == len(series["spl_db"])
+        assert series["evidence"] == "ONE_DIMENSIONAL_SIMULATION"
+
+
+def test_overlay_refuses_mismatched_grids(diary_root, tmp_path):
+    short, long = _ids(diary_root)
+    root = tmp_path / "runs"
+    same = root / short
+    moved = root / "run_29990101T000000+0000_shifted"
+    shutil.copytree(diary_root / short, same)
+    shutil.copytree(diary_root / short, moved)
+    raw = json.loads((moved / "state.json").read_text(encoding="utf-8"))
+    raw["simulation_runs"][0]["frequency_hz"][5] *= 1.01
+    (moved / "state.json").write_text(json.dumps(raw), encoding="utf-8")
+    out = diary.overlay(root, [short, moved.name])
+    assert out["series"] == []
+    assert "grid" in out["refused"]
+
+
+def test_note_is_saved_and_is_not_a_decision(diary_root):
+    run_id = _ids(diary_root)[0]
+    a = _actions(diary_root, run_id)
+    out = a.diary_note(run_id=run_id, text="tried a shorter horn")
+    assert out["ok"] is True
+    state = load_state_file(a.run_dir / "state.json")
+    entry = state.decision_log[-1]
+    assert entry["event"] == "note" and entry["text"] == "tried a shorter horn"
+    assert decisions.last_decision(state.to_dict()) is None
+
+
+def test_a_note_that_is_empty_or_too_long_is_refused(diary_root):
+    run_id = _ids(diary_root)[0]
+    a = _actions(diary_root, run_id)
+    with pytest.raises(ApiError) as exc:
+        a.diary_note(run_id=run_id, text="   ")
+    assert exc.value.code == "note_required"
+    with pytest.raises(ApiError) as exc:
+        a.diary_note(run_id=run_id, text="x" * (diary.NOTE_MAX + 1))
+    assert exc.value.code == "note_too_long"
+
+
+def test_a_note_on_a_run_in_progress_is_refused(diary_root):
+    run_id = _ids(diary_root)[0]
+    a = _actions(diary_root, run_id)
+    update_state(a.run_dir / "state.json",
+                 lambda st: st.run.__setitem__("status", "running"))
+    try:
+        with pytest.raises(ApiError) as exc:
+            a.diary_note(run_id=run_id, text="too late")
+        assert exc.value.code == "run_in_progress" and exc.value.status == 409
+    finally:
+        update_state(a.run_dir / "state.json",
+                     lambda st: st.run.__setitem__("status", "completed"))
+
+
+def test_diary_routes_require_guard_and_run_id_for_post(diary_root, live_server_factory):
+    run_id = _ids(diary_root)[0]
+    other = _ids(diary_root)[1]
+    srv = live_server_factory(_actions(diary_root, run_id))
+
+    status, text = srv.get_text("/api/diary")
+    assert status == 200
+    body = json.loads(text)
+    assert len(body["timeline"]) == 2 and body["current"]["run_id"]
+
+    short_q = urllib.parse.quote(run_id, safe="")
+    other_q = urllib.parse.quote(other, safe="")
+    status, text = srv.get_text(f"/api/diary/diff?a={short_q}&b={other_q}")
+    assert status == 200 and json.loads(text)["rows"]
+    status, text = srv.get_text(f"/api/diary/overlay?ids={short_q},{other_q}")
+    assert status == 200 and len(json.loads(text)["series"]) == 2
+    status, text = srv.get_text(f"/api/diary/diff?a={short_q}&b=nope")
+    assert status == 404 and json.loads(text)["error"]["code"] == "no_such_run"
+    status, text = srv.get_text("/api/diary/diff?a=../../etc&b=x")
+    assert status == 400 and json.loads(text)["error"]["code"] == "path_rejected"
+
+    req = urllib.request.Request(srv.base + "/api/diary/note", method="POST",
+                                 data=json.dumps({"text": "no run named"}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(req, timeout=30)
+        raise AssertionError("a note without a run must be refused")
+    except urllib.error.HTTPError as exc:
+        payload = json.loads(exc.read())
+        assert exc.code == 400 and payload["error"]["code"] == "run_id_required"
