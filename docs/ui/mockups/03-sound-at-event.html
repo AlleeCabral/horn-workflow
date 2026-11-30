@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>HornFlow sound at the event (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#F2A33A}a:hover{color:#FFC36B}
+</style>
+</head>
+<body>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #0F1318; color: #E8ECF1; font-family: Inter, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column">
+  <header style="height: 64px; display: flex; align-items: center; gap: 32px; padding: 0 28px; border-bottom: 1px solid #2A323D; background: #12171D">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: 0.5px">Horn<span style="color: #F2A33A">Flow</span></div>
+    <nav aria-label="Main" style="display: flex; gap: 4px">
+      <a href="01-bench.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Bench</a>
+      <a href="02-viewer-bend.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Viewer</a>
+      <a href="#workflow" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Workflow</a>
+      <a href="04-diary.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Diary</a>
+      <a href="05-build-telescoping.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Build</a>
+      <a href="03-sound-at-event.html" style="padding: 10px 16px; border-radius: 8px; background: #F2A33A; color: #14110B; font-weight: 600; text-decoration: none">Sound</a>
+    </nav>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: 10px">
+      <span style="font-size: 12px; color: #F2A33A; border: 1px solid #F2A33A; border-radius: 999px; padding: 4px 10px">3-D BEM · headless · on the ground</span>
+    </div>
+  </header>
+
+  <div style="flex: 1; display: flex; min-height: 0">
+    <main style="flex: 1; padding: 20px 24px; display: flex; flex-direction: column; gap: 14px; min-width: 0">
+      <div role="toolbar" aria-label="Frequency" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+        <span style="color: #9AA6B2; margin-right: 4px">Frequency</span>
+        <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 13px Inter, sans-serif">50 Hz</button>
+        <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 13px Inter, sans-serif">63 Hz</button>
+        <button type="button" aria-pressed="true" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #F2A33A; background: rgba(242,163,58,0.15); color: #F2A33A; font: 600 13px Inter, sans-serif">80 Hz</button>
+        <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 13px Inter, sans-serif">100 Hz</button>
+        <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 13px Inter, sans-serif">125 Hz</button>
+        <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 13px Inter, sans-serif">160 Hz</button>
+        <span style="width: 1px; height: 28px; background: #2A323D; margin: 0 6px"></span>
+        <button type="button" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 13px Inter, sans-serif">Compare: free-standing</button>
+      </div>
+
+      <section aria-label="Sound map from above" style="flex: 1; background: #171C23; border: 1px solid #2A323D; border-radius: 12px; padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; min-height: 0">
+        <div style="display: flex; gap: 14px; align-items: center; flex-wrap: wrap">
+          <h3 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 16px">From above, ear height 1.6 m, 300 W, 80 Hz</h3>
+          <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #C9D2DC"><span style="width: 14px; height: 14px; background: #E7A33E"></span>115+ dB</span>
+          <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #C9D2DC"><span style="width: 14px; height: 14px; background: #B9863A"></span>109</span>
+          <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #C9D2DC"><span style="width: 14px; height: 14px; background: #3F7F8F"></span>103</span>
+          <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #C9D2DC"><span style="width: 14px; height: 14px; background: #2B5570"></span>97</span>
+          <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #C9D2DC"><span style="width: 14px; height: 14px; background: #1E3550"></span>91</span>
+        </div>
+        <svg width="100%" height="100%" viewBox="0 0 860 470" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Map of bass level around the horn on the ground: strongest in front, about 97 dB at 30 m straight ahead and wider than it is deep behind">
+          <rect x="0" y="0" width="860" height="470" fill="#141A21"></rect>
+          <ellipse cx="330" cy="235" rx="330" ry="225" fill="#1E3550"></ellipse>
+          <ellipse cx="250" cy="235" rx="240" ry="175" fill="#2B5570"></ellipse>
+          <ellipse cx="180" cy="235" rx="160" ry="125" fill="#3F7F8F"></ellipse>
+          <ellipse cx="125" cy="235" rx="90" ry="78" fill="#B9863A"></ellipse>
+          <ellipse cx="88" cy="235" rx="38" ry="36" fill="#E7A33E"></ellipse>
+          <rect x="54" y="221" width="22" height="28" rx="3" fill="#E8ECF1"></rect>
+          <path d="M76,235 L108,235" stroke="#E8ECF1" stroke-width="3"></path>
+          <rect x="470" y="150" width="180" height="170" rx="10" fill="none" stroke="#E8ECF1" stroke-width="2" stroke-dasharray="7 6"></rect>
+          <text x="482" y="174" fill="#E8ECF1" font-size="14" font-family="Inter, sans-serif">dance floor 15 × 14 m</text>
+          <g stroke="#5B6573" stroke-width="1"><line x1="70" y1="455" x2="790" y2="455"></line><line x1="70" y1="449" x2="70" y2="461"></line><line x1="250" y1="449" x2="250" y2="461"></line><line x1="430" y1="449" x2="430" y2="461"></line><line x1="610" y1="449" x2="610" y2="461"></line><line x1="790" y1="449" x2="790" y2="461"></line></g>
+          <g fill="#9AA6B2" font-size="12" font-family="Inter, sans-serif"><text x="64" y="444">0</text><text x="240" y="444">10 m</text><text x="420" y="444">20 m</text><text x="600" y="444">30 m</text><text x="780" y="444">40 m</text><text x="40" y="214">horn</text></g>
+        </svg>
+      </section>
+    </main>
+
+    <aside style="width: 420px; box-sizing: border-box; padding: 20px; border-left: 1px solid #2A323D; background: #141920; display: flex; flex-direction: column; gap: 14px">
+      <section aria-label="Level over distance" style="display: flex; flex-direction: column; gap: 6px">
+        <h3 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 16px">Level over distance, straight ahead</h3>
+        <svg width="100%" height="190" viewBox="-34 -8 410 210" role="img" aria-label="Level falls about 6 dB per doubling of distance: about 121 dB at 1 m, 101 at 10 m, 95 at 20 m, 89 at 40 m">
+          <g stroke="#232A33"><line x1="0" y1="0" x2="370" y2="0"></line><line x1="0" y1="60" x2="370" y2="60"></line><line x1="0" y1="120" x2="370" y2="120"></line><line x1="0" y1="180" x2="370" y2="180"></line></g>
+          <polyline fill="none" stroke="#F2A33A" stroke-width="3" points="0,6 69,24 139,42 230,66 300,84 370,102"></polyline>
+          <polyline fill="none" stroke="#7C8794" stroke-width="2" stroke-dasharray="6 5" points="0,24 69,42 139,60 230,84 300,102 370,120"></polyline>
+          <g fill="#9AA6B2" font-size="11" font-family="Inter, sans-serif"><text x="-32" y="4">121</text><text x="-32" y="64">101</text><text x="-32" y="124">81 dB</text><text x="0" y="198">1</text><text x="132" y="198">5</text><text x="222" y="198">10</text><text x="292" y="198">20</text><text x="350" y="198">40 m</text></g>
+        </svg>
+        <div style="display: flex; gap: 14px; font-size: 12px; color: #C9D2DC"><span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 3px; background: #F2A33A"></span>on the ground</span><span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 0; border-top: 2px dashed #7C8794"></span>free-standing</span></div>
+      </section>
+
+      <section aria-label="Coverage by angle" style="display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #2A323D; padding-top: 12px">
+        <h3 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 16px">Coverage by angle</h3>
+        <svg width="100%" height="190" viewBox="0 0 380 200" role="img" aria-label="Polar plot from above: at 63 Hz almost the same level all round, at 125 Hz narrower towards the front">
+          <g fill="none" stroke="#2A323D"><circle cx="190" cy="100" r="90"></circle><circle cx="190" cy="100" r="60"></circle><circle cx="190" cy="100" r="30"></circle><line x1="100" y1="100" x2="280" y2="100"></line><line x1="190" y1="10" x2="190" y2="190"></line></g>
+          <path d="M280,100 C276,46 230,14 190,16 C150,14 108,44 112,100 C108,156 150,186 190,184 C230,186 276,154 280,100 Z" fill="rgba(79,195,232,0.15)" stroke="#4FC3E8" stroke-width="2"></path>
+          <path d="M280,100 C272,62 240,40 210,44 C180,48 168,80 170,100 C168,120 180,152 210,156 C240,160 272,138 280,100 Z" fill="rgba(242,163,58,0.18)" stroke="#F2A33A" stroke-width="2.5"></path>
+          <g fill="#9AA6B2" font-size="11" font-family="Inter, sans-serif"><text x="286" y="104">front</text><text x="70" y="104">back</text></g>
+        </svg>
+        <div style="display: flex; gap: 14px; font-size: 12px; color: #C9D2DC"><span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 3px; background: #4FC3E8"></span>63 Hz</span><span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 3px; background: #F2A33A"></span>125 Hz</span></div>
+      </section>
+
+      <div style="margin-top: auto; background: #171C23; border: 1px solid #2A323D; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; font-size: 13px">
+        <div style="display: flex; justify-content: space-between"><span>Good bass (97 dB or more) up to</span><span style="font-weight: 600">30 m ahead</span></div>
+        <div style="display: flex; justify-content: space-between"><span>Width of that area at 20 m</span><span style="font-weight: 600">about 24 m</span></div>
+        <div style="display: flex; justify-content: space-between"><span>Ground gain against free-standing</span><span style="font-weight: 600">+3 dB</span></div>
+      </div>
+    </aside>
+  </div>
+</div>
+</body>
+</html>

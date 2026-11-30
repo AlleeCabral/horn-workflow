@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>HornFlow telescoping build (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#F2A33A}a:hover{color:#FFC36B}
+input[type=range]{accent-color:#F2A33A;width:100%}
+</style>
+</head>
+<body>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #0F1318; color: #E8ECF1; font-family: Inter, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column">
+  <header style="height: 64px; display: flex; align-items: center; gap: 32px; padding: 0 28px; border-bottom: 1px solid #2A323D; background: #12171D">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: 0.5px">Horn<span style="color: #F2A33A">Flow</span></div>
+    <nav aria-label="Main" style="display: flex; gap: 4px">
+      <a href="01-bench.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Bench</a>
+      <a href="02-viewer-bend.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Viewer</a>
+      <a href="#workflow" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Workflow</a>
+      <a href="04-diary.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Diary</a>
+      <a href="05-build-telescoping.html" style="padding: 10px 16px; border-radius: 8px; background: #F2A33A; color: #14110B; font-weight: 600; text-decoration: none">Build</a>
+      <a href="03-sound-at-event.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Sound</a>
+    </nav>
+    <div style="margin-left: auto; display: flex; gap: 8px">
+      <button type="button" aria-pressed="false" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #C9D2DC; font: 500 13px Inter, sans-serif">Plywood fold (later)</button>
+      <button type="button" aria-pressed="true" style="height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #F2A33A; background: rgba(242,163,58,0.15); color: #F2A33A; font: 600 13px Inter, sans-serif">Telescoping print</button>
+    </div>
+  </header>
+
+  <div style="flex: 1; display: flex; min-height: 0">
+    <main style="flex: 1; padding: 22px 26px; display: flex; flex-direction: column; gap: 16px; min-width: 0">
+      <section aria-label="Extended" style="background: #171C23; border: 1px solid #2A323D; border-radius: 12px; padding: 14px 18px; display: flex; flex-direction: column; gap: 6px">
+        <div style="display: flex; align-items: center; gap: 12px">
+          <h3 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 16px">Playing: extended, 1.50 m</h3>
+          <span style="font-size: 12px; color: #9AA6B2">straight exponential horn, 4 sections, joints sealed and latched</span>
+        </div>
+        <svg width="100%" height="300" viewBox="40 0 900 540" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Side view of the horn extended: four sections from throat to mouth, each a little larger than the one before">
+          <polygon points="80,245 240,230.8 240,309.2 80,295" fill="rgba(79,195,232,0.22)" stroke="#4FC3E8" stroke-width="2"></polygon>
+          <polygon points="240,230.8 430,203.2 430,336.8 240,309.2" fill="rgba(91,209,139,0.2)" stroke="#5BD18B" stroke-width="2"></polygon>
+          <polygon points="430,203.2 650,146 650,394 430,336.8" fill="rgba(242,163,58,0.2)" stroke="#F2A33A" stroke-width="2"></polygon>
+          <polygon points="650,146 900,20 900,520 650,394" fill="rgba(199,146,234,0.18)" stroke="#C792EA" stroke-width="2"></polygon>
+          <g stroke="#E8ECF1" stroke-width="5" stroke-linecap="round"><line x1="240" y1="226" x2="240" y2="236"></line><line x1="240" y1="304" x2="240" y2="314"></line><line x1="430" y1="198" x2="430" y2="208"></line><line x1="430" y1="332" x2="430" y2="342"></line><line x1="650" y1="140" x2="650" y2="152"></line><line x1="650" y1="388" x2="650" y2="400"></line></g>
+          <rect x="44" y="250" width="36" height="40" rx="4" fill="#2A323D" stroke="#9AA6B2"></rect>
+          <g fill="#C9D2DC" font-size="17" font-family="Inter, sans-serif">
+            <text x="140" y="290" fill="#4FC3E8">S1</text><text x="320" y="278" fill="#5BD18B">S2</text><text x="525" y="278" fill="#F2A33A">S3</text><text x="760" y="278" fill="#C792EA">S4</text>
+            <text x="250" y="190" font-size="14">latch + O-ring at each joint</text>
+          </g>
+        </svg>
+      </section>
+
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; flex: 1; min-height: 0">
+        <section aria-label="Collapsed" style="background: #171C23; border: 1px solid #2A323D; border-radius: 12px; padding: 14px 18px; display: flex; flex-direction: column; gap: 8px">
+          <h3 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 16px">On the cargo bike: collapsed</h3>
+          <svg width="100%" height="230" viewBox="-20 0 320 280" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Collapsed: the three smaller sections nest inside the largest one">
+            <polygon points="0,140 250,15 250,265 0,140" fill="none" stroke="none"></polygon>
+            <polygon points="0,78 250,15 250,265 0,202" fill="rgba(199,146,234,0.18)" stroke="#C792EA" stroke-width="2"></polygon>
+            <polygon points="30,108 250,78 250,202 30,172" fill="rgba(242,163,58,0.2)" stroke="#F2A33A" stroke-width="2"></polygon>
+            <polygon points="60,121 250,106 250,174 60,159" fill="rgba(91,209,139,0.2)" stroke="#5BD18B" stroke-width="2"></polygon>
+            <polygon points="90,128 250,121 250,159 90,152" fill="rgba(79,195,232,0.22)" stroke="#4FC3E8" stroke-width="2"></polygon>
+            <g fill="#C9D2DC" font-size="13" font-family="Inter, sans-serif"><text x="0" y="22">0.48 m long</text><text x="258" y="145">mouth</text></g>
+          </svg>
+          <div style="display: flex; flex-direction: column; gap: 6px; font-size: 13px">
+            <div style="display: flex; justify-content: space-between"><span>Collapsed size</span><span style="font-weight: 600">1.60 × 1.00 × 0.48 m</span></div>
+            <div style="display: flex; justify-content: space-between"><span>Total mass</span><span style="font-weight: 600">21 kg</span></div>
+            <p style="margin: 4px 0 0; color: #F2A33A; line-height: 1.4">The mouth does not shrink when collapsed. Check 1.60 × 1.00 m against your cargo box.</p>
+          </div>
+        </section>
+
+        <section aria-label="Assembly" style="background: #171C23; border: 1px solid #2A323D; border-radius: 12px; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px">
+          <h3 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 16px">At the event: about 10 min</h3>
+          <ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 7px; color: #C9D2DC; line-height: 1.4">
+            <li>Stand S4 mouth down on the ground.</li>
+            <li>Pull S3 out until the taper seats, close 3 latches.</li>
+            <li>Same for S2, then S1.</li>
+            <li>Bolt the driver plate onto S1.</li>
+            <li>Turn upright, mouth facing the crowd.</li>
+            <li>Set the DSP high-pass to 38 Hz.</li>
+          </ol>
+          <div style="margin-top: auto; display: flex; gap: 10px">
+            <a href="06-viewer-telescoping-3d.html" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #2A323D; color: #E8ECF1; display: flex; align-items: center; text-decoration: none; font-weight: 500">Open in 3-D</a>
+            <a href="07-joint-detail.html" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #2A323D; color: #E8ECF1; display: flex; align-items: center; text-decoration: none; font-weight: 500">Joint detail</a>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <aside style="width: 420px; box-sizing: border-box; padding: 22px; border-left: 1px solid #2A323D; background: #141920; display: flex; flex-direction: column; gap: 14px">
+      <h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px">Sections and print</h2>
+      <table style="border-collapse: collapse; width: 100%; font-size: 13px">
+        <thead><tr style="color: #9AA6B2; text-align: left"><th style="padding: 6px 0; font-weight: 500">Part</th><th style="font-weight: 500">Length</th><th style="font-weight: 500">Mass</th><th style="font-weight: 500">Tiles</th></tr></thead>
+        <tbody>
+          <tr style="border-top: 1px solid #2A323D"><td style="padding: 8px 0; color: #4FC3E8; font-weight: 600">S1</td><td>0.29 m</td><td>2.1 kg</td><td>4</td></tr>
+          <tr style="border-top: 1px solid #2A323D"><td style="padding: 8px 0; color: #5BD18B; font-weight: 600">S2</td><td>0.35 m</td><td>3.4 kg</td><td>6</td></tr>
+          <tr style="border-top: 1px solid #2A323D"><td style="padding: 8px 0; color: #F2A33A; font-weight: 600">S3</td><td>0.40 m</td><td>6.2 kg</td><td>12</td></tr>
+          <tr style="border-top: 1px solid #2A323D"><td style="padding: 8px 0; color: #C792EA; font-weight: 600">S4</td><td>0.46 m</td><td style="color: #F2A33A; font-weight: 600">9.6 kg</td><td>28</td></tr>
+        </tbody>
+      </table>
+
+      <div style="display: flex; justify-content: space-between; align-items: center">
+        <span>Sections</span>
+        <div style="display: flex; align-items: center; gap: 8px">
+          <button type="button" aria-label="Fewer sections" style="width: 44px; height: 40px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 600 18px Inter, sans-serif">−</button>
+          <span style="min-width: 24px; text-align: center; font-weight: 600; color: #F2A33A">4</span>
+          <button type="button" aria-label="More sections" style="width: 44px; height: 40px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 600 18px Inter, sans-serif">+</button>
+        </div>
+      </div>
+      <span style="color: #9AA6B2; font-size: 12px; margin-top: -8px">Suggested: 4, the fewest that keep every piece under 10 kg. 5 sections: 0.39 m collapsed, 4 joints.</span>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <div style="display: flex; justify-content: space-between"><label for="pm">Max mass per piece</label><span style="color: #F2A33A; font-weight: 600">10 kg</span></div>
+        <input id="pm" type="range" min="4" max="20" value="10">
+      </div>
+      <div style="display: flex; justify-content: space-between; align-items: center"><span>Printer bed</span><span style="font-weight: 600">256 × 256 × 256 mm <span style="font-size: 11px; color: #F2A33A; border: 1px solid #F2A33A; border-radius: 999px; padding: 2px 8px; margin-left: 4px">not confirmed</span></span></div>
+      <div style="display: flex; justify-content: space-between; align-items: center"><label for="mat">Material</label>
+        <select id="mat" style="background: #0F1318; color: #E8ECF1; border: 1px solid #2A323D; border-radius: 8px; padding: 8px 10px; font: inherit"><option>PETG + UV coat</option><option>ASA</option></select>
+      </div>
+
+      <div style="border-top: 1px solid #2A323D; padding-top: 12px; display: flex; flex-direction: column; gap: 8px">
+        <h3 style="margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: #9AA6B2">Checks</h3>
+        <div style="display: flex; justify-content: space-between"><span>Sections nest with 2 mm clearance</span><span style="color: #5BD18B; font-weight: 600">ok</span></div>
+        <div style="display: flex; justify-content: space-between"><span>Panel resonance above 200 Hz</span><span style="color: #5BD18B; font-weight: 600">ok with ribs on S4</span></div>
+        <div style="display: flex; justify-content: space-between"><span>Joint steps, level change</span><span style="font-weight: 600">under 0.4 dB <span style="font-size: 11px; color: #4FC3E8">1-D</span></span></div>
+        <div style="display: flex; justify-content: space-between"><span>Seal pressure at 300 W</span><span style="color: #F2A33A; font-weight: 600">O-ring on S1/S2</span></div>
+      </div>
+
+      <div style="margin-top: auto; display: flex; flex-direction: column; gap: 10px">
+        <button type="button" style="height: 44px; border-radius: 10px; border: 0; background: #F2A33A; color: #14110B; font: 600 14px Inter, sans-serif">Download print files (50 STL)</button>
+        <button type="button" style="height: 44px; border-radius: 10px; border: 1px solid #2A323D; background: transparent; color: #E8ECF1; font: 500 14px Inter, sans-serif">Build sheet (PDF)</button>
+      </div>
+    </aside>
+  </div>
+</div>
+</body>
+</html>
