@@ -7,6 +7,7 @@ next review.
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -16,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import preflight  # noqa: E402
+
+TOOLS = ("tools/preflight.py", "tools/changed_tests.py", "tools/revert_proof.py")
 
 
 def test_the_repository_passes_its_own_preflight(monkeypatch):
@@ -44,3 +47,24 @@ def test_a_stale_theory_count_is_reported(monkeypatch):
 ])
 def test_which_backticked_tokens_name_a_tracked_path(token, wanted):
     assert preflight._looks_like_a_path(token) is wanted
+
+
+@pytest.mark.parametrize("name", TOOLS)
+def test_a_tool_starts_with_the_interpreter_line(name):
+    """The docs run these as `tools/<name>.py`, so the shell has to know how."""
+    first = (ROOT / name).read_text(encoding="utf-8").splitlines()[0]
+
+    assert first == "#!/usr/bin/env python3"
+
+
+@pytest.mark.parametrize("name", TOOLS)
+def test_a_tool_is_executable(name):
+    assert (ROOT / name).stat().st_mode & 0o111, f"{name} is not executable"
+
+
+def test_preflight_runs_the_way_the_docs_show_it():
+    run = subprocess.run([str(ROOT / "tools" / "preflight.py")], cwd=ROOT,
+                         capture_output=True, text=True)
+
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "preflight: ok" in run.stdout

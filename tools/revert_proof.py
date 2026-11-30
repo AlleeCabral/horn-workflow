@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Revert the production diff and name every new test that still passes.
 
 A test that passes with the change undone proves nothing. The reviews kept finding
