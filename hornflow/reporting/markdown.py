@@ -25,6 +25,82 @@ def _cell(v):
     return str(v)
 
 
+def _excursion_lines(a: dict) -> list[str]:
+    """Section 18.1: the gate at the amplifier voltage, the warning, the DSP.
+
+    The gate is voltage limited (the JP150's PBTL channel doubles current, not
+    voltage), so the report names the voltage first and the power beside it.  It
+    also says whether that power used the nominal impedance or ``Re`` (D2).
+    """
+    if not a or a.get("drive_vrms") is None:
+        return ["### 18.1 Excursion safety at the amplifier voltage", "",
+                "* no excursion analysis was stored for this run.", ""]
+    v = a["drive_vrms"]
+    z = a.get("z_nominal_ohm") or 0.0
+    power = a.get("power_w")
+    source = ("the driver's nominal impedance" if a.get("z_source") == "nominal_impedance"
+              else "Re, because the driver file has no nominal impedance")
+    L = ["### 18.1 Excursion safety at the amplifier voltage", "",
+         f"* gate drive: {v:.1f} V rms (about {power:.0f} W into {z:g} ohm, {source});"]
+    if a.get("amp_max_vrms") is None:
+        L.append("* set `simulation.amp_max_vrms` to the amplifier's maximum output "
+                 "voltage: the gate otherwise runs at the simulation voltage, which "
+                 "is not a safety limit;")
+    if a.get("amp_power_w") is not None:
+        L.append(f"* amplifier label: {a['amp_power_w']:.0f} W, reported only: the "
+                 "PBTL channel doubles current, not voltage, so the voltage is "
+                 "the limit;")
+    band = (f"full range {a['band_hz'][0]:.0f}-{a['band_hz'][1]:.0f} Hz"
+            if a["band"] == "full" else
+            f"passband {a['band_hz'][0]:.0f}-{a['band_hz'][1]:.0f} Hz")
+    hp = a.get("highpass")
+    filt = (f"with the DSP high-pass (Butterworth order {int(hp['order'])} at "
+            f"{float(hp['fc_hz']):.1f} Hz)" if hp else
+            "without a high-pass (none is configured)")
+    verdict = "passes" if a.get("ok") else "FAILS"
+    if a.get("xmax_one_way_peak_mm") is None:
+        L.append("* Xmax is unknown, so the gate cannot pass (safety-critical);")
+    elif a.get("peak_hz") is None:
+        L.append("* the band lies outside the simulated range, so the gate cannot "
+                 "be evaluated;")
+    else:
+        L.append(f"* {band} {filt}: peak travel {a['peak_mm']:.2f} mm at "
+                 f"{a['peak_hz']:.1f} Hz vs Xmax "
+                 f"{a['xmax_one_way_peak_mm']:.2f} mm one-way peak: **{verdict}**;")
+        if a.get("full_range_exceeds_from_hz") is not None:
+            L.append(f"* the same voltage over the full range without the high-pass "
+                     f"exceeds Xmax from {a['full_range_exceeds_from_hz']:.1f} Hz "
+                     f"(worst {a['full_range_peak_mm']:.2f} mm at "
+                     f"{a['full_range_peak_hz']:.1f} Hz): warning only, not a "
+                     "failure;")
+        else:
+            L.append(f"* the same voltage over the full range without the high-pass "
+                     f"stays inside Xmax (worst {a['full_range_peak_mm']:.2f} mm at "
+                     f"{a['full_range_peak_hz']:.1f} Hz): no warning;")
+    rec = a.get("highpass_recommendation") or []
+    grid = a.get("grid_hz") or []
+    if rec:
+        parts = [f"order {int(r['order'])} at {r['fc_hz']:.1f} Hz "
+                 f"(peak {r['peak_mm']:.2f} mm)" for r in rec]
+        line = ("* recommended DSP high-pass (JP150 / ADAU1452 biquads): "
+                + ", ".join(parts))
+        if grid and all(abs(float(r["fc_hz"]) - grid[0]) < 0.05 for r in rec):
+            line += (". The lowest simulated frequency already meets Xmax, so no "
+                     "high-pass cut is needed at this voltage")
+        L.append(line + ";")
+    else:
+        L.append("* no DSP high-pass recommendation (Xmax is unknown, so there is "
+                 "nothing to work against);")
+    max_spl = a.get("spl_max_within_xmax_db")
+    if max_spl is not None:
+        L.append(f"* loudest on-axis level at this voltage with excursion at or "
+                 f"below Xmax: {max_spl:.1f} dB at "
+                 f"{a['spl_max_within_xmax_hz']:.1f} Hz (passband mean "
+                 f"{a['spl_mean_db']:.1f} dB);")
+    L += [""]
+    return L
+
+
 def render(ctx: dict) -> str:
     L = []
     p = ctx["params"]
@@ -324,6 +400,7 @@ def _render_tail(ctx: dict) -> str:
     for g in gates:
         L.append(f"| {g.name} | {g.passed} | {g.detail} | {g.evidence} |")
     L += [""]
+    L += _excursion_lines(ctx.get("excursion") or {})
 
     L.append(render_uncertainties(ctx.get("validation")))
 

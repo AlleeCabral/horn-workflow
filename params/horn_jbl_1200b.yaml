@@ -42,6 +42,12 @@ driver: jbl_1200b.yaml
 
 simulation:
   voltage: 2.83
+  # The amplifier: MURA LABS JP150, two TAS3251 stages, 4 x 150 W BTL or
+  # 2 x 300 W PBTL.  PBTL doubles the current, not the voltage; the supply is
+  # 15-36 V and the maximum output voltage is 24 V rms (JP150 documentation,
+  # docs.muralabs.org).  The excursion gate runs at that voltage, and the
+  # driver's nominal impedance reports the power beside it (24^2 / 4 = 144 W).
+  amp_max_vrms: 24.0
   f_min: 20
   f_max: 500
   n_frequencies: 400

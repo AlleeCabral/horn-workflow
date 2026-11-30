@@ -39,10 +39,12 @@ KNOWN_KEYS: dict[str, set[str]] = {
              "throat_angle", "tractrix_angle"},
     "driver": {"file", "name", "Sd", "dD", "Mms", "Cms", "Rms", "Bl", "Re", "Le",
                "ExpoRe", "fre", "ExpoLe", "rear_volume", "rear_q", "Fr", "Nd",
-               "Xmax", "Xmax_convention"},
+               "Xmax", "Xmax_convention", "nominal_impedance"},
     "simulation": {"voltage", "f_min", "f_max", "n_frequencies", "spacing", "c",
                    "rho", "mouth_termination", "segments", "observation_distance",
-                   "directivity", "half_space"},
+                   "directivity", "half_space", "amp_max_vrms", "amp_power_w",
+                   "highpass", "gate_band"},
+    "simulation.highpass": {"fc_hz", "order", "type"},
     "ath": {"profile", "term_s", "term_q", "term_n", "os_k", "coverage_angle",
             "rollback", "rollback_start", "rollback_angle", "mesh", "abec",
             "source", "le", "polars", "output"},
@@ -68,10 +70,12 @@ POSITIVE = {
     "horn.tractrix_angle",
     "driver.dD", "driver.Sd", "driver.Mms", "driver.Cms", "driver.Rms", "driver.Bl",
     "driver.Re", "driver.fre", "driver.ExpoRe", "driver.rear_q", "driver.Fr",
-    "driver.Nd", "driver.Xmax",
+    "driver.Nd", "driver.Xmax", "driver.nominal_impedance",
     "simulation.voltage", "simulation.f_min", "simulation.f_max", "simulation.c",
     "simulation.rho", "simulation.segments", "simulation.n_frequencies",
-    "simulation.observation_distance",
+    "simulation.observation_distance", "simulation.amp_max_vrms",
+    "simulation.amp_power_w", "simulation.highpass.fc_hz",
+    "simulation.highpass.order",
     "ath.term_s", "ath.term_q", "ath.term_n", "ath.os_k", "ath.coverage_angle",
     "ath.rollback_start", "ath.rollback_angle",
     "ath.mesh.angular_segments", "ath.mesh.length_segments",
@@ -91,6 +95,7 @@ NON_NEGATIVE = {
 # numbers that must be whole: a fraction would be truncated by int() somewhere
 INTEGER_KEYS = {
     "simulation.segments", "simulation.n_frequencies",
+    "simulation.highpass.order",
     "ath.mesh.angular_segments", "ath.mesh.length_segments",
     "ath.mesh.throat_resolution", "ath.mesh.mouth_resolution",
     "ath.mesh.interface_resolution", "ath.mesh.subdomain_slices",
@@ -148,6 +153,10 @@ def validate_raw(raw: dict) -> list[str]:
 
     for section in ("target", "horn", "simulation", "environment", "output"):
         errors += _validate_block(section, raw.get(section))
+
+    sim = raw.get("simulation")
+    if isinstance(sim, dict):
+        errors += _validate_block("simulation.highpass", sim.get("highpass"))
 
     driver = raw.get("driver")
     if isinstance(driver, dict):

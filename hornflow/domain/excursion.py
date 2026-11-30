@@ -225,15 +225,29 @@ def summarize(excursion_rms_m, frequency_hz, *, drive_voltage_vrms: float,
 
 
 def excursion_gate(excursion_rms_m, *, xmax_m=None, xmax_convention=ONE_WAY_PEAK,
-                   ) -> tuple:
+                   mask=None, scale: float = 1.0, response=None) -> tuple:
     """Like-for-like hard gate: peak travel vs one-way peak Xmax.
 
     Returns ``(ok, peak_m, limit_m, detail)``.  ``ok`` is ``False`` when Xmax is
     unknown, because an unknown safety limit is not a pass.
+
+    Three optional pieces let a caller ask the same comparison at another drive
+    level, in another band, with a filter in line (audit P9: one implementation):
+
+    * ``scale`` multiplies the rms travel; displacement is linear in voltage, so
+      ``gate_voltage / run_voltage`` is the whole conversion;
+    * ``response`` multiplies the rms travel by a complex response (the DSP
+      high-pass); its magnitude is what moves the travel;
+    * ``mask`` selects the band before the peak is taken.
     """
     import numpy as np
 
     x = np.abs(np.asarray(excursion_rms_m, dtype=float))
+    if response is not None:
+        x = x * np.abs(np.asarray(response, dtype=complex))
+    x = x * float(scale)
+    if mask is not None:
+        x = x[np.asarray(mask, dtype=bool)]
     peak = float(RMS_TO_PEAK * np.max(x)) if x.size else 0.0
     if xmax_m is None:
         return False, peak, float("nan"), "Xmax unknown (safety-critical)"

@@ -166,5 +166,52 @@ def test_advised_candidates_are_simulated_as_exponential():
     assert overrides["horn.profile"] == "exponential"
 
 
+# ------------------------------------------------- the amplifier and the DSP high-pass
+def test_the_amplifier_voltage_and_the_dsp_highpass_load(tmp_path):
+    p = _copy_def(tmp_path, lambda d: d["simulation"].update(
+        amp_max_vrms=24.0, gate_band="passband",
+        highpass={"fc_hz": 40.0, "order": 4, "type": "butterworth"}))
+    params = config.load(p)
+    assert params.simulation.gate_voltage == pytest.approx(24.0)
+    assert params.simulation.highpass == {"fc_hz": 40.0, "order": 4,
+                                          "type": "butterworth"}
+    assert params.simulation.gate_band == "passband"
+    # the driver file carries the data-sheet nominal load (inlined by _copy_def)
+    assert params.driver.nominal_impedance == pytest.approx(4.0)
+
+
+def test_the_gate_voltage_falls_back_to_the_simulation_voltage(tmp_path):
+    params = config.load(_copy_def(
+        tmp_path, lambda d: d["simulation"].pop("amp_max_vrms", None)))
+    assert params.simulation.gate_voltage == pytest.approx(params.simulation.voltage)
+
+
+@pytest.mark.parametrize("value,msg", [
+    ({"fc_hz": 0, "order": 4, "type": "butterworth"}, "must be > 0"),
+    ({"fc_hz": 40, "order": 2.5, "type": "butterworth"}, "whole number"),
+    ({"fc_hz": 40, "order": 4, "type": "linkwitz"}, "must be 'butterworth'"),
+    ({"fc_hz": 40, "order": 4}, "missing"),
+])
+def test_a_bad_highpass_is_a_clean_error(tmp_path, value, msg):
+    with pytest.raises(ConfigError, match=msg):
+        config.load(_copy_def(tmp_path, _set("simulation.highpass", value)))
+
+
+@pytest.mark.parametrize("path,value,msg", [
+    ("simulation.amp_max_vrms", 0, "must be > 0"),
+    ("simulation.amp_power_w", -1.0, "must be > 0"),
+    ("simulation.gate_band", "octave", "gate_band must be"),
+])
+def test_a_bad_amplifier_setting_is_a_clean_error(tmp_path, path, value, msg):
+    with pytest.raises(ConfigError, match=msg):
+        config.load(_copy_def(tmp_path, _set(path, value)))
+
+
+def test_an_unknown_highpass_key_is_rejected(tmp_path):
+    hp = {"fc_hz": 40, "order": 4, "type": "butterworth", "fc": 60}
+    with pytest.raises(ConfigError, match=r"unknown key 'simulation\.highpass\.fc'"):
+        config.load(_copy_def(tmp_path, _set("simulation.highpass", hp)))
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

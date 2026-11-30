@@ -24,6 +24,10 @@ Fr: 31.70          # measured free-air resonance [Hz] - the model checks its own
                    # against this value and reports the difference
 Xmax: 11.35        # one-way linear excursion limit [mm] (data sheet); the report compares
                    # the predicted excursion against it and says at what power it is reached
+nominal_impedance: 4.0   # [ohm] data-sheet nominal load.  The JP150's bass channel is
+                         # voltage limited, so the excursion gate runs at its maximum
+                         # output voltage and this value only reports the power beside it
+                         # (24 V rms -> 24^2 / 4 = 144 W).
 
 fre: 10.0          # reference frequency of the AKABAK Re(f) model [kHz]
 ExpoRe: 1.0        # Re(f) = Re*(1 + f/fre)^ExpoRe  (eddy currents)
