@@ -540,10 +540,31 @@ class AppActions:
                            "this run is still being written; save the variant "
                            "when it ends", status=409)
         applied = check_overrides(overrides)
+        # Ask the run lock before writing anything: a refused start used to leave
+        # the variant behind in generated/ (review of HORN-56).
+        with self._lock:
+            if self._run.get("state") == "running":
+                raise ApiError("run_in_progress",
+                               "a run is already in flight", status=409)
         path = self.brief.write_variant(run_input_path(run_dir, state), applied,
                                         parent_run_id=run_dir.name)
-        started = self.start_run(definition=path.name)
+        try:
+            started = self.start_run(definition=path.name)
+        except ApiError:
+            # start_run re-checks under the lock, so it can still refuse; the
+            # definition must not survive a refusal.
+            self._remove_variant(path)
+            raise
         return {"definition": str(path.relative_to(self.root)), "run": started}
+
+    def _remove_variant(self, path: Path) -> None:
+        """Delete a variant definition and the driver copy written beside it."""
+        stem = path.with_suffix("")
+        for candidate in [path, *sorted(path.parent.glob(stem.name + "-driver.*"))]:
+            try:
+                candidate.unlink()
+            except FileNotFoundError:
+                pass
 
     # ----------------------------------------------------------------- diary
     def diary(self) -> dict:
