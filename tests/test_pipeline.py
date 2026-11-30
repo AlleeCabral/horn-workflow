@@ -377,6 +377,44 @@ def test_no_feasible_candidate_is_said_plainly():
     assert "score within" not in report
 
 
+def test_auto_limits_are_never_reported_as_a_fixed_zero(tmp_path):
+    """'auto' and a missing Xmax are unknown in the report, never 0 FIXED (S11).
+
+    Probe from the review of #18: an auto depth and mouth area plus a driver with
+    no Xmax printed ``depth_mm | 0.0 | mm | FIXED`` and ``Xmax_mm | 0.0 | mm |
+    FIXED``, and the limit-impact table said "Depth / path budget: 0 mm, ACTIVE".
+    """
+    import shutil
+
+    import yaml
+
+    shutil.copytree(ROOT / "params", tmp_path / "params")
+    definition = tmp_path / "params" / "horn_jbl_1200b.yaml"
+    raw = yaml.safe_load(definition.read_text(encoding="utf-8"))
+    raw["horn"]["length"] = "auto"
+    raw["horn"]["mouth_area"] = "auto"
+    definition.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    driver = tmp_path / "params" / "drivers" / "jbl_1200b.yaml"
+    drv = yaml.safe_load(driver.read_text(encoding="utf-8"))
+    drv.pop("Xmax", None)
+    driver.write_text(yaml.safe_dump(drv, sort_keys=False), encoding="utf-8")
+
+    s = run_pipeline(definition, out_root=tmp_path / "runs")
+    report = (Path(s["run_dir"]) / "deliverables" / "report.md").read_text(encoding="utf-8")
+    # section 2: an unanswered limit is unknown, and a zero is never invented
+    assert "| depth_mm | unknown | mm | UNKNOWN |" in report
+    assert "| mouth_area_cm2 | unknown | cm^2 | UNKNOWN |" in report
+    assert "| Xmax_mm | unknown | mm | UNKNOWN |" in report
+    assert "| depth_mm | 0.0 |" not in report
+    assert "| Xmax_mm | 0.0 |" not in report
+    # section 3: the depth row says the tool chose the path, and is not ACTIVE
+    depth_row = next(line for line in report.splitlines()
+                     if line.startswith("| Depth / path budget |"))
+    assert "| auto |" in depth_row
+    assert "| UNCERTAIN |" in depth_row
+    assert "0 mm" not in depth_row
+
+
 class _Params:
     """The few report fields a scoring probe needs."""
 
