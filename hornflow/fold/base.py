@@ -54,6 +54,7 @@ class FoldCandidate:
     bends: list = field(default_factory=list)         # [Bend]
     packaging: dict = field(default_factory=dict)
     valid: bool = True
+    fits_depth: bool = True                          # inside the D6 depth budget
     warnings: list = field(default_factory=list)
     metadata: dict = field(default_factory=dict)
 
@@ -68,6 +69,7 @@ class FoldCandidate:
             "bends": [b.to_dict() for b in self.bends],
             "packaging": self.packaging,
             "valid": self.valid,
+            "fits_depth": self.fits_depth,
             "warnings": list(self.warnings),
             "metadata": self.metadata,
             "centreline_length_m": float(self.centreline.length),
