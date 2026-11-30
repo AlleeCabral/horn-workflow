@@ -72,7 +72,7 @@ The phase was accepted after the whole-phase review of `f420496..af9f2f8` (406 t
 | P3 | fixed (HORN-24) |
 | P4 | fixed (HORN-25) |
 | P5 | fixed (HORN-25) |
-| P6 | fixed in part (HORN-25). The thermal rating itself is deferred to HORN-47 |
+| P6 | fixed in part (HORN-25). The thermal rating itself is deferred to HORN-47 (driver thermal rating) |
 | P7 | fixed (HORN-25) |
 | P8 | fixed (HORN-48, merged as HORN-29) |
 | P9 | fixed (HORN-48, merged as HORN-29) |
@@ -282,7 +282,7 @@ Findings that the acceptance review added, with no ID in this audit: HORN-63 (co
 | File | Writer | Readers | Version | Identity | Protections | Gaps |
 |---|---|---|---|---|---|---|
 | `runs/<id>/state.json` | pipeline `_finalize`, `bem_import`, `actions.decision` | app, emit, CLI import, tests | `schema_version` 1.1 + migration chain | `run_id` (seconds + 24 random bits) | temp+rename, fsync | shared temp name, no lock (S1, S2); written only at end (S6); unknown keys dropped; no input snapshot (S7); `NaN` tokens (P6) |
-| `logs.jsonl` | `StageLogger.flush` at end | view, actions | none | `run_id` per line | atomic | nothing written during a run; lost on crash |
+| `logs.jsonl` | `StageLogger.flush` at end | view, actions | none | `run_id` per line | atomic | nothing written during a run; lost on crash. The test that checks it can pass by accident (HORN-44) |
 | `viewer/app_view.json`, `viewer.html` | `_finalize`, `emit_ui_for_run` | browser | `view_schema` 1.2 (docs say 1.0) | none | json atomic, html not | stale after import or decision (S12) |
 | `report.md` | ArtifactStore | you | none | none | atomic | never regenerated after import |
 | `bem/bem_manifest.json` | `manual.write_manifest` | importer, view | 1.0 | `run_id`, input sha256 | atomic | absolute paths; tautological match check (B1) |

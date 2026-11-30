@@ -165,7 +165,7 @@ def test_a_configured_highpass_is_applied_to_the_gate(tmp_path):
 # ------------------------------------------------------------------ the recommendation
 def test_the_recommendation_is_stored_and_inside_xmax(tmp_path):
     state, _ = _run(tmp_path, {"simulation.amp_max_vrms": AMP_VRMS})
-    rec = state.validation["highpass_recommendation"]
+    rec = state.validation["excursion"]["highpass_recommendation"]
     assert {r["order"] for r in rec} == {2, 4}
     xmax_mm = state.driver["Xmax_one_way_peak_mm"]
     assert all(r["fc_hz"] > 0 and r["peak_mm"] <= xmax_mm for r in rec)
@@ -174,7 +174,7 @@ def test_the_recommendation_is_stored_and_inside_xmax(tmp_path):
 def test_the_recommendation_cuts_where_xmax_is_exceeded(tmp_path):
     state, _ = _run(tmp_path, {"simulation.amp_max_vrms": AMP_VRMS},
                     {"Xmax": 4.0})
-    rec = state.validation["highpass_recommendation"]
+    rec = state.validation["excursion"]["highpass_recommendation"]
     assert all(r["peak_mm"] <= 4.0 for r in rec)
     assert all(r["fc_hz"] > 20.0 for r in rec)
 
@@ -193,7 +193,7 @@ def test_an_infeasible_recommendation_is_not_printed_as_a_recommendation(tmp_pat
     """Xmax 0.01 mm: no corner works, so no corner may be recommended (I1)."""
     state, run_dir = _run(tmp_path, {"simulation.amp_max_vrms": AMP_VRMS},
                           {"Xmax": 0.01})
-    rec = state.validation["highpass_recommendation"]
+    rec = state.validation["excursion"]["highpass_recommendation"]
     assert rec and not any(r["feasible"] for r in rec)
     text = (run_dir / "deliverables" / "report.md").read_text(encoding="utf-8")
     assert ("no corner up to 500.0 Hz keeps travel inside Xmax at 24.0 V rms"
