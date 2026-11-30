@@ -104,8 +104,20 @@ def _badges(state: dict) -> list:
 
 
 def _last_note(state: dict) -> str:
+    """The newest note on this run as text, or an empty string when it has none.
+
+    A note is an event ``note`` in the decision log.  The newest one with text
+    wins, so a textless note written by older code cannot blank the row, and the
+    timeline can always render the field without checking for ``None`` (batch A
+    verdict: this returned ``None`` for every run).
+    """
     notes = [entry for entry in (state.get("decision_log") or [])
              if str(entry.get("event") or "") == "note"]
+    for entry in reversed(notes):
+        text = str(entry.get("text") or "").strip()
+        if text:
+            return text
+    return ""
 
 
 def timeline(run_root) -> list:

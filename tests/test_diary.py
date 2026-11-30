@@ -129,9 +129,9 @@ def test_overlay_refuses_mismatched_grids(diary_root, tmp_path):
     assert "grid" in out["refused"]
 
 
-def test_note_is_saved_and_is_not_a_decision(diary_root):
-    run_id = _ids(diary_root)[0]
-    a = _actions(diary_root, run_id)
+def test_note_is_saved_and_is_not_a_decision(diary_root, tmp_path):
+    root, run_id = _note_run(diary_root, tmp_path)
+    a = _actions(root, run_id)
     out = a.diary_note(run_id=run_id, text="tried a shorter horn")
     assert out["ok"] is True
     state = load_state_file(a.run_dir / "state.json")
@@ -140,9 +140,9 @@ def test_note_is_saved_and_is_not_a_decision(diary_root):
     assert decisions.last_decision(state.to_dict()) is None
 
 
-def test_a_note_that_is_empty_or_too_long_is_refused(diary_root):
-    run_id = _ids(diary_root)[0]
-    a = _actions(diary_root, run_id)
+def test_a_note_that_is_empty_or_too_long_is_refused(diary_root, tmp_path):
+    root, run_id = _note_run(diary_root, tmp_path)
+    a = _actions(root, run_id)
     with pytest.raises(ApiError) as exc:
         a.diary_note(run_id=run_id, text="   ")
     assert exc.value.code == "note_required"
@@ -151,9 +151,9 @@ def test_a_note_that_is_empty_or_too_long_is_refused(diary_root):
     assert exc.value.code == "note_too_long"
 
 
-def test_a_note_on_a_run_in_progress_is_refused(diary_root):
-    run_id = _ids(diary_root)[0]
-    a = _actions(diary_root, run_id)
+def test_a_note_on_a_run_in_progress_is_refused(diary_root, tmp_path):
+    root, run_id = _note_run(diary_root, tmp_path)
+    a = _actions(root, run_id)
     update_state(a.run_dir / "state.json",
                  lambda st: st.run.__setitem__("status", "running"))
     try:
@@ -195,3 +195,40 @@ def test_diary_routes_require_guard_and_run_id_for_post(diary_root, live_server_
     except urllib.error.HTTPError as exc:
         payload = json.loads(exc.read())
         assert exc.code == 400 and payload["error"]["code"] == "run_id_required"
+
+
+# ---------------------------------------------------------------------------
+#  the note a row shows (batch A verdict: _last_note returned None)
+# ---------------------------------------------------------------------------
+def _note_run(diary_root, tmp_path):
+    """A private copy of a run, so a note written here cannot leak into another test."""
+    src = diary_root / _ids(diary_root)[0]
+    root = tmp_path / "runs"
+    shutil.copytree(src, root / src.name)
+    shutil.copytree(ROOT / "params", tmp_path / "params")
+    return root, src.name
+
+
+def test_the_timeline_shows_the_newest_note_as_text(diary_root, tmp_path):
+    root, run_id = _note_run(diary_root, tmp_path)
+    actions = _actions(root, run_id)
+    actions.diary_note(run_id=run_id, text="first try")
+    actions.diary_note(run_id=run_id, text="second try")
+    row = next(r for r in diary.timeline(root) if r["run_id"] == run_id)
+    assert row["note"] == "second try"
+
+
+def test_a_run_without_notes_reports_an_empty_string(diary_root, tmp_path):
+    root, run_id = _note_run(diary_root, tmp_path)
+    row = next(r for r in diary.timeline(root) if r["run_id"] == run_id)
+    assert row["note"] == ""
+
+
+def test_a_note_without_text_does_not_blank_the_row(diary_root, tmp_path):
+    root, run_id = _note_run(diary_root, tmp_path)
+    actions = _actions(root, run_id)
+    actions.diary_note(run_id=run_id, text="the real one")
+    update_state(actions.run_dir / "state.json",
+                 lambda st: st.decision_log.append({"event": "note", "text": ""}))
+    row = next(r for r in diary.timeline(root) if r["run_id"] == run_id)
+    assert row["note"] == "the real one"
