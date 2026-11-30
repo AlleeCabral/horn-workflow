@@ -527,12 +527,20 @@ def test_headline_badges_match_view_evidence(tmp_path, pipeline_run):
 # ---------------------------------------------------------------------------
 #  Bench tab (Phase 1 Task 6) - sliders in, one live curve out
 # ---------------------------------------------------------------------------
-def _render_with(tmp_path, view, script):
-    """The rendered page with a script injected before app.js loads."""
+def _render_with(tmp_path, view, script, at_end=False):
+    """The rendered page with a script injected before app.js (or at the end).
+
+    A script at the end runs after every tab module has registered, which is
+    where a test can act on a slider without waiting for a timer.
+    """
     html = _render(tmp_path, view)
     text = html.read_text(encoding="utf-8")
-    marker = '<script src="ui/app.js"></script>'
-    text = text.replace(marker, "<script>\n" + script + "\n</script>\n" + marker, 1)
+    if at_end:
+        marker = "</body>"
+        text = text.replace(marker, "<script>\n" + script + "\n</script>\n" + marker, 1)
+    else:
+        marker = '<script src="ui/app.js"></script>'
+        text = text.replace(marker, "<script>\n" + script + "\n</script>\n" + marker, 1)
     html.write_text(text, encoding="utf-8")
     return html
 
@@ -566,8 +574,13 @@ def _local_view(pipeline_run):
     return V.build_view(state, run_dir=pipeline_run, host="local", now=FIXED_NOW)
 
 
-def _bench_fetch_script(body, *, wait=20, action="", echo_preview=False):
-    """A page script with a fake /api/preview and one action after boot."""
+def _bench_fetch_script(body, *, wait=20, action="", echo_preview=False, when=200):
+    """A page script with a fake /api/preview and one action.
+
+    ``when=None`` runs the action as the script is parsed, so the test waits on
+    the debounce alone and not on a timer of its own (a loaded machine starves
+    timers, and a DOM dump cannot wait for them).
+    """
     import json as _json
 
     echo = ""
@@ -576,6 +589,14 @@ def _bench_fetch_script(body, *, wait=20, action="", echo_preview=False):
                 "      posted.id = 'posted';\n"
                 "      posted.textContent = (opts && opts.body) || '';\n"
                 "      document.body.appendChild(posted);\n")
+    if when is None:
+        tail = "  %s\n" % action
+    else:
+        # After load, so the tab module exists whatever the parser was doing;
+        # the debounce and the fake answer are the only timers left.
+        tail = ("  window.addEventListener('load', function () {\n"
+                "    setTimeout(function () { %s }, %d);\n"
+                "  });\n" % (action, when))
     return """(function () {
   var body = %s;
   window.fetch = function (url, opts) {
@@ -590,8 +611,7 @@ def _bench_fetch_script(body, *, wait=20, action="", echo_preview=False):
     return Promise.resolve({ ok: false, status: 404, json: function () {
       return Promise.resolve({}); } });
   };
-  setTimeout(function () { %s }, 200);
-}());""" % (_json.dumps(body), echo, wait, action)
+%s}());""" % (_json.dumps(body), echo, wait, tail)
 
 
 DRAG_LENGTH = ("var input = document.querySelector("
@@ -609,9 +629,11 @@ def test_bench_keeps_the_slider_it_is_dragging(tmp_path, pipeline_run):
     making (review of HORN-55): the marker survives only if the node did.
     """
     _skip_without_browser()
-    script = _bench_fetch_script(_preview_body(118.0), action=DRAG_LENGTH)
+    script = _bench_fetch_script(_preview_body(118.0), action=DRAG_LENGTH,
+                                 when=None)
     pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
-                                           script), tab="bench"), "pane-bench")
+                                           script, at_end=True), tab="bench"),
+                          "pane-bench")
     assert 'data-dragged="yes"' in pane
     assert "Preview: mean 118.0 dB" in pane
     assert "NaN" not in pane
@@ -626,34 +648,38 @@ def test_bench_posts_the_typed_enum_value(tmp_path, pipeline_run):
               " select.selectedIndex = select.options.length - 1;"
               " select.dispatchEvent(new Event('change'));")
     script = _bench_fetch_script(_preview_body(118.0), action=action,
-                                 echo_preview=True)
-    dom = _dom(_render_with(tmp_path, _local_view(pipeline_run), script),
-               tab="bench")
+                                 echo_preview=True, when=None)
+    dom = _dom(_render_with(tmp_path, _local_view(pipeline_run), script,
+                            at_end=True), tab="bench")
     assert '"simulation.highpass.order":4' in dom
 
 
 def test_bench_shows_the_mouth_area_readout(tmp_path, pipeline_run):
     _skip_without_browser()
-    script = _bench_fetch_script(_preview_body(118.0), action=DRAG_LENGTH)
+    script = _bench_fetch_script(_preview_body(118.0), action=DRAG_LENGTH,
+                                 when=None)
     pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
-                                           script), tab="bench"), "pane-bench")
+                                           script, at_end=True), tab="bench"),
+                          "pane-bench")
     assert "mouth area 1452 cm2" in pane
 
 
 def test_bench_resets_overrides_and_the_preview_on_a_run_change(tmp_path,
                                                                pipeline_run):
     _skip_without_browser()
-    action = ("var next = JSON.parse(JSON.stringify(window.HornflowView));"
-              " next.run.run_id = 'run_other';"
-              " next.bench.values['horn.length'] = 1800;"
-              " window.HornflowApplyView(next);")
-    script = _bench_fetch_script(_preview_body(118.0), action=DRAG_LENGTH)
-    script = script.replace(
-        "  setTimeout(function () { " + DRAG_LENGTH + " }, 200);",
-        "  setTimeout(function () { " + DRAG_LENGTH + " }, 200);\n"
-        "  setTimeout(function () { " + action + " }, 900);")
+    later = ("window.addEventListener('load', function () {"
+             " setTimeout(function () {"
+             "   var next = JSON.parse(JSON.stringify(window.HornflowView));"
+             "   next.run.run_id = 'run_other';"
+             "   next.bench.values['horn.length'] = 1800;"
+             "   window.HornflowApplyView(next);"
+             " }, 900);"
+             "});")
+    script = _bench_fetch_script(_preview_body(118.0),
+                                 action=DRAG_LENGTH + " " + later, when=None)
     pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
-                                           script), tab="bench"), "pane-bench")
+                                           script, at_end=True), tab="bench",
+                               budget=15000), "pane-bench")
     assert "No preview yet." in pane
     assert "118.0" not in pane
     assert 'value="1800"' in pane
@@ -690,8 +716,10 @@ def _stale_script(older, newer):
     return Promise.resolve({ ok: false, status: 404, json: function () {
       return Promise.resolve({}); } });
   };
-  setTimeout(function () { window.HornflowBench.set('horn.length', 1500); }, 200);
-  setTimeout(function () { window.HornflowBench.set('horn.length', 1700); }, 500);
+  window.addEventListener('load', function () {
+    setTimeout(function () { window.HornflowBench.set('horn.length', 1500); }, 200);
+    setTimeout(function () { window.HornflowBench.set('horn.length', 1700); }, 500);
+  });
 }());""" % (_json.dumps(older), _json.dumps(newer))
 
 
@@ -711,9 +739,11 @@ def test_bench_draws_ghost_and_live_curve(tmp_path, pipeline_run):
     _skip_without_browser()
     # One immediate answer: the ghost is drawn from the start, the live curve
     # arrives with the first preview.
-    script = _bench_fetch_script(_preview_body(120.0), action=DRAG_LENGTH)
+    script = _bench_fetch_script(_preview_body(120.0), action=DRAG_LENGTH,
+                                 when=None)
     pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
-                                           script), tab="bench"), "pane-bench")
+                                           script, at_end=True), tab="bench"),
+                          "pane-bench")
     assert "chart-line ghost" in pane
     assert "chart-line solid model" in pane
     assert "saved run" in pane or "preview" in pane
@@ -759,6 +789,195 @@ def test_the_scene_url_comes_from_the_viewer_model(tmp_path, pipeline_run):
     assert "viewer/viewer/scene.glb" not in url
     assert "run=run_other" in url
     assert "run_other" in dom
+
+
+# ---------------------------------------------------------------------------
+#  Diary tab (Phase 1 Task 8) - the model's list, refusals and the one write
+# ---------------------------------------------------------------------------
+def _diary_data():
+    return {"timeline": [
+        {"run_id": "run_a", "created_utc": "2026-11-30T10:00:00+00:00",
+         "status": "completed", "label": "u_fold fold, 60-200 Hz",
+         "headline": {"spl_mean_db": 104.5, "outside_mm": 1635},
+         "badges": [{"kind": "evidence", "text": "1-D model"}], "note": ""},
+        {"run_id": "run_b", "created_utc": "2026-11-30T10:05:00+00:00",
+         "status": "completed", "label": "u_fold fold, 1600 mm",
+         "headline": {"spl_mean_db": 103.9, "outside_mm": 1700},
+         "badges": [], "note": "tried a longer horn"}],
+        "current": {"run_id": "run_b", "label": "u_fold fold, 1600 mm",
+                    "open_question": "Q-TGT-01",
+                    "next_step": "Import the .vips"}}
+
+
+def _diary_script(action, rows=None, when=None):
+    import json as _json
+
+    rows = rows if rows is not None else [{"key": "horn.length", "a": 1499.0,
+                                          "b": 1600.0}]
+    if when is None:
+        tail = "  %s\n" % action
+    else:
+        tail = ("  window.addEventListener('load', function () {\n"
+                "    setTimeout(function () { %s }, %d);\n"
+                "  });\n" % (action, when))
+    return """(function () {
+  var data = %s;
+  var rows = %s;
+  window.fetch = function (url, opts) {
+    url = String(url);
+    if (url.indexOf('/api/diary/note') === 0) {
+      var echo = document.createElement('div');
+      echo.id = 'posted';
+      echo.textContent = (opts && opts.body) || '';
+      document.body.appendChild(echo);
+      return Promise.resolve({ ok: true, status: 200, json: function () {
+        return Promise.resolve({ ok: true, note: { text: 'saved' } }); } });
+    }
+    if (url.indexOf('/api/diary/diff') === 0) {
+      return Promise.resolve({ ok: true, status: 200, json: function () {
+        return Promise.resolve({ a: 'run_a', b: 'run_b', reason: null,
+          code_version: {}, rows: rows }); } });
+    }
+    if (url.indexOf('/api/diary/overlay') === 0) {
+      return Promise.resolve({ ok: true, status: 200, json: function () {
+        return Promise.resolve({ series: [], refused: 'run run_b is on a '
+          + 'different frequency grid; the curves cannot be shown together' }); } });
+    }
+    if (url.indexOf('/api/diary') === 0) {
+      return Promise.resolve({ ok: true, status: 200, json: function () {
+        return Promise.resolve(data); } });
+    }
+    return Promise.resolve({ ok: false, status: 404, json: function () {
+      return Promise.resolve({}); } });
+  };
+%s}());""" % (_json.dumps(_diary_data()), _json.dumps(rows), tail)
+
+
+def _diary_stale_script(action, newer_rows, older_rows):
+    """Two diff answers out of order, by construction (see `_stale_script`)."""
+    import json as _json
+
+    return """(function () {
+  var data = %s, newer = %s, older = %s;
+  var diffs = 0, releaseOlder = null;
+  function reply(body) {
+    return { ok: true, status: 200, json: function () {
+      return Promise.resolve(body); } };
+  }
+  function diff(rows) {
+    return { a: 'run_a', b: 'run_b', reason: null, code_version: {}, rows: rows };
+  }
+  window.fetch = function (url) {
+    url = String(url);
+    if (url.indexOf('/api/diary/diff') === 0) {
+      diffs += 1;
+      if (diffs === 1) {
+        return new Promise(function (res) {
+          releaseOlder = function () { res(reply(diff(older))); };
+        });
+      }
+      return Promise.resolve(reply(diff(newer))).then(function (r) {
+        setTimeout(function () { if (releaseOlder) { releaseOlder(); } }, 0);
+        return r;
+      });
+    }
+    if (url.indexOf('/api/diary/overlay') === 0) {
+      return Promise.resolve(reply({ series: [] }));
+    }
+    if (url.indexOf('/api/diary') === 0) {
+      return Promise.resolve(reply(data));
+    }
+    return Promise.resolve({ ok: false, status: 404, json: function () {
+      return Promise.resolve({}); } });
+  };
+  %s
+}());""" % (_json.dumps(_diary_data()), _json.dumps(newer_rows),
+             _json.dumps(older_rows), action)
+
+
+def test_diary_shows_refusal_text_for_mismatched_grids(tmp_path, pipeline_run):
+    _skip_without_browser()
+    action = ("window.HornflowDiary.load().then(function () {"
+              " window.HornflowDiary.pick('a', 'run_a');"
+              " window.HornflowDiary.pick('b', 'run_b'); });")
+    html = _render_with(tmp_path, _local_view(pipeline_run),
+                        _diary_script(action), at_end=True)
+    pane = _rendered_pane(_dom(html, tab="diary", budget=15000), "pane-diary")
+    assert "different frequency grid" in pane
+    assert "horn.length" in pane
+
+
+def test_diary_note_posts_run_id_and_text(tmp_path, pipeline_run):
+    _skip_without_browser()
+    action = ("window.HornflowDiary.load().then(function () {"
+              " window.HornflowDiary.state.note = 'tried 1700 mm';"
+              " window.HornflowDiary.saveNote(window.HornflowView); });")
+    dom = _dom(_render_with(tmp_path, _local_view(pipeline_run),
+                            _diary_script(action), at_end=True), tab="diary")
+    assert 'id="posted"' in dom
+    assert "run_id" in dom and "tried 1700 mm" in dom
+
+
+def test_diary_is_read_only_in_static_mode(tmp_path, pipeline_run):
+    """The snapshot still shows the run it was written for, from the model."""
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    pane = _rendered_pane(_dom(_render(tmp_path, view), tab="diary"), "pane-diary")
+    assert "python3 -m hornflow.app" in pane
+    assert pipeline_run.name in pane
+    assert view["diary"]["timeline"][0]["label"] in pane
+    # comparing two runs and adding a note need the host, so neither is offered
+    assert "Compare" not in pane
+    assert "<textarea" not in pane
+
+
+def test_diary_diff_shows_a_missing_value_as_na(tmp_path, pipeline_run):
+    _skip_without_browser()
+    action = ("window.HornflowDiary.load().then(function () {"
+              " window.HornflowDiary.pick('a', 'run_a');"
+              " window.HornflowDiary.pick('b', 'run_b'); });")
+    rows = [{"key": "horn.length", "a": None, "b": 1600.0}]
+    html = _render_with(tmp_path, _local_view(pipeline_run),
+                        _diary_script(action, rows=rows), at_end=True)
+    pane = _rendered_pane(_dom(html, tab="diary"), "pane-diary")
+    assert "n/a" in pane
+    assert ">null<" not in pane
+
+
+def test_diary_clears_the_note_after_a_successful_save(tmp_path, pipeline_run):
+    _skip_without_browser()
+    action = ("window.HornflowDiary.load().then(function () {"
+              " window.HornflowDiary.state.note = 'tried 1700 mm';"
+              " return window.HornflowDiary.saveNote(window.HornflowView);"
+              "}).then(function () {"
+              " return window.HornflowDiary.load();"
+              "}).then(function () {"
+              " var area = document.querySelector('.diary-text');"
+              " var probe = document.createElement('div');"
+              " probe.id = 'note-value';"
+              " probe.textContent = '[' + ((area && area.value) || '') + ']';"
+              " document.body.appendChild(probe); });")
+    dom = _dom(_render_with(tmp_path, _local_view(pipeline_run),
+                            _diary_script(action), at_end=True), tab="diary")
+    assert 'id="posted"' in dom and "tried 1700 mm" in dom
+    assert 'id="note-value">[]<' in dom
+
+
+def test_diary_ignores_a_stale_diff_answer(tmp_path, pipeline_run):
+    """Two picks: the older diff must not replace the newer comparison."""
+    _skip_without_browser()
+    action = ("window.HornflowDiary.load().then(function () {"
+              " window.HornflowDiary.pick('a', 'run_a');"
+              " window.HornflowDiary.pick('b', 'run_b');"
+              "}).then(function () {"
+              " window.HornflowDiary.pick('b', 'run_c'); });")
+    newer = [{"key": "horn.length", "a": 1499.0, "b": 1777.0}]
+    older = [{"key": "horn.length", "a": 1499.0, "b": 1666.0}]
+    html = _render_with(tmp_path, _local_view(pipeline_run),
+                        _diary_stale_script(action, newer, older), at_end=True)
+    pane = _rendered_pane(_dom(html, tab="diary", budget=15000), "pane-diary")
+    assert "1777" in pane
+    assert "1666" not in pane
 
 def test_a_live_boot_hands_the_live_view_to_a_registered_tab(project,
                                                              live_server_factory):

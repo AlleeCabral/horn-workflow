@@ -296,7 +296,7 @@ def current_card(run_root) -> dict:
             continue
         if str((state.get("run") or {}).get("status") or "") != "completed":
             continue
-        view = _view.build_view(state, run_dir=run_dir)
+        view = _view.build_view(state, run_dir=run_dir, include_diary=False)
         question = next((q for q in view.get("questions") or [] if q.get("blocking")),
                         None)
         return {

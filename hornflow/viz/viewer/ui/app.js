@@ -1227,6 +1227,7 @@
     renderResults();
     if (window.HornflowBench) { window.HornflowBench.render(
       document.getElementById('pane-bench'), view); }
+    if (window.HornflowDiary) { window.HornflowDiary.render(view); }
     syncScene();
     if (saved) { activate(saved); }
   }
