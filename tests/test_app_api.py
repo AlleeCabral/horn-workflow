@@ -1334,3 +1334,15 @@ def test_a_closed_rejected_stage_is_closed_not_current(project):
     complete = sum(1 for s in stages if s["status"] == "complete")
     assert v["current_state"]["stages_complete"] == complete + 1
 
+
+
+# --------------------------------------------------------------------------- #
+#  8. the import toast is the model's sentence (HORN-67)
+# --------------------------------------------------------------------------- #
+def test_the_import_notice_comes_from_the_model(project):
+    a = _actions(project)
+    copy_exports(a.run_dir)
+    relaxed = a.import_vips(run_id=a.run_dir.name, tolerance_db=12.0)
+    assert relaxed["notice"] == {
+        "text": "Imported: accepted with a relaxed tolerance (not validated)",
+        "tone": "warn"}

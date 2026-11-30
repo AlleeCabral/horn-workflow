@@ -36,6 +36,29 @@ BEM_STATES = (
     "BEM_VALIDATED", "BEM_REJECTED", "BEM_ACCEPTED_WITH_TOLERANCE",
 )
 BEM_OPEN = ("GUI_REQUIRED", "MANUAL_SOLVE_PENDING", "MANUAL_SOLVE_COMPLETED")
+
+# The chip class the page gives each BEM state (HORN-67).  The page used to
+# special-case one state and render every other state unstyled; the class is a
+# model decision now, and a state with no entry is a bug, not a blank chip.
+CHIP_CLASS = {
+    "INPUTS_GENERATED": "warn",
+    "GUI_REQUIRED": "warn",
+    "MANUAL_SOLVE_PENDING": "warn",
+    "MANUAL_SOLVE_COMPLETED": "warn",
+    "VIPS_IMPORTED": "warn",
+    "BEM_COMPARISON_COMPLETED": "warn",
+    "BEM_VALIDATED": "ok",
+    "BEM_ACCEPTED_WITH_TOLERANCE": "warn",
+    "BEM_REJECTED": "bad",
+}
+
+# What unlocks the Workflow tab's W7 band, in the model's words (HORN-67).
+W7_LOCKED_TEXT = ("Unlocks at BEM_COMPARISON_COMPLETED, i.e. after a validated "
+                  "import.")
+
+# A run that still says "running" but has written no stage for this long is
+# reported as stalled, not as live progress (HORN-64).
+STALE_AFTER_S = 900
 BEM_DECIDED = ("BEM_VALIDATED", "BEM_REJECTED", "BEM_ACCEPTED_WITH_TOLERANCE")
 
 # ---------------------------------------------------------------------------
@@ -728,6 +751,8 @@ def _outcome(bem: dict, state: dict, findings: list) -> dict:
         # the model owns the verdict wording; the page renders these two
         "label": label,
         "tone": tone,
+        "chip_class": CHIP_CLASS.get(bem_state, "warn"),
+        "w7_locked_text": W7_LOCKED_TEXT,
         "allowed_decisions": ([] if decided else
                               sorted(decisions.allowed_decisions(bem_state))),
         "hard_gates": bool(final.get("hard_gates_passed")),
@@ -752,6 +777,83 @@ def _decided(state: dict) -> bool:
 
 
 
+def _winner_note(scored: list, winner: str | None) -> str:
+    """The one sentence the Results tab prints about the winner (or the absence).
+
+    A tie and "nothing feasible" are different findings, and the report already
+    words them differently, so the page reads this instead of hard-coding the
+    tie sentence for both (review of HORN-54).
+    """
+    from ..architecture import registry as _registry
+
+    feasible = [row for row in scored if row.get("feasible")]
+    if winner:
+        name = next((row.get("display_name") or row.get("architecture_id")
+                     for row in scored
+                     if row.get("architecture_id") == winner), winner)
+        return f"Decisive winner: {name}"
+    if not scored:
+        return "No architecture was scored yet."
+    if not feasible:
+        return (f"No feasible candidate: all {len(scored)} scored "
+                f"architecture{'s' if len(scored) != 1 else ''} were infeasible.")
+
+    def raw(row):
+        value = row.get("raw_score", row.get("score"))
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return 0.0
+        return number if number == number else 0.0
+
+    top = sorted(feasible, key=lambda row: -raw(row))[:2]
+    names = [row.get("display_name") or row.get("architecture_id") for row in top]
+    first, second = names[0], (names[1] if len(names) > 1 else names[0])
+    return (f"No acoustic winner: {first} and {second} score within "
+            f"{_registry.TIE_TOLERANCE_POINTS:g} points; the order shown is "
+            "preference only.")
+
+
+def _tables(state: dict) -> dict:
+    """The tables the Results tab renders, computed by the model (Task 5).
+
+    The architecture rows are scored by the same `registry.score` the pipeline
+    uses, so the table cannot disagree with the report; the decisive winner comes
+    from `registry.decisive_winner`, and the report's "No acoustic winner" is the
+    absence of that name, not a second opinion.
+    """
+    from ..architecture import registry as _registry
+
+    scored = _registry.score(state.get("architecture_candidates") or [])
+    winner = _registry.decisive_winner(scored)
+    rows = [{"architecture_id": row.get("architecture_id"),
+             "display_name": row.get("display_name"),
+             "feasible": bool(row.get("feasible")),
+             "raw_score": row.get("raw_score"),
+             "score": row.get("score"),
+             "decisive": row.get("architecture_id") == winner}
+            for row in scored]
+
+    sensitivity = []
+    for run in state.get("sensitivity_runs") or []:
+        relaxed = run.get("relaxed") or {}
+        stricter = run.get("stricter") or {}
+        override = run.get("override")
+        no_effect = bool(relaxed.get("no_effect") or stricter.get("no_effect"))
+        sensitivity.append({
+            "limit": run.get("limit"),
+            "unit": run.get("unit"),
+            "stricter": stricter.get(override) if override else None,
+            "relaxed": relaxed.get(override) if override else None,
+            "delta_relaxed": run.get("delta_relaxed") or {},
+            "no_effect": no_effect,
+            "note": ("the lever had no effect" if no_effect else None),
+        })
+    return {"architecture": rows, "decisive_winner": winner,
+            "winner_note": _winner_note(scored, winner),
+            "sensitivity": sensitivity}
+
+
 def _current_state(state: dict, bem_state: str, gates: list, questions: list,
                    completion: dict | None = None,
                    stages: list | None = None) -> dict:
@@ -769,6 +871,9 @@ def _current_state(state: dict, bem_state: str, gates: list, questions: list,
         "input_hash": (validation.get("brief") or {}).get("input_hash"),
         "run_id": run.get("run_id"),
         "input_path": run.get("input_path"),
+        # how the run ended: interrupted and failed runs are not "running"
+        # (HORN-64); the browser shows what the model says here
+        "run_status": str(run.get("status") or "completed"),
         "stages_total": len(gates),
         "stages_passed": passed,
         "stages_failed": failed,
@@ -797,9 +902,42 @@ def _current_state(state: dict, bem_state: str, gates: list, questions: list,
     }
 
 
-def _mode(state: dict, bem_state: str, gates: list) -> str:
+def _stalled(state: dict, now: str | None) -> bool:
+    """A run that says ``running`` but has not written a stage for a while.
+
+    A killed process cannot finalise its own state, so the last word is the
+    newest stage write.  Past :data:`STALE_AFTER_S` the page says the run stalled
+    instead of showing progress that will never arrive (HORN-64).
+    """
+    import datetime as _dt
+
+    stamps = [rec.get("updated_utc") for rec in (state.get("stages") or {}).values()
+              if isinstance(rec, dict) and rec.get("updated_utc")]
+    if not stamps:
+        return False
+    try:
+        last = _dt.datetime.fromisoformat(max(stamps))
+        ref = (_dt.datetime.fromisoformat(now) if isinstance(now, str)
+               else _dt.datetime.now(_dt.timezone.utc))
+    except (TypeError, ValueError):
+        return False
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=_dt.timezone.utc)
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=_dt.timezone.utc)
+    return (ref - last).total_seconds() > STALE_AFTER_S
+
+
+def _mode(state: dict, bem_state: str, gates: list, now: str | None = None) -> str:
     if not (state.get("run") or {}).get("run_id"):
         return "first_run"
+    # How the run ended beats what the stages were doing: a run that was
+    # interrupted or failed must never read as live progress (HORN-64).
+    status = str((state.get("run") or {}).get("status") or "completed")
+    if status in ("failed", "interrupted"):
+        return status
+    if status == "running" and _stalled(state, now):
+        return "stalled"
     if any(g["status"] in ("failed", "blocked") for g in gates):
         return "blocked"
     # A recorded decision closes the run: accepting the result unvalidated is
@@ -821,6 +959,18 @@ def _next_action(mode: str, gates: list, questions: list, bem_state: str,
         return {"id": aid, "label": label, "why": why, "owner": owner,
                 "blockers": list(blockers), "cta": {"kind": kind, "value": value}}
 
+    if mode in ("failed", "interrupted"):
+        return act("act.run.restart",
+                   "Re-run from the frozen brief",
+                   f"This run was {mode} and cannot continue; a re-run mints a new "
+                   "run id and keeps this one addressable.",
+                   "Acoustics", "run")
+    if mode == "stalled":
+        return act("act.run.stalled",
+                   "This run stopped writing: start a new run",
+                   f"No stage has been written for over {STALE_AFTER_S // 60} "
+                   "minutes, so the run is not progressing and will not finish.",
+                   "Acoustics", "run")
     if mode == "first_run":
         missing = [q["id"] for q in questions if q["blocking"]]
         if missing:
@@ -980,7 +1130,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
     manual = _manual_bem(bem, s.get("stages") or {}, exports)
     import_panel = _import_panel(bem, s, exp_dir)
     outcome = _outcome(bem, s, s.get("critic_findings") or [])
-    mode = _mode(s, bem_state, gates)
+    mode = _mode(s, bem_state, gates, now)
     project = s.get("project") or {}
     family = ((s.get("final_recommendations") or {}).get("best_folded_horn")
               or {}).get("family")
@@ -1035,6 +1185,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "curves": curves,
         "headline": headline,
         "bench": bench,
+        "tables": _tables(s),
         "artifacts": _artifacts(run_dir),
         "annotations": annotations_for(s),
         "viewer": {

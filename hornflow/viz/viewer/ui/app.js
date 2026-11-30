@@ -30,7 +30,7 @@
   }
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
   function fmt(v, digits) {
-    if (v === null || v === undefined || v === '') return '\u2014';
+    if (v === null || v === undefined || v === '') return '-';
     return (typeof v === 'number') ? v.toFixed(digits === undefined ? 2 : digits) : String(v);
   }
   function copyText(text, btn) {
@@ -169,17 +169,70 @@
   if (!view || !view.view_schema) { viewerOnly(); return; }
 
   function activate(name) {
+    currentTab = name;
     tabButtons.forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-pane') === name);
     });
-    ['viewer', 'workflow', 'results'].forEach(function (p) {
+    // The panes are the list: a tab that adds a pane is a tab that activates,
+    // with no array in this file to keep in step (review of HORN-54).
+    paneNames().forEach(function (p) {
       var pane = document.getElementById('pane-' + p);
       if (pane) pane.classList.toggle('inactive', p !== name);
     });
+    if (tabRenderers[name]) { tabRenderers[name](); }
     // Inactive panes keep their layout (visibility, not display), so nothing
     // needs re-measuring - a nudge keeps the canvas-backed pane honest anyway.
     window.dispatchEvent(new Event('resize'));
   }
+
+  function paneNames() {
+    return Array.prototype.map.call(document.querySelectorAll('#panes .pane'),
+      function (section) { return section.id.replace(/^pane-/, ''); });
+  }
+
+  function tabButton(name) {
+    for (var i = 0; i < tabButtons.length; i += 1) {
+      if (tabButtons[i].getAttribute('data-pane') === name) return tabButtons[i];
+    }
+    return null;
+  }
+
+  function wireTab(btn) {
+    btn.addEventListener('click', function () {
+      var name = btn.getAttribute('data-pane');
+      store('hornflow.tab', name);
+      activate(name);
+    });
+  }
+
+  // The tab registry (Task 5): a module registers the renderer *and the label*
+  // of its pane, so the tab bar names itself instead of the markup deciding.
+  var currentTab = 'viewer';
+  var tabRenderers = {
+    workflow: renderWorkflow,
+    results: renderResults
+  };
+  window.HornflowTabs = {
+    activate: activate,
+    names: function () { return Object.keys(tabRenderers); },
+    register: function (name, label, render) {
+      tabRenderers[name] = render;
+      var btn = tabButton(name);
+      if (!btn && label) {
+        var nav = document.getElementById('tabs');
+        if (nav) {
+          btn = h('button', { class: 'tab', 'data-pane': name, text: label });
+          nav.insertBefore(btn, document.getElementById('strip') || null);
+          wireTab(btn);
+          tabButtons.push(btn);
+        }
+      } else if (btn && label) {
+        btn.textContent = label;
+      }
+      if (currentTab === name) { render(); }
+    }
+  };
+  window.HornflowView = view;
 
   function viewerOnly() {
     tabButtons.forEach(function (b) {
@@ -188,30 +241,38 @@
     activate('viewer');
   }
 
-  tabButtons.forEach(function (b) {
-    b.addEventListener('click', function () {
-      var name = b.getAttribute('data-pane');
-      store('hornflow.tab', name);
-      activate(name);
-    });
-  });
+  tabButtons.forEach(wireTab);
 
   function defaultTab() {
+    var names = paneNames();
     var q = /[?&]tab=([a-z]+)/i.exec(window.location.search);
-    if (q && ['viewer', 'workflow', 'results'].indexOf(q[1]) >= 0) return q[1];
+    if (q && names.indexOf(q[1]) >= 0) return q[1];
     var saved = store('hornflow.tab');
-    if (saved && ['viewer', 'workflow', 'results'].indexOf(saved) >= 0) return saved;
+    if (saved && names.indexOf(saved) >= 0) return saved;
     // decision: a first run opens on Workflow (the questions are the point);
     // an existing run opens on the geometry.
     return view.mode === 'first_run' ? 'workflow' : 'viewer';
   }
 
   function bemChipClass(state) {
-    if (state === 'BEM_VALIDATED' || state === 'validated') return 'validated';
-    if (state === 'BEM_REJECTED' || state === 'rejected') return 'rejected';
-    if (state === 'GUI_REQUIRED' || state === 'MANUAL_SOLVE_PENDING' ||
-        state === 'MANUAL_SOLVE_COMPLETED') return 'running';
-    if (state === 'failed' || state === 'blocked') return 'failed';
+    // The BEM state classes come from the model (HORN-67): one table for every
+    // state, so a state the page did not special-case still gets a class.
+    var oc = view.outcome || {};
+    var map = { ok: 'validated', warn: 'optional', bad: 'rejected' };
+    if ((state === oc.bem || state === 'BEM_ACCEPTED_WITH_TOLERANCE') &&
+        map[oc.chip_class]) {
+      return map[oc.chip_class];
+    }
+    if (state === 'validated') return 'validated';
+    if (state === 'rejected') return 'rejected';
+    // A run that stopped writing is its own state and its own colour: it used
+    // to render as a blank chip beside "running" (review of HORN-54).
+    if (state === 'stalled') return 'stalled';
+    if (state === 'failed' || state === 'blocked' || state === 'interrupted') return 'failed';
+    if (state === 'running' || state === 'GUI_REQUIRED' ||
+        state === 'MANUAL_SOLVE_PENDING' || state === 'MANUAL_SOLVE_COMPLETED') {
+      return 'running';
+    }
     return '';
   }
 
@@ -233,7 +294,7 @@
       h('span', { class: 'next',
                   text: view.mode === 'state_error'
                     ? ((view.error || {}).message || 'state.json cannot be read')
-                    : 'next: ' + ((view.next_action && view.next_action.label) || '\u2014') }),
+                    : 'next: ' + ((view.next_action && view.next_action.label) || '-') }),
       h('span', { class: 'sep', text: '\u00b7' }),
       h('span', { class: 'opt', text: 'assumptions: ' + (cs.assumptions || 0) })
     ].forEach(function (b) { strip.appendChild(b); });
@@ -245,7 +306,7 @@
   // next_action, completion and brief_actions - the browser adds nothing.
   function gateMark(g) {
     return g.status === 'passed' ? '\u2713'
-      : g.status === 'skipped' ? '\u2013'
+      : g.status === 'skipped' ? '-'
       : (g.status === 'failed' || g.status === 'blocked') ? '\u2717'
       : g.status === 'running' ? '\u22ef' : '\u25cb';
   }
@@ -288,15 +349,15 @@
     row('current stage', cs.current_stage
       ? (cs.current_stage.order + 1) + ' of ' + cs.stages_total_workflow
         + ' \u00b7 ' + cs.current_stage.name
-      : '\u2014 all stages complete');
+      : '- all stages complete');
     row('brief revision', fmt(cs.brief_revision, 0));
     row('input hash', cs.input_hash
-      ? String(cs.input_hash).slice(0, 24) + '\u2026' : '\u2014');
+      ? String(cs.input_hash).slice(0, 24) + '\u2026' : '-');
     row('required answers', (comp.required_fields_answered || 0) + ' of '
         + (comp.required_fields_total || 0)
         + '  (' + (comp.blocker_count || 0) + ' blocking)');
     row('validation warnings', String(cs.warnings || 0));
-    row('BEM state', (cs.bem_state || '\u2014')
+    row('BEM state', (cs.bem_state || '-')
         + (cs.bem_status ? ' (' + cs.bem_status + ')' : ''));
     b.body.appendChild(kv);
 
@@ -305,7 +366,7 @@
     primary.appendChild(h('div', { class: 'pa-label', text: na.label || 'nothing to do' }));
     if (na.why) { primary.appendChild(h('div', { class: 'pa-why', text: na.why })); }
     primary.appendChild(h('div', { class: 'pa-owner muted',
-                                   text: 'owner: ' + (na.owner || '\u2014') }));
+                                   text: 'owner: ' + (na.owner || '-') }));
     var cta = na.cta || {};
     if (cta.kind === 'copy_command' && cta.value) {
       primary.appendChild(h('div', { class: 'pa-row' }, [copyBtn('Copy command', cta.value)]));
@@ -337,7 +398,7 @@
       if (enabled) { btn.addEventListener('click', run); }
       acts.appendChild(h('div', { class: 'ba' }, [
         btn, h('div', { class: 'ba-why muted',
-                        text: (enabled ? 'Enabled \u2014 ' : 'Disabled \u2014 ') + (why || '') })
+                        text: (enabled ? 'Enabled - ' : 'Disabled - ') + (why || '') })
       ]));
       return btn;
     }
@@ -459,15 +520,9 @@
       imp.addEventListener('click', function () {
         post('/api/import', { run_id: currentRunId() }).then(function (out) {
           applyView(out.view);
-          var stored = out.stored_state || '';
-          var failed = (out.attempt_passed === false);
-          var msg = failed
-            ? 'Imported: this attempt failed; the run is still ' + stored
-            : (stored === 'BEM_ACCEPTED_WITH_TOLERANCE')
-              ? 'Imported: accepted with a relaxed tolerance (not validated)'
-              : 'Imported: ' + stored;
-          note(msg, failed ? 'bad'
-                    : (stored === 'BEM_VALIDATED' ? 'ok' : 'warn'));
+          // The sentence and its tone are the model's (HORN-67).
+          var notice = out.notice || { text: 'Imported', tone: 'warn' };
+          note(notice.text, notice.tone);
         }).catch(function (e) { note('Import failed: ' + e.message, 'bad'); });
       });
       btns.appendChild(imp);
@@ -546,14 +601,14 @@
       });
       wrap.appendChild(h('div', { class: 'fline' }, [
         h('label', { class: 'fl', for: 'f-' + f.key, text: f.label,
-                     title: f.key + (f.help ? ' \u2014 ' + f.help : '') }),
+                     title: f.key + (f.help ? ' - ' + f.help : '') }),
         control,
         f.unit ? h('span', { class: 'funit muted', text: f.unit }) : null
       ]));
     } else {
       wrap.appendChild(h('div', { class: 'fline' }, [
         h('span', { class: 'fl', text: f.label,
-                    title: f.key + (f.help ? ' \u2014 ' + f.help : '') }),
+                    title: f.key + (f.help ? ' - ' + f.help : '') }),
         h('span', { class: 'fv' + (isSet ? '' : ' unknown'), text: val })
       ]));
     }
@@ -613,13 +668,13 @@
     var frag = document.createDocumentFragment();
     if (stage.locked) {
       frag.appendChild(h('div', { class: 'locked-why' }, [
-        h('strong', { text: 'Locked \u2014 ' }),
+        h('strong', { text: 'Locked - ' }),
         h('span', { text: stage.locked_reason || 'an earlier stage is unfinished.' })
       ]));
     }
     if (stage.note) {
       frag.appendChild(h('div', { class: 'locked-why' }, [
-        h('strong', { text: 'Outstanding \u2014 ' }), h('span', { text: stage.note })
+        h('strong', { text: 'Outstanding - ' }), h('span', { text: stage.note })
       ]));
     }
     if (stage.gate_failed && stage.gate_failed.length) {
@@ -644,7 +699,7 @@
     if (!stage.group_ids.length && !(stage.panels || []).length &&
         !(stage.gates || []).length) {
       frag.appendChild(h('div', { class: 'muted',
-        text: 'Nothing to answer here \u2014 this step reports a pipeline result.' }));
+        text: 'Nothing to answer here - this step reports a pipeline result.' }));
     }
     return frag;
   }
@@ -741,18 +796,18 @@
     });
     b.body.appendChild(track);
     b.body.appendChild(h('div', { class: 'muted', style: 'margin-top:6px',
-      text: 'VIPS_IMPORTED is reached by the import below \u2014 not by this panel.' }));
+      text: 'VIPS_IMPORTED is reached by the import below - not by this panel.' }));
 
     if (mb.reason) {
       b.body.appendChild(h('div', { class: 'na', style: 'margin-top:8px' }, [
         h('div', { class: 'why', text: mb.reason })]));
     }
     var kv = h('dl', { class: 'kv', style: 'margin-top:8px' });
-    [['solver', (mb.solver_label || '\u2014')
+    [['solver', (mb.solver_label || '-')
         + (mb.solver_version ? '  (' + mb.solver_version + ')' : '')],
-     ['export dir', mb.export_dir || '\u2014'],
-     ['manifest', mb.manifest || '\u2014'],
-     ['recipe', mb.recipe || '\u2014'],
+     ['export dir', mb.export_dir || '-'],
+     ['manifest', mb.manifest || '-'],
+     ['recipe', mb.recipe || '-'],
      ['.vips found', String(mb.exported_files || 0)
         + (mb.newest_export_utc ? '  (newest ' + mb.newest_export_utc + ')' : '')]
     ].forEach(function (r) {
@@ -820,10 +875,10 @@
       return b.root;
     }
     var kv = h('dl', { class: 'kv' });
-    [['export dir', ip.export_dir || '\u2014'],
+    [['export dir', ip.export_dir || '-'],
      ['expects', '*.vips  (required spectrum: Mic1 or H 0-90)'],
      ['enabled at', ip.enabled_when_state || 'MANUAL_SOLVE_COMPLETED'],
-     ['last import', (ip.last_source || '\u2014')
+     ['last import', (ip.last_source || '-')
         + (ip.last_utc ? '  at ' + ip.last_utc : '')],
      ['.vips found', String(mb.exported_files || 0)]
     ].forEach(function (r) {
@@ -854,7 +909,7 @@
       : { text: 'locked', cls: 'locked' });
     if (!open) {
       b.body.appendChild(h('div', { class: 'muted',
-        text: 'Unlocks at BEM_COMPARISON_COMPLETED, i.e. after a validated import.' }));
+        text: oc.w7_locked_text || 'Unlocks after a validated import.' }));
       return b.root;
     }
     // The model owns the verdict wording and its tone (S9); the page used to
@@ -891,15 +946,15 @@
     if (mm) {
       var kv = h('dl', { class: 'kv', style: 'margin-top:8px' });
       [['curve compared', mm.curve], ['points', mm.n_points],
-       ['band (Hz)', mm.band_hz ? mm.band_hz[0].toFixed(0) + ' \u2013 '
-                                  + mm.band_hz[1].toFixed(0) : '\u2014'],
+       ['band (Hz)', mm.band_hz ? mm.band_hz[0].toFixed(0) + ' - '
+                                  + mm.band_hz[1].toFixed(0) : '-'],
        ['mean difference (dB)', fmt(mm.mean_diff_db, 2)],
        ['worst |difference| (dB)', fmt(mm.worst_diff_db, 2)],
-       ['evidence', oc.evidence || '\u2014']
+       ['evidence', oc.evidence || '-']
       ].forEach(function (r) {
         kv.appendChild(h('dt', { text: r[0] }));
         kv.appendChild(h('dd', { text: (r[1] === null || r[1] === undefined)
-                                      ? '\u2014' : String(r[1]) }));
+                                      ? '-' : String(r[1]) }));
       });
       b.body.appendChild(kv);
       b.body.appendChild(h('div', { class: 'muted',
@@ -914,7 +969,7 @@
         cr.appendChild(h('div', { class: 'check' }, [
           h('span', { class: 'chip ' + (c.passed ? 'passed' : 'failed'),
                       text: c.passed ? 'pass' : (c.severity || 'reject') }),
-          h('span', { text: c.check + (c.detail ? ' \u2014 ' + c.detail : '') })
+          h('span', { text: c.check + (c.detail ? ' - ' + c.detail : '') })
         ]));
       });
       b.body.appendChild(cr);
@@ -936,8 +991,8 @@
     var b = band('W8 \u00b7 rerun',
                  { text: rr.from_stage ? 'revision needed' : 'available' });
     var kv = h('dl', { class: 'kv' });
-    [['from stage', rr.from_stage || '\u2014'],
-     ['reason', rr.reason || '\u2014'],
+    [['from stage', rr.from_stage || '-'],
+     ['reason', rr.reason || '-'],
      ['keeps', (rr.keeps || []).join(', ')],
      ['regenerates', (rr.regenerates || []).join(', ')]
     ].forEach(function (r) {
@@ -988,7 +1043,7 @@
     if (comp.blocker_count) {
       pane.appendChild(h('div', { class: 'muted stamp' },
         [String(comp.blocker_count) + ' required answer'
-         + (comp.blocker_count === 1 ? '' : 's') + ' still missing \u2014 '
+         + (comp.blocker_count === 1 ? '' : 's') + ' still missing - '
          + 'the first incomplete stage is open above.']));
     }
     if (view.host === 'static') {
@@ -1003,13 +1058,12 @@
     var pane = document.getElementById('pane-results');
     if (!pane) return;
     clear(pane);
+    if (window.HornflowResults) {
+      window.HornflowResults.render(pane, view);
+      return;
+    }
     pane.appendChild(h('div', { class: 'placeholder',
-      text: 'Results will render here in the next milestone: the executive decision '
-            + '(best folded horn and best overall), the limit-impact table, the '
-            + 'architecture comparison, sensitivity, curve plots and the artifact list.' }));
-    pane.appendChild(h('div', { class: 'muted', style: 'margin-top:12px;text-align:center' }, [
-      'Until then, open ', h('code', { text: 'deliverables/report.md' }), '.'
-    ]));
+      text: 'The Results tab needs ui/results.js and ui/charts.js next to app.js.' }));
   }
 
   // ---------------------------------------------------------------- dimensions
@@ -1030,11 +1084,11 @@
     viewDiv.appendChild(box);
 
     function fL(m) {
-      if (m === null || m === undefined) return '\u2014';
+      if (m === null || m === undefined) return '-';
       return unit === 'mm' ? Math.round(m * 1000) + ' mm' : m.toFixed(3) + ' m';
     }
     function fMM(mm) {
-      if (mm === null || mm === undefined) return '\u2014';
+      if (mm === null || mm === undefined) return '-';
       return unit === 'mm' ? Math.round(mm) + ' mm' : (mm / 1000).toFixed(3) + ' m';
     }
     function f3(v) { return fL(v.x) + ' \u00d7 ' + fL(v.y) + ' \u00d7 ' + fL(v.z); }
@@ -1127,6 +1181,10 @@
   function applyView(v) {
     if (!v || !v.view_schema) { return; }
     view = v;
+    // Every registered tab renders from this, so it has to move with the model:
+    // set once at boot, a tab clicked later drew the embedded snapshot (review
+    // of HORN-54).
+    window.HornflowView = view;
     var saved = store('hornflow.tab');
     renderStrip();
     renderWorkflow();
@@ -1162,7 +1220,7 @@
       if (!v || !v.view_schema || v.host !== 'local') { return; }
       live.on = true;
       live.dirty = {};
-      note('Local host connected \u2014 the actions on this page are live.', 'ok');
+      note('Local host connected - the actions on this page are live.', 'ok');
       applyView(v);
       poll();
     }).catch(function () {
