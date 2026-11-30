@@ -426,8 +426,6 @@ class Pipeline:
         # the gates were never stored: a report could not be re-read without them
         self.state.validation["gates"] = [g.to_dict() for g in self.gates]
         self.state.validation["excursion"] = self.excursion
-        self.state.validation["highpass_recommendation"] = \
-            self.excursion.get("highpass_recommendation", [])
         self.findings = critic.review(
             self.state, gates=self.gates, runs=list(self.runs.values()),
             fold_candidates=self.fold_candidates, variants=self.variants,
@@ -442,8 +440,21 @@ class Pipeline:
 
     # ------------------------------------------------------------------ 15
     def stage_final(self):
+        from ..architecture import registry as _registry
+
         self.best_folded = self.chosen_fold
         self.best_overall = self.scores[0] if self.scores else None
+        # The pipeline's own call, stored once, so the report, the CLI and the
+        # view all read the same judgement (HORN-69, HORN-70).
+        decisive = _registry.decisive_winner(self.scores or [])
+        feasible = [s for s in (self.scores or []) if s.get("feasible")]
+        if not feasible:
+            note = "none: no feasible candidate passed the hard gates"
+        elif decisive is None:
+            note = (f"no acoustic winner: {self.best_overall.get('architecture_id')} "
+                    "is listed first by preference only")
+        else:
+            note = None
         self.state.final_recommendations = {
             "best_folded_horn": {
                 "family": self.best_folded.family, "fold_id": self.best_folded.fold_id,
@@ -452,6 +463,8 @@ class Pipeline:
             },
             "best_overall": self.best_overall,
             "hard_gates_passed": all(g.passed for g in self.gates),
+            "decisive_winner": decisive,
+            "best_overall_note": note,
         }
         return "passed"
 
@@ -471,6 +484,7 @@ class Pipeline:
             "scores": self.scores, "fold_candidates": self.fold_candidates,
             "best_folded": self.best_folded, "runs": self.runs,
             "best_overall": self.best_overall, "validation": self.state.validation,
+            "decisive_winner": self.state.final_recommendations.get("decisive_winner"),
             "variants": self.variants, "sensitivity": self.sensitivity,
             "gates": self.gates, "critic": self.findings, "viz_files": self.viz_files,
             "excursion": self.excursion,
@@ -523,6 +537,8 @@ class Pipeline:
                             if getattr(self, "best_folded", None) else None),
             "best_overall": (self.best_overall.get("architecture_id")
                              if getattr(self, "best_overall", None) else None),
+            "best_overall_note": (self.state.final_recommendations or {}).get(
+                "best_overall_note"),
             "n_fold_candidates": len(self.fold_candidates),
             "report": str(self.deliverables / "report.md"),
             "viewer": str(self.viz_files.get("viewer")) if self.viz_files else None,

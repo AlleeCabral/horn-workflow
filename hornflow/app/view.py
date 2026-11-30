@@ -825,7 +825,11 @@ def _tables(state: dict) -> dict:
     from ..architecture import registry as _registry
 
     scored = _registry.score(state.get("architecture_candidates") or [])
-    winner = _registry.decisive_winner(scored)
+    stored = state.get("final_recommendations") or {}
+    # The pipeline stores its own call with the report and the CLI; only a run
+    # written before that field existed re-derives it here (HORN-69).
+    winner = (stored["decisive_winner"] if "decisive_winner" in stored
+              else _registry.decisive_winner(scored))
     rows = [{"architecture_id": row.get("architecture_id"),
              "display_name": row.get("display_name"),
              "feasible": bool(row.get("feasible")),

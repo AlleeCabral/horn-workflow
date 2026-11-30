@@ -142,6 +142,8 @@ All eight owner decisions were made on 2026-11-27; the answers are in the spec s
   - Add `transport.max_collapsed_length_mm` (default `None`, meaning report only) as a separate limit, so a long straight horn is not forced to fit the depth budget when collapsed.
   - Test: a straight horn whose extended length exceeds `max_depth_mm` fails with a message naming both numbers, and the same horn with `max_collapsed_length_mm` set behaves as the collapsed limit says.
 
+**Open audit follow-ups carried with this phase.** HORN-44 (a `logs.jsonl` assertion that can pass by accident) and HORN-47 (the driver has no thermal rating, so thermally limited output is never flagged; audit P6). Both stay open under the Phase 1 epic; neither blocks a phase task.
+
 
 ## Phase 2: Interactive bending (outline)
 
