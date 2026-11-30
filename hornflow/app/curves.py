@@ -198,8 +198,16 @@ def headline(state: dict, analysis: dict | None = None) -> list[dict]:
         else:
             item["detail"] = "no corner is needed in the simulated band"
         items.append(item)
-    item = {**labelled(metrics.get("worst_diff_db"), "dB", BEM),
-            "label": "3-D check (worst difference)"}
-    item["detail"] = f"BEM state {validation.get('bem_status') or 'not started'}"
-    items.append(item)
+    worst = metrics.get("worst_diff_db")
+    detail = f"BEM state {validation.get('bem_status') or 'not started'}"
+    if worst is None:
+        # A check that never ran is not evidence: no badge, and the page is told to
+        # say so instead of printing "n/a" under a green 3-D BEM chip (item 5).
+        items.append({"label": "3-D check", "value": None, "unit": "dB",
+                      "text": "Not run yet", "evidence": None, "badge": None,
+                      "detail": detail})
+    else:
+        item = {**labelled(worst, "dB", BEM),
+                "label": "3-D check (worst difference)", "detail": detail}
+        items.append(item)
     return items[:4]
