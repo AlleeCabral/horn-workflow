@@ -324,6 +324,11 @@ class BriefStore:
                 vol = float(w) * float(h) * float(d) / 1e9      # mm^3 -> m^3
         if vol not in (None, ""):
             out["max_external_volume_m3"] = float(vol)
+        depth = values.get("max_depth_mm")
+        if depth not in (None, ""):
+            # D6: the depth budget bounds the outside of the finished horn; it is
+            # not the path length (HORN-41).
+            out["max_outside_depth_mm"] = float(depth)
         return out
 
     def _driver_block(self, raw: dict, values: dict, warnings: list, applied: dict):
@@ -411,8 +416,6 @@ class BriefStore:
         if values.get("measurement_distance_m") not in (None, ""):
             setp("simulation.observation_distance",
                  float(values["measurement_distance_m"]))
-        if values.get("max_depth_mm") not in (None, ""):
-            setp("horn.length", float(values["max_depth_mm"]))
         b = values.get("boundary")
         if b:
             # 'free' radiates into 4*pi; a wall or a corner bounds the mouth to a

@@ -132,7 +132,8 @@ def test_freeze_writes_a_definition_the_pipeline_can_load(project):
     assert params.target.f_low == 60.0
     assert params.target.f_high == 200.0
     assert params.simulation.observation_distance == 1.0
-    assert params.horn.length == pytest.approx(1.5)   # 1500 mm
+    assert params.horn.length == pytest.approx(1.499)  # the definition's own value
+    assert out["limits"]["max_outside_depth_mm"] == pytest.approx(1500.0)
     assert params.driver.Xmax == pytest.approx(0.01135)
     assert params.simulation.half_space is True       # boundary = corner
     assert "jbl_1200b" in out["applied"]["driver.file"]
@@ -159,6 +160,18 @@ def test_freeze_records_revision_hash_and_what_it_applied(project):
     # a later freeze never overwrites an earlier revision's definition (S7)
     assert first["definition"] != second["definition"]
     assert (proj / first["definition"]).is_file()
+
+
+def test_brief_depth_no_longer_sets_path_length(project):
+    """The brief's depth is the outside size, not `horn.length` (D6, HORN-41)."""
+    from hornflow import config
+
+    proj, _ = project
+    out = _store(project).freeze({**ANSWERS, "max_depth_mm": 1200})
+    assert out["ok"] is True, out
+    params = config.load(proj / out["definition"])
+    assert params.horn.length == pytest.approx(1.499)          # untouched
+    assert out["limits"]["max_outside_depth_mm"] == pytest.approx(1200.0)
 
 
 def test_the_input_hash_is_stable_for_the_same_values(project):
