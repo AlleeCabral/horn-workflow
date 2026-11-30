@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 UI = ROOT / "hornflow" / "viz" / "viewer" / "ui"
-NEW_SCRIPTS = [UI / "charts.js", UI / "results.js"]
+NEW_SCRIPTS = [UI / "charts.js", UI / "results.js", UI / "bench.js"]
 
 # What "computing physics in the browser" looks like in this codebase.
 FORBIDDEN = [r"Math\.sqrt", r"Math\.pow", r"Math\.log\(", r"\*\s*1\.414",
@@ -78,6 +78,23 @@ def test_the_page_loads_the_scripts_after_app():
         encoding="utf-8")
     assert html.index("ui/app.js") < html.index("ui/charts.js")
     assert html.index("ui/charts.js") < html.index("ui/results.js")
+    assert html.index("ui/results.js") < html.index("ui/bench.js")
+
+
+def test_the_bench_reads_the_model_and_guards_its_requests():
+    text = (UI / "bench.js").read_text(encoding="utf-8")
+    assert "view.bench" in text and "/api/preview" in text
+    assert "can_save_variant" in text
+    assert "seq <= state.drawn" in text
+
+
+def test_the_scene_reloads_per_run():
+    html = (ROOT / "hornflow" / "viz" / "viewer" / "index.html").read_text(
+        encoding="utf-8")
+    assert "HornflowScene" in html and "reload: function" in html
+    assert 'id="stale"' in html
+    app = (UI / "app.js").read_text(encoding="utf-8")
+    assert "syncScene" in app and "staleChip" in app
 
 
 def test_the_stylesheet_has_the_chart_classes():

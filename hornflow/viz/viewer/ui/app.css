@@ -235,3 +235,17 @@ details.tb summary { cursor: pointer; color: #9aa3b2; }
 .table-box { margin-top: 14px; }
 .no-winner { font-weight: 600; }
 .dsp-note { margin-top: 12px; }
+
+/* ---- bench tab (Phase 1 Task 6) ----------------------------------------- */
+.bench { padding: 4px 2px 18px; }
+.bench-controls { display: grid; gap: 6px; margin-bottom: 10px; }
+.bench-row { display: grid; grid-template-columns: 170px 1fr 70px 46px;
+             align-items: center; gap: 8px; }
+.bench-name { color: #9aa3b2; font-size: 12px; }
+.bench-input { width: 100%; }
+.bench-value { text-align: right; font-variant-numeric: tabular-nums; }
+.bench-unit { color: #6b7280; font-size: 11px; }
+.bench-actions { margin: 6px 0 10px; }
+.bench-status { margin: 4px 0 10px; }
+.bench-status.bad { color: #e05252; }
+.badge.stale { background: #5a2a2a; color: #ffd7d7; }

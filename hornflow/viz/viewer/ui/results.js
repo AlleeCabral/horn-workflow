@@ -78,6 +78,8 @@
       hLines: [{ y: c.xmax_one_way_peak_mm, label: 'Xmax', tone: 'xmax' }]
     }));
     return wrap;
+  }
+
 
   function architectureTable(view) {
     var tables = view.tables || {};
@@ -173,5 +175,3 @@
     });
   }
 }());
-
-  }

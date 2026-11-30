@@ -1111,7 +1111,11 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
     # from what was simulated instead of from hard-coded numbers (Task 4).
     from .preview import SLIDERS as _SLIDERS, current_values as _current_values
     bench = {"sliders": _SLIDERS,
-             "values": ({} if first_run else _current_values(run_dir, state))}
+             "values": ({} if first_run else _current_values(run_dir, state)),
+             # Saving a variant needs POST /api/variant, which Task 7 adds; until
+             # then the page renders the button disabled with the reason instead
+             # of hiding it (HORN-55, HORN-56).
+             "can_save_variant": False}
 
     return {
         "view_schema": VIEW_SCHEMA,
@@ -1154,6 +1158,10 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
             "title": (f"{project.get('name', '')} - {family}" if family
                       else project.get("name", "")),
             "html": "viewer/viewer.html",
+            # The scene is per run: the page reloads it when the run changes, so
+            # the geometry on screen always belongs to the numbers beside it
+            # (HORN-65).
+            "scene": "viewer/scene.glb",
             "features": {"dimensions": True, "units": "m", "mm_toggle": True,
                          "compare": False, "reference_glb": None},
         },
