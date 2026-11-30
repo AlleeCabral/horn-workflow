@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Repository invariants that a review keeps finding by hand.
 
 Each rule is here because the same class of finding came back more than once; the
