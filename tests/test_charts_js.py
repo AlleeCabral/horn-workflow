@@ -12,8 +12,12 @@ Run under pytest: python3 -m pytest tests/test_charts_js.py -q
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -85,3 +89,19 @@ def test_the_stylesheet_has_the_chart_classes():
     for name in (".tile", ".chart", ".chart-hline", ".chart-band", ".tile-value",
                  ".table-box"):
         assert name in css, name
+
+
+def test_the_new_scripts_parse():
+    """A missing brace is a page that never boots; `node --check` catches it.
+
+    Skipped where Node is not installed: it is not a project dependency, and the
+    Chrome DOM tests in CI are the real gate.  This cheap check runs wherever a
+    Node happens to be on PATH, which is where it caught one.
+    """
+    node = shutil.which("node") or shutil.which("nodejs")
+    if not node:
+        pytest.skip("no node on PATH")
+    for path in NEW_SCRIPTS + [UI / "app.js"]:
+        res = subprocess.run([node, "--check", str(path)],
+                             capture_output=True, text=True)
+        assert res.returncode == 0, f"{path.name}: {res.stderr}"

@@ -70,6 +70,8 @@
       }
     }
     return [lo, hi];
+  }
+
 
   function pathFor(x, y, xlo, xhi, ylo, yhi, log) {
     var d = '', started = false, i, px, py;
@@ -164,5 +166,3 @@
 
   window.HornflowCharts = { line: line };
 }());
-
-  }
