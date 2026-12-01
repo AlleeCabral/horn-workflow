@@ -72,7 +72,9 @@ if args[0] == "pr":
                 pr["state"] = "MERGED"
             save()
         fields = args[args.index("--json") + 1].split(",")
-        out({name: pr.get(name) for name in fields})
+        values = {name: pr.get(name) for name in fields}
+        values["autoMergeRequest"] = {"enabled": True} if pr.get("auto") else None
+        out(values)
     if verb == "merge":
         pr["auto"] = True
         pr["polls"] = 0
@@ -419,6 +421,9 @@ def test_land_orders_a_two_deep_stack_bottom_up_and_resumes(tmp_path):
     assert second.exists(), "the worktree of an unmerged PR was removed"
     done = json.loads((tmp_path / "jira_state.json").read_text(encoding="utf-8"))["done"]
     assert done == ["HORN-131"]
+    checks = (tmp_path / "checks.log").read_text(encoding="utf-8").splitlines()
+    assert checks.count("revert_proof") == 1
+    assert len([line for line in checks if line.startswith("check.sh")]) == 1
 
     state = json.loads((tmp_path / "gh_state.json").read_text(encoding="utf-8"))
     state["prs"]["132"]["until_merge"] = 2       # one view in the resume, one poll
@@ -439,9 +444,7 @@ def test_land_orders_a_two_deep_stack_bottom_up_and_resumes(tmp_path):
     assert parent == main_tip, "132 was not rebased onto main before it merged"
     done = json.loads((tmp_path / "jira_state.json").read_text(encoding="utf-8"))["done"]
     assert done == ["HORN-131", "HORN-132"]
-    checks = (tmp_path / "checks.log").read_text(encoding="utf-8").splitlines()
-    assert checks.count("revert_proof") == 1
-    assert len([line for line in checks if line.startswith("check.sh")]) == 1
+    assert not (tmp_path / "checks.log").exists(), "the resumed run repeated the checks"
     handoff = (repo / "HANDOFF.md").read_text(encoding="utf-8")
     assert "Open pull requests" in handoff and "Next task" in handoff
 

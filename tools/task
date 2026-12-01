@@ -110,7 +110,7 @@ def open_prs() -> list[dict]:
 
 def pr_info(number: str) -> dict:
     return gh_json("pr", "view", str(number), "--json",
-                   "number,state,baseRefName,headRefName") or {}
+                   "number,state,baseRefName,headRefName,autoMergeRequest") or {}
 
 
 def ci_ruleset(owner: str) -> dict | None:
@@ -590,7 +590,11 @@ def cmd_land(args: list[str]) -> int:
         refuse("usage: tools/task land --batch <pr> [<pr> ...]")
     here = repo_root()
     prs = [pr_info(number) for number in numbers]
-    if any(pr.get("state") != "MERGED" for pr in prs):
+    pending = [pr for pr in prs if pr.get("state") != "MERGED"]
+    unarmed = [pr for pr in pending if not pr.get("autoMergeRequest")]
+    if pending and not unarmed:
+        say("land: the batch is armed already; resuming without the checks")
+    if unarmed:
         for script in ("tools/check.sh", "tools/revert_proof.py"):
             done = _run([str(here / script)], cwd=here, env=check_env(here))
             if done.returncode != 0:
