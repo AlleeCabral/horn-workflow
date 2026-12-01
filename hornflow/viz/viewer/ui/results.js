@@ -179,10 +179,29 @@
     return note ? el('div', { class: 'muted dsp-note', text: note }) : null;
   }
 
+  // A bent design's curve is a 1-D result: the label, the badge and the reason a
+  // 3-D check is still needed all come from `view.acoustics` (HORN-98).
+  function acousticsNote(view) {
+    var a = view.acoustics || {};
+    if (!a.label) { return null; }
+    var kids = [el('span', { class: 'chart-title', text: a.label })];
+    if (a.evidence) {
+      kids.push(el('span', { class: 'chip ' + evidenceClass(a.evidence),
+                             text: '1-D model' }));
+    }
+    var box = el('div', { class: 'acoustics-note', 'data-acoustics': 'label' }, kids);
+    if (a.needs_3d && a.reason) {
+      box.appendChild(el('div', { class: 'muted', text: a.reason }));
+    }
+    return box;
+  }
+
   function render(pane, view) {
     if (!pane) { return; }
     while (pane.firstChild) { pane.removeChild(pane.firstChild); }
     pane.appendChild(tiles(view));
+    var acoustics = acousticsNote(view);
+    if (acoustics) { pane.appendChild(acoustics); }
     pane.appendChild(chartList(view));
     pane.appendChild(architectureTable(view));
     pane.appendChild(sensitivityTable(view));

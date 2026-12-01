@@ -235,14 +235,16 @@
   }
 
   function note(report) {
-    var needs = !report || report.worst_risk !== 'low';
+    // The wording is the model's (`view.acoustics`): the editor only prints it
+    // and adds the live risk band when the model has not spoken (HORN-98).
+    var a = (state.view || {}).acoustics || {};
+    var needs = (a.needs_3d === true) || (!report || report.worst_risk !== 'low');
+    var title = a.needs_3d === false ? a.label
+                : (needs ? 'Sound: needs a 3-D check' : (a.label || 'Sound'));
     return el('div', { class: 'bend-note' + (needs ? ' warn' : '') }, [
-      el('span', { class: 'bend-note-title',
-                   text: needs ? 'Sound: needs a 3-D check'
-                               : 'Sound: 1-D model, no bend warning' }),
-      el('span', { text: 'The 1-D model cannot see bends, so its curve is ' +
-                         'unchanged. Run the headless BEM to hear what this bend ' +
-                         'costs.' })
+      el('span', { class: 'bend-note-title', text: title || 'Sound' }),
+      el('span', { text: a.reason || ('The 1-D model cannot see bends, so its ' +
+                                     'curve is unchanged.') })
     ]);
   }
 

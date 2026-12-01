@@ -868,3 +868,51 @@ def test_a_view_reads_the_run_on_screen_and_no_other(tmp_path, pipeline_run,
 def test_a_view_without_a_run_has_no_diary_rows():
     assert V.build_view(_state(), now=FIXED_NOW)["diary"] == {"timeline": [],
                                                               "current": None}
+
+
+# ---------------------------------------------------------------------------
+#  a bent design says its curve is a 1-D result (Phase 2 Task 2.7)
+# ---------------------------------------------------------------------------
+def _bent_state():
+    """The JBL fixture with a bent, medium-risk chosen fold."""
+    state = _state()
+    fold = dict((state.get("fold_candidates") or [{}])[0])
+    fold.update({"fold_id": "j_fold-r0.10-90-ab12", "family": "j_fold",
+                 "valid": True,
+                 "bends": [{"radius_m": 0.10, "angle_rad": 1.5708,
+                            "s0": 0.2, "s1": 0.35}],
+                 "metadata": {"live": {"worst_risk": "medium"}}})
+    state["fold_candidates"] = [fold]
+    state["validation"] = dict(state.get("validation") or {},
+                               fold_id=fold["fold_id"],
+                               bem_manual={"state": "INPUTS_GENERATED"})
+    return state
+
+
+def test_bending_is_labelled_unchanged_in_one_dimension():
+    bent = V.build_view(_bent_state(), now=FIXED_NOW)["acoustics"]
+    straight_state = _state()
+    straight_state["fold_candidates"] = [
+        dict(c, bends=[]) for c in straight_state.get("fold_candidates") or []]
+    straight = V.build_view(straight_state, now=FIXED_NOW)["acoustics"]
+
+    assert bent["bent"] is True
+    assert bent["label"] == "unchanged by bending (1-D model)"
+    assert bent["evidence"] == "ANALYTICAL_ESTIMATE"
+    assert straight["bent"] is False
+    assert straight["label"] is None
+
+
+def test_a_medium_risk_bend_needs_a_three_dimensional_check():
+    medium = V.build_view(_bent_state(), now=FIXED_NOW)["acoustics"]
+    assert medium["needs_3d"] is True
+    assert medium["reason"] and "3-D check" in medium["reason"]
+
+    low_state = _bent_state()
+    low_state["fold_candidates"][0]["metadata"] = {"live": {"worst_risk": "low"}}
+    assert V.build_view(low_state, now=FIXED_NOW)["acoustics"]["needs_3d"] is False
+
+    measured = _bent_state()
+    measured["validation"] = dict(measured["validation"],
+                                   bem_manual={"metrics": {"worst_diff_db": 1.2}})
+    assert V.build_view(measured, now=FIXED_NOW)["acoustics"]["needs_3d"] is False

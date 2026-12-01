@@ -468,3 +468,7 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .bend-save { flex: 1; }
 #pane-viewer { display: flex; flex-direction: column; min-height: 0; }
 #wrap { flex: 1; min-height: 0; }
+/* A bent design's curve is a 1-D result: the label and the reason sit with the
+ * chart, and the badge is the model's evidence label (HORN-98). */
+.acoustics-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+                  padding: 6px 0; }
