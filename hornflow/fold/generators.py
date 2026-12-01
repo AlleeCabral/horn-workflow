@@ -8,18 +8,19 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..domain.geometry import Centreline
-from . import paths
 from .base import FoldCandidate, FoldGenerator
 from .evaluate import build_fold_candidate
+from .path_spec import PathSpec
 
 
 class StraightFold:
     family = "straight"
 
     def generate(self, master, limits: dict | None = None, n: int = 80, **kw):
-        cl = Centreline.from_points(paths.straight_path(master.length, n))
-        return [build_fold_candidate(self.family, master, cl, limits)]
+        spec = PathSpec.straight(master.length)
+        return [build_fold_candidate(
+            self.family, master, spec.to_centreline(master.length, stations=n),
+            limits)]
 
 
 def _radius_scan(L: float, theta: float, r_min: float, r_max_frac: float = 0.95):
@@ -40,7 +41,8 @@ class JFold:
         r_min = float(limits.get("min_bend_radius_m", 0.0) or 0.0)
         out = []
         for R in _radius_scan(master.length, np.pi / 2.0, r_min):
-            cl = Centreline.from_points(paths.jfold_path(master.length, float(R)))
+            spec = PathSpec.j_fold(master.length, float(R))
+            cl = spec.to_centreline(master.length)
             cand = build_fold_candidate(self.family, master, cl, limits)
             cand.metadata["requested_R_m"] = float(R)
             out.append(cand)
@@ -55,7 +57,8 @@ class UFold:
         r_min = float(limits.get("min_bend_radius_m", 0.0) or 0.0)
         out = []
         for R in _radius_scan(master.length, np.pi, r_min):
-            cl = Centreline.from_points(paths.ufold_path(master.length, float(R)))
+            spec = PathSpec.u_fold(master.length, float(R))
+            cl = spec.to_centreline(master.length)
             cand = build_fold_candidate(self.family, master, cl, limits)
             cand.metadata["requested_R_m"] = float(R)
             out.append(cand)
