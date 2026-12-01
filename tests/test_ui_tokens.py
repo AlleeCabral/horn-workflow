@@ -79,6 +79,25 @@ def test_no_chart_rule_is_declared_twice():
         assert len(found) == 1, (selector, len(found))
 
 
+def test_the_selects_are_controls_and_read_the_tokens():
+    """HORN-105: a select was a browser default.
+
+    A white select with the system font next to the app's amber controls reads as
+    a different application. It is a control: the surface, ink, border, radius,
+    height and focus ring all come from the tokens, and no colour is a literal.
+    """
+    css = (VIEWER / "ui" / "app.css").read_text(encoding="utf-8")
+    outside = css.split(":root {", 1)[1].split("}", 1)[1]
+    rule = re.search(r"^select \{([^}]*)\}", outside, re.M)
+    assert rule, "no select rule"
+    body = rule.group(1)
+    for token in ("var(--bg)", "var(--text)", "var(--border)",
+                  "var(--radius-control)", "var(--btn-height)"):
+        assert token in body, token
+    focus = re.search(r"^select:focus-visible \{([^}]*)\}", outside, re.M)
+    assert focus and "var(--focus)" in focus.group(1)
+
+
 def test_the_fonts_are_vendored_with_their_licences():
     fonts = VIEWER / "ui" / "fonts"
     assert (fonts / "inter-latin.woff2").stat().st_size > 10_000
