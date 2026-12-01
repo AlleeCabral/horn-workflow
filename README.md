@@ -213,6 +213,9 @@ The rules live in [`.clinerules/`](.clinerules/), the Superpowers skills in `.cl
 Enable the pre-commit hook once per clone, so a commit on `main` is refused: run
 `git config core.hooksPath .githooks`.
 
+The CI rule on `main` lives in [docs/github-ruleset.json](docs/github-ruleset.json):
+`tools/task doctor --fix` re-creates it, and `gh api -X DELETE repos/AlleeCabral/horn-workflow/rulesets/<id>` deletes it.
+
 ## Glossary
 
 - **AKABAK**: the acoustics solver used for the 3-D check; it runs in its own window under Wine.

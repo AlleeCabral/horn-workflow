@@ -9,30 +9,29 @@
   `docs/superpowers/plans/` when it closes: it records why, never what is left to do.
 
 ## One task = one Jira issue = one branch = one pull request
-- Issue first, then branch `<type>/HORN-<n>-<slug>` from the latest `main` (or from the branch
-  it depends on, and say so in the pull request).
-- The commit subject starts with that key; `.githooks/commit-msg` refuses a subject whose key
-  names another task.
-- The pull request title starts with the key, and its body follows
-  `.github/pull_request_template.md`, linking the issue and the plan task. Jira moves
-  In Progress, then In Review, then Done.
+- Start, ship and land every task with `tools/task` (doctor at the start of each Cline
+  task). Never call `gh pr merge`, `git worktree` or `jira.py` directly: the tool is the
+  only path, so the cap, the branch key, the clean tree and the merge order are checked once.
+- Issue first. `tools/task start HORN-<n> <type> <slug>` fetches, branches
+  `<type>/HORN-<n>-<slug>` from `origin/main`, moves the issue to In Progress and prints
+  the worktree path. A stack inside one batch is at most two deep, and the pull request
+  says which branch it is based on.
+- The commit subject starts with that key; `.githooks/commit-msg` refuses a subject whose
+  key names another task. The pull request title is that subject, and its body follows
+  `.github/pull_request_template.md`.
 - Never commit to `main` (`.githooks/pre-commit`). Enable both with
-  `git config core.hooksPath .githooks`.
-- A batch ends when its PRs are merged into `main`. The next batch branches from `main`
-  only; stacking is allowed inside one batch, at most two deep.
-- At the start of every Cline task: `gh pr list --state open`. If more than 4 are open,
-  land them before writing new code.
+  `git config core.hooksPath .githooks`; `tools/task doctor --fix` does the same.
+- A batch ends when its PRs are merged into `main`, and the next batch branches from
+  `main`. `tools/task land --batch` runs the checks once, rebases a stack onto main, arms
+  auto-merge bottom-up, moves each issue to Done and drops its worktree.
 
 ## Checks
 - `tools/check.sh --fast` while working: preflight, then the tests that touch your modules.
-- `tools/check.sh` once before the push: theory, preflight, the whole suite. Run
-  `tools/revert_proof.py` too; it reverts the production diff and names any new test that
-  still passes.
+- `tools/task ship` refuses unless that fast check is green; `tools/task land` runs
+  `tools/check.sh` and `tools/revert_proof.py` once on the batch tip before it arms a merge.
 - Python 3.12 only (decision D13): `.venv/bin/python3`, never the system interpreter. A command that runs over 30 s goes in
   the background (`nohup ... > /tmp/x.log &`) and you read the log back; short commands are
-  read from the command itself. Never wait for CI. At the batch boundary, after the
-  self-review, run `gh pr merge <n> --auto --squash` for each of the batch's PRs, bottom
-  of any stack first; GitHub merges when CI is green. Reports are at most 10 lines.
+  read from the command itself. Never wait for CI. Reports are at most 10 lines.
 - A long command: poll it with `timeout 28 bash -c 'until grep -q "^check:" /tmp/x.log; do sleep 2; done'`, one numbered echo per call, never the same fixed sleep twice.
 - A fresh Cline task starts each batch; `HANDOFF.md` and Jira carry the state.
 

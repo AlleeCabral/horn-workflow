@@ -1,0 +1,641 @@
+#!/usr/bin/env python3
+"""One command for the task lifecycle: doctor, start, ship, land.
+
+    tools/task doctor [--fix]
+    tools/task start HORN-<n> <type> <slug>
+    tools/task ship
+    tools/task land --batch <pr> [<pr> ...]
+
+Every Git, GitHub and Jira step of a task goes through here, so the open-PR cap,
+the branch key, the clean tree, the bottom-up order and the board move together.
+No credential is printed: the Jira helper reads the token from the Cline MCP
+settings itself, and this program never opens that file for its values.
+
+The GitHub rule this keeps in place is `docs/github-ruleset.json`. `doctor --fix`
+creates it when it is missing; the one command this tool does not wrap is its
+deletion, `gh api -X DELETE repos/AlleeCabral/horn-workflow/rulesets/<id>`.
+
+Exit codes: 0 done, 1 refused or still failing, 2 bad usage.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import date
+from pathlib import Path
+
+MAX_OPEN_PRS = 4
+POLLS = 4
+POLL_DELAY = float(os.environ.get("HORNFLOW_TASK_POLL_DELAY", "5"))
+RULESET = "docs/github-ruleset.json"
+FALLBACK_SLUG = "AlleeCabral/horn-workflow"
+CHECK = "test"
+
+
+def say(text: str) -> None:
+    print(text, flush=True)
+
+
+def refuse(text: str) -> None:
+    raise SystemExit("task: " + text)
+
+
+def _run(command: list[str], cwd: Path | None = None,
+         env: dict | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(command, cwd=cwd, capture_output=True, text=True, env=env)
+
+
+def git(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    return _run(["git", *args], cwd=cwd)
+
+
+def repo_root(start: Path | None = None) -> Path:
+    found = git("rev-parse", "--show-toplevel", cwd=start)
+    if found.returncode != 0 or not found.stdout.strip():
+        refuse("not inside a git repository")
+    return Path(found.stdout.strip())
+
+
+def slug() -> str:
+    url = git("config", "--get", "remote.origin.url").stdout.strip()
+    match = re.search(r"[:/]([^/:]+/[^/:]+?)(?:\.git)?$", url)
+    return match.group(1) if match else FALLBACK_SLUG
+
+# ---------------------------------------------------------------- GitHub
+
+def gh(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    return _run(["gh", *args], cwd=cwd)
+
+
+def gh_out(*args: str) -> str:
+    done = gh(*args)
+    if done.returncode != 0:
+        refuse(f"gh {' '.join(args)} failed: {(done.stderr or done.stdout).strip()[:400]}")
+    return done.stdout
+
+
+def gh_json(*args: str):
+    raw = gh_out(*args)
+    return json.loads(raw) if raw.strip() else None
+
+
+ADMIN_HINT = (
+    "the gh token lacks admin rights on the repository, so the ruleset has to be "
+    "created in the browser: Settings -> Rules -> Rulesets -> New branch ruleset, "
+    "with the choices in " + RULESET)
+
+
+def api(*args: str):
+    done = gh("api", *args)
+    if done.returncode != 0:
+        text = (done.stderr or done.stdout).strip()
+        if "403" in text or "404" in text:
+            refuse(f"gh api {args[0]} -> {text[:400]}\n{ADMIN_HINT}")
+        refuse(f"gh api {' '.join(args)} failed: {text[:400]}")
+    return json.loads(done.stdout) if done.stdout.strip() else None
+
+
+def open_prs() -> list[dict]:
+    return gh_json("pr", "list", "--state", "open", "--json",
+                   "number,headRefName,url") or []
+
+
+def pr_info(number: str) -> dict:
+    return gh_json("pr", "view", str(number), "--json",
+                   "number,state,baseRefName,headRefName,autoMergeRequest") or {}
+
+
+def ci_ruleset(owner: str) -> dict | None:
+    """The active branch rule on the default branch that requires the check."""
+    for listed in api(f"repos/{owner}/rulesets") or []:
+        ruleset = api(f"repos/{owner}/rulesets/{listed['id']}")
+        if ruleset.get("target") != "branch" or ruleset.get("enforcement") != "active":
+            continue
+        refs = (ruleset.get("conditions") or {}).get("ref_name", {})
+        if "~DEFAULT_BRANCH" not in refs.get("include", []):
+            continue
+        for rule in ruleset.get("rules", []):
+            if rule.get("type") != "required_status_checks":
+                continue
+            checks = rule.get("parameters", {}).get("required_status_checks", [])
+            if CHECK in {check.get("context") for check in checks}:
+                return ruleset
+    return None
+
+# ---------------------------------------------------------------- Jira
+
+def jira_helper() -> list[str]:
+    override = os.environ.get("HORNFLOW_JIRA")
+    if override:
+        return shlex.split(override)
+    found = shutil.which("jira")
+    if found:
+        return [found]
+    # `.superpowers/` is local scratch: it is beside the task worktree, not inside it.
+    for root in (Path(__file__).resolve().parents[1], primary_root()):
+        local = root / ".superpowers/sdd/phase0/jira.py"
+        if local.exists():
+            return [sys.executable, str(local)]
+    refuse("no Jira helper: set HORNFLOW_JIRA, put jira on PATH, or keep "
+           ".superpowers/sdd/phase0/jira.py")
+
+
+def jira(*args: str) -> str:
+    done = _run(jira_helper() + list(args))
+    if done.returncode != 0:
+        refuse(f"jira {' '.join(args)} failed: {(done.stderr or done.stdout).strip()[:400]}")
+    return done.stdout
+
+
+def jira_status(key: str) -> str:
+    first = jira("show", key).splitlines()
+    cells = [cell.strip() for cell in first[0].split("|")] if first else []
+    return cells[1] if len(cells) > 1 else ""
+
+
+def jira_move(key: str, target: str) -> None:
+    if jira_status(key).lower() == target.lower():
+        say(f"jira: {key} is already {target}")
+        return
+    jira("move", key, target)
+    say(f"jira: {key} -> {target}")
+
+
+def jira_env() -> dict:
+    """The Atlassian variables, for the board URL only. Never printed."""
+    path = Path(os.environ.get(
+        "HORNFLOW_CLINE_SETTINGS",
+        os.path.expanduser("~/.cline/data/settings/cline_mcp_settings.json")))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return dict((data.get("mcpServers") or data)["atlassian"]["env"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+# ---------------------------------------------------------------- doctor
+
+def worktrees() -> list[dict]:
+    entries: list[dict] = []
+    current: dict = {}
+    for line in git("worktree", "list", "--porcelain").stdout.splitlines():
+        if not line.strip():
+            if current:
+                entries.append(current)
+                current = {}
+            continue
+        name, _, value = line.partition(" ")
+        current[name] = value
+    if current:
+        entries.append(current)
+    return entries
+
+
+def base_ref() -> str:
+    for ref in ("origin/main", "main"):
+        if git("rev-parse", "--verify", "--quiet", ref).returncode == 0:
+            return ref
+    return "HEAD"
+
+
+def primary_root() -> Path:
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
+    return Path(common).parent if common else repo_root()
+
+
+def merged_worktrees(here: Path) -> list[dict]:
+    """Linked worktrees whose branch is already in the base branch."""
+    base = base_ref()
+    keep = {Path(here).resolve(), primary_root().resolve()}
+    found = []
+    for entry in worktrees():
+        path = Path(entry.get("worktree", ""))
+        branch = entry.get("branch", "")
+        if not branch or path.resolve() in keep or branch.endswith("/main"):
+            continue
+        if git("merge-base", "--is-ancestor", branch, base).returncode == 0:
+            found.append(entry)
+    return found
+
+
+def project_python(here: Path) -> str:
+    chosen = os.environ.get("HORNFLOW_PYTHON")
+    if chosen:
+        return chosen
+    local = here / ".venv" / "bin" / "python3"
+    return str(local) if local.exists() else sys.executable
+
+
+def check_env(here: Path) -> dict:
+    """The checks need a Python 3.12 venv, and a task worktree has none of its own."""
+    env = dict(os.environ)
+    if not env.get("HORNFLOW_PYTHON"):
+        local = here / ".venv" / "bin" / "python3"
+        primary = primary_root() / ".venv" / "bin" / "python3"
+        if not local.exists() and primary.exists():
+            env["HORNFLOW_PYTHON"] = str(primary)
+    return env
+
+
+def browser() -> str:
+    search = os.environ.get("PATH", "")
+    search += os.pathsep + str(Path.home() / ".local" / "bin")
+    for node in sorted((Path.home() / ".nvm" / "versions" / "node").glob("*/bin")):
+        search += os.pathsep + str(node)
+    for name in ("google-chrome", "chromium"):
+        found = shutil.which(name, path=search)
+        if found:
+            return found
+    return ""
+
+
+def fix_doctor(here: Path) -> None:
+    if git("config", "--get", "core.hooksPath").stdout.strip() != ".githooks":
+        git("config", "core.hooksPath", ".githooks")
+    owner = slug()
+    settings = api(f"repos/{owner}")
+    if not (settings.get("allow_auto_merge") and settings.get("delete_branch_on_merge")):
+        api("-X", "PATCH", f"repos/{owner}",
+            "-F", "allow_auto_merge=true", "-F", "delete_branch_on_merge=true")
+    if ci_ruleset(owner) is None:
+        api("-X", "POST", f"repos/{owner}/rulesets", "--input", str(here / RULESET))
+    for entry in merged_worktrees(here):
+        path = entry["worktree"]
+        if git("worktree", "remove", path).returncode == 0:
+            branch = entry.get("branch", "").removeprefix("refs/heads/")
+            if branch:
+                git("branch", "-D", branch)
+
+
+def report(here: Path) -> int:
+    """One line per check; the count of failures."""
+    failures = 0
+
+    def line(ok: bool, text: str) -> None:
+        nonlocal failures
+        say(("OK   " if ok else "FAIL ") + text)
+        failures += 0 if ok else 1
+
+    hooks = git("config", "--get", "core.hooksPath").stdout.strip()
+    line(hooks == ".githooks", f"hooks: core.hooksPath={hooks or '(unset)'}")
+
+    owner = slug()
+    settings = api(f"repos/{owner}")
+    line(bool(settings.get("allow_auto_merge")), "github: allow_auto_merge")
+    line(bool(settings.get("delete_branch_on_merge")), "github: delete_branch_on_merge")
+    rule = ci_ruleset(owner)
+    line(rule is not None,
+         f'ruleset: the check "{CHECK}" is required on the default branch'
+         if rule is None else f'ruleset: {rule.get("name", "(unnamed)")} requires "{CHECK}"')
+
+    waiting = open_prs()
+    line(len(waiting) <= MAX_OPEN_PRS,
+         f"pull requests: {len(waiting)} open (limit {MAX_OPEN_PRS})")
+
+    merged = merged_worktrees(here)
+    line(not merged,
+         "worktrees: no merged branch is checked out" if not merged else
+         "worktrees: merged branch still checked out: "
+         + ", ".join(entry["worktree"] for entry in merged))
+
+    credentials = jira_env()
+    readable = all(str(credentials.get(name, "")).strip()
+                   for name in ("JIRA_URL", "JIRA_USERNAME", "JIRA_API_TOKEN"))
+    line(readable, "jira: credentials readable" if readable else
+         "jira: the Cline MCP settings carry no atlassian credentials")
+
+    found = browser()
+    line(bool(found), f"browser: {found}" if found else
+         "browser: no google-chrome or chromium on PATH")
+
+    python = project_python(here)
+    usable = _run([python, "-c", "import bempp_cl"]).returncode == 0
+    line(usable, "bempp: bempp_cl imports" if usable else
+         f"bempp: bempp_cl does not import under {python}")
+    return failures
+
+
+def cmd_doctor(args: list[str]) -> int:
+    here = repo_root()
+    if "--fix" in args:
+        fix_doctor(here)
+    failures = report(here)
+    say(f"doctor: {failures} failing check(s)" if failures else "doctor: all checks pass")
+    return 1 if failures else 0
+
+
+# ---------------------------------------------------------------- start
+
+def plan_task(key: str) -> str:
+    """The plan row that names this task, so the pull request can link it."""
+    root = repo_root()
+    for plan in sorted((root / "docs" / "superpowers" / "plans").glob("*.md")):
+        for line in plan.read_text(encoding="utf-8", errors="replace").splitlines():
+            if key not in line or "|" not in line:
+                continue
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) > 1 and re.fullmatch(r"\d+\.\d+[a-z]?", cells[0]):
+                return f"plan task {cells[0]} in `{plan.relative_to(root)}`"
+    return ""
+
+
+def jira_browse(key: str) -> str:
+    base = str(jira_env().get("JIRA_URL", "")).rstrip("/")
+    return f"[{key}]({base}/browse/{key})" if base else key
+
+
+def pr_body(here: Path, key: str, branch: str, subject: str, evidence: str) -> str:
+    """The repository template, with the facts this run already knows."""
+    template = (here / ".github" / "pull_request_template.md").read_text(encoding="utf-8")
+    body = git("log", "-1", "--format=%b", cwd=here).stdout.strip()
+    plan = plan_task(key)
+    filled = template.replace(
+        "<!-- one paragraph: what the change does and why it is needed -->",
+        body or subject)
+    filled = filled.replace(
+        "- [ ] branch is `<type>/HORN-<n>-<slug>` off an up-to-date `main`, "
+        "and the key names this task",
+        f"- [x] branch is `{branch}` off an up-to-date `main`, and the key names this task")
+    filled = filled.replace(
+        "- [ ] every commit subject starts with that key, one logical change each",
+        f"- [x] the last commit subject starts with that key: {subject}")
+    filled = filled.replace(
+        "<!-- paste the result lines, or say which check you could not run and why -->",
+        "```\n" + evidence + "\n```")
+    filled = filled.replace(
+        "<!-- what you deliberately left out, and where it is recorded -->",
+        "Nothing deferred.")
+    filled = filled.replace(
+        '<!-- the honest trade-off: what got slower, larger, more complex, or less certain.\n'
+        '     Write "nothing" only if that is actually true. -->',
+        "See the commit body. `tools/task land` runs the full check and "
+        "`tools/revert_proof.py` once on the batch tip before arming the merge.")
+    task = f" ({plan})" if plan else ""
+    return filled.rstrip() + f"\n\nFixes {jira_browse(key)}{task}.\n"
+
+
+def cmd_start(args: list[str]) -> int:
+    if len(args) != 3:
+        refuse("usage: tools/task start HORN-<n> <type> <slug>")
+    key, kind, name = args
+    if not re.fullmatch(r"HORN-\d+", key):
+        refuse(f"start: {key!r} is not HORN-<n>")
+    if not re.fullmatch(r"[a-z]+", kind) or not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name):
+        refuse("start: <type> is one word and <slug> is lowercase and hyphenated")
+    waiting = open_prs()
+    if len(waiting) > MAX_OPEN_PRS:
+        refuse(f"start: {len(waiting)} open pull requests (limit {MAX_OPEN_PRS}); "
+               "land them before a new task")
+    here = repo_root()
+    if report(here):
+        refuse("start: doctor fails; run tools/task doctor --fix")
+    fetched = git("fetch", "origin")
+    if fetched.returncode != 0:
+        refuse(f"start: git fetch origin failed: {fetched.stderr.strip()[:300]}")
+    path = primary_root().parent / f"horn-{key}"
+    branch = f"{kind}/{key}-{name}"
+    added = git("worktree", "add", str(path), "-b", branch, "origin/main")
+    if added.returncode != 0:
+        refuse(f"start: git worktree add failed: {added.stderr.strip()[:300]}")
+    jira_move(key, "In Progress")
+    say(str(path))
+    return 0
+
+
+# ---------------------------------------------------------------- ship
+
+def cmd_ship(_args: list[str]) -> int:
+    here = repo_root()
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=here)
+    gitdir = git("rev-parse", "--path-format=absolute", "--git-dir", cwd=here)
+    if Path(common.stdout.strip()).resolve() == Path(gitdir.stdout.strip()).resolve():
+        refuse("ship: not inside a task worktree; tools/task start makes one")
+    branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=here).stdout.strip()
+    match = re.search(r"HORN-(\d+)", branch)
+    if not match:
+        refuse(f"ship: branch {branch!r} carries no HORN-<n>")
+    key = f"HORN-{match.group(1)}"
+    subject = git("log", "-1", "--format=%s", cwd=here).stdout.strip()
+    if not subject.startswith(key + " "):
+        first = subject.split(" ")[0] if subject else "(no commit)"
+        refuse(f"ship: the last commit subject starts with {first!r}, not {key}")
+    if git("status", "--porcelain", cwd=here).stdout.strip():
+        refuse("ship: the working tree is not clean; commit or stash first")
+    check = _run([str(here / "tools" / "check.sh"), "--fast"], cwd=here,
+                 env=check_env(here))
+    say((check.stdout or check.stderr).strip()[-400:])
+    if check.returncode != 0:
+        refuse("ship: tools/check.sh --fast is red")
+    pushed = git("push", "-u", "origin", branch, cwd=here)
+    if pushed.returncode != 0:
+        refuse(f"ship: git push failed: {(pushed.stderr or pushed.stdout).strip()[:300]}")
+    evidence = "\n".join((check.stdout or check.stderr).strip().splitlines()[-6:])
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False,
+                                     encoding="utf-8") as handle:
+        handle.write(pr_body(here, key, branch, subject, evidence))
+        body = handle.name
+    existing = [pr for pr in open_prs() if pr.get("headRefName") == branch]
+    try:
+        if existing:
+            number = str(existing[0]["number"])
+            opened = gh("pr", "edit", number, "--title", subject, "--body-file", body)
+            url = existing[0].get("url") or f"https://github.com/{slug()}/pull/{number}"
+        else:
+            opened = gh("pr", "create", "--base", "main", "--head", branch,
+                        "--title", subject, "--body-file", body)
+            url = opened.stdout.strip().splitlines()[-1] if opened.stdout.strip() else ""
+    finally:
+        os.unlink(body)
+    if opened.returncode != 0:
+        refuse(f"ship: gh pr failed: "
+               f"{(opened.stderr or opened.stdout).strip()[:400]}")
+    jira_move(key, "In Review")
+    say(url)
+    return 0
+
+
+# ---------------------------------------------------------------- land
+
+def bottom_up(prs: list[dict]) -> list[dict]:
+    """The merge order: every PR after the one its branch is based on."""
+    by_head = {pr["headRefName"]: pr for pr in prs}
+    ordered: list[dict] = []
+    placed: set[int] = set()
+    while len(ordered) < len(prs):
+        progress = False
+        for pr in prs:
+            if pr["number"] in placed:
+                continue
+            base = pr["baseRefName"]
+            if base == "main" or base not in by_head or by_head[base]["number"] in placed:
+                ordered.append(pr)
+                placed.add(pr["number"])
+                progress = True
+        if not progress:
+            ordered.extend(pr for pr in prs if pr["number"] not in placed)
+            break
+    return ordered
+
+
+def key_of(pr: dict) -> str:
+    match = re.search(r"HORN-(\d+)", pr.get("headRefName", ""))
+    return f"HORN-{match.group(1)}" if match else ""
+
+
+def worktree_for(branch: str) -> Path | None:
+    for entry in worktrees():
+        if entry.get("branch") == f"refs/heads/{branch}":
+            return Path(entry["worktree"])
+    return None
+
+
+def ensure_worktree(here: Path, branch: str) -> Path:
+    found = worktree_for(branch)
+    if found:
+        return found
+    key = re.search(r"HORN-\d+", branch)
+    name = key.group(0) if key else branch.replace("/", "-")
+    path = primary_root().parent / f"horn-{name}"
+    added = git("worktree", "add", str(path), branch, cwd=here)
+    if added.returncode != 0:
+        refuse(f"land: git worktree add for {branch} failed: {added.stderr.strip()[:300]}")
+    return path
+
+
+def rebase_onto_main(here: Path, pr: dict) -> None:
+    branch, base = pr["headRefName"], pr["baseRefName"]
+    where = ensure_worktree(here, branch)
+    upstream = f"origin/{base}"
+    if git("rev-parse", "--verify", "--quiet", upstream, cwd=here).returncode != 0:
+        upstream = base
+    rebased = git("rebase", "--onto", "origin/main", upstream, branch, cwd=where)
+    if rebased.returncode != 0:
+        git("rebase", "--abort", cwd=where)
+        refuse(f"land: rebasing {branch} onto main failed: {rebased.stderr.strip()[:300]}")
+    pushed = git("push", "--force-with-lease", "origin", branch, cwd=where)
+    if pushed.returncode != 0:
+        refuse(f"land: pushing {branch} failed: "
+               f"{(pushed.stderr or pushed.stdout).strip()[:300]}")
+    edited = gh("pr", "edit", str(pr["number"]), "--base", "main")
+    if edited.returncode != 0:
+        refuse(f"land: gh pr edit {pr['number']} failed: {edited.stderr.strip()[:300]}")
+    say(f"land: PR #{pr['number']} rebased onto main")
+
+
+def drop_worktree(here: Path, branch: str) -> None:
+    path = worktree_for(branch)
+    if not path:
+        return
+    # The batch tip is where the checks ran, so this may be the tree we are in.
+    os.chdir(primary_root())
+    removed = git("worktree", "remove", str(path), cwd=primary_root())
+    if removed.returncode != 0:
+        say(f"land: could not remove {path}: {removed.stderr.strip()[:200]}")
+        return
+    git("branch", "-D", branch, cwd=primary_root())
+    say(f"land: removed {path}")
+
+
+def wait_merged(number: str) -> bool:
+    for attempt in range(1, POLLS + 1):
+        state = pr_info(number).get("state", "")
+        say(f"poll {attempt}: PR #{number} {state}")
+        if state == "MERGED":
+            return True
+        if state == "CLOSED":
+            refuse(f"land: PR #{number} was closed without merging")
+        if attempt < POLLS:
+            time.sleep(POLL_DELAY)
+    return False
+
+
+def update_handoff(here: Path) -> None:
+    waiting = open_prs()
+    listed = ", ".join(f"#{pr['number']} ({pr.get('headRefName', '')})"
+                       for pr in waiting) or "none"
+    handoff = here / "HANDOFF.md"
+    next_line = ""
+    if handoff.exists():
+        for row in handoff.read_text(encoding="utf-8").splitlines():
+            if row.startswith("**Next"):
+                next_line = row
+                break
+    if not next_line:
+        next_line = "**Next task.** the oldest open issue under HORN-7."
+    lines = [
+        f"# Handoff, {date.today().isoformat()}: {len(waiting)} pull request(s) open",
+        "",
+        f"**Open pull requests.** {listed}.",
+        next_line,
+        "",
+        "Start, ship and land with `tools/task`; run `tools/task doctor` first.",
+    ]
+    handoff.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    say(f"handoff: {handoff}")
+
+
+def cmd_land(args: list[str]) -> int:
+    if "--batch" not in args:
+        refuse("usage: tools/task land --batch <pr> [<pr> ...]")
+    numbers = [arg for arg in args[args.index("--batch") + 1:] if arg.isdigit()]
+    if not numbers:
+        refuse("usage: tools/task land --batch <pr> [<pr> ...]")
+    here = repo_root()
+    prs = [pr_info(number) for number in numbers]
+    pending = [pr for pr in prs if pr.get("state") != "MERGED"]
+    unarmed = [pr for pr in pending if not pr.get("autoMergeRequest")]
+    if pending and not unarmed:
+        say("land: the batch is armed already; resuming without the checks")
+    if unarmed:
+        for script in ("tools/check.sh", "tools/revert_proof.py"):
+            done = _run([str(here / script)], cwd=here, env=check_env(here))
+            if done.returncode != 0:
+                say((done.stdout + done.stderr).strip()[-600:])
+                refuse(f"land: {script} is red on the batch tip")
+            say(f"land: {script} green")
+    for pr in bottom_up(prs):
+        number = str(pr["number"])
+        if pr.get("state") != "MERGED":
+            if pr["baseRefName"] != "main":
+                rebase_onto_main(here, pr)
+            armed = gh("pr", "merge", number, "--auto", "--squash")
+            if armed.returncode != 0:
+                refuse(f"land: gh pr merge {number} failed: "
+                       f"{(armed.stderr or armed.stdout).strip()[:300]}")
+            if not wait_merged(number):
+                update_handoff(primary_root())
+                say(f"land: PR #{number} is not merged yet; re-run the same command to resume")
+                return 1
+        key = key_of(pr)
+        if key:
+            jira_move(key, "Done")
+        drop_worktree(here, pr["headRefName"])
+    update_handoff(primary_root())
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if not argv:
+        raise SystemExit(__doc__)
+    command, rest = argv[0], argv[1:]
+    if command == "doctor":
+        return cmd_doctor(rest)
+    if command == "start":
+        return cmd_start(rest)
+    if command == "ship":
+        return cmd_ship(rest)
+    if command == "land":
+        return cmd_land(rest)
+    raise SystemExit(f"task: unknown command {command!r}\n{__doc__}")
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

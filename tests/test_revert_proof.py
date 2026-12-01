@@ -208,3 +208,16 @@ def _load_tool():
     spec.loader.exec_module(module)
     return module
 
+
+def test_a_tool_with_no_suffix_is_still_production(tmp_path):
+    """`tools/task` is a script, not a `.py`, and its tests still have to fail."""
+    repo = _repo(tmp_path)
+    (repo / "tools").mkdir()
+    (repo / "tools" / "task").write_text("#!/usr/bin/env python3\nprint('one')\n",
+                                         encoding="utf-8")
+    _commit(repo, "HORN-2 chore: the tool")
+
+    names = _load_tool().production(repo, "main")
+
+    assert "tools/task" in names
+

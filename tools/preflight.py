@@ -16,6 +16,9 @@ paragraph in `.clinerules`, so it cannot be forgotten and it costs nothing to ru
             process-global matplotlib figure is why HORN-63 needed a lock.
   colours   the viewer's colours live in `app.css`; a hex literal in a script is
             a colour outside the one file that owns them.
+  task      the task lifecycle is `tools/task`.  A copied `gh pr merge`, `git
+            worktree` or `jira.py` in the rules or the Cline handoff skips the
+            cap, the branch key and the board move.
 
 Usage:
     tools/preflight.py                  exit 1 if any rule breaks
@@ -125,6 +128,21 @@ def rule_absolute(files: list[str]) -> list[str]:
 
 
 REVIEW_HISTORY = re.compile(r"(review item|Review Focus item|used to)")  # preflight:ignore
+TASK_COMMAND = re.compile(r"(gh\s+pr\s+merge|git\s+worktree|jira\.py)")
+
+
+def rule_task_tool(files: list[str]) -> list[str]:
+    """The task lifecycle runs through `tools/task`, and the rules say so.
+
+    A command copied into the documents an agent reads is the one that gets run by
+    hand, with the cap, the branch key and the board move checked by nobody.
+    """
+    return _scan(files,
+                 lambda p: p.startswith((".clinerules/", "docs/cline/"))
+                 and p.endswith(".md"),
+                 lambda row: bool(TASK_COMMAND.search(row))
+                 and "tools/task" not in row and "Never call" not in row,
+                 "a task-lifecycle command outside tools/task")
 
 
 def rule_history(files: list[str]) -> list[str]:
@@ -174,7 +192,8 @@ def main() -> int:
     checks = (("paths", rule_paths), ("counts", rule_counts),
               ("dashes", rule_dashes), ("absolute", rule_absolute),
               ("history", rule_history),
-              ("plotting", rule_plotting), ("colours", rule_colours))
+              ("plotting", rule_plotting), ("colours", rule_colours),
+              ("task", rule_task_tool))
     failed = 0
     for name, check in checks:
         found = check(files)
