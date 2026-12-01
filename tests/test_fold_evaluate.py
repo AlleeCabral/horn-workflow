@@ -14,6 +14,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -64,3 +66,42 @@ def test_a_clean_fold_reports_a_small_realised_rms():
     for candidate in valid:
         assert candidate.area_law_max_rel <= 1e-3, candidate.warnings
         assert candidate.area_report.rms <= 1e-3, candidate.warnings
+
+
+# ---------------------------------------------------------------------------
+#  a fold id names the geometry that made it (HORN-93, audit U5)
+# ---------------------------------------------------------------------------
+def test_fold_ids_differ_when_only_the_bend_radius_changes():
+    """Four U folds at four radii used to share one id (audit U5)."""
+    _, master = _master()
+    ids = {}
+    for radius in (0.05, 0.10, 0.20, 0.33):
+        centreline = _u_fold_centreline(master, radius)
+        candidate = fold.build_fold_candidate("u_fold", master, centreline, LIMITS)
+        ids[candidate.fold_id] = radius
+    assert len(ids) == 4, sorted(ids)
+
+
+def test_a_fold_id_reads_as_its_geometry():
+    _, master = _master()
+    candidate = fold.build_fold_candidate("u_fold", master,
+                                          _u_fold_centreline(master, 0.10), LIMITS)
+    family, radius, angle, digest = candidate.fold_id.split("-")
+    assert family == "u_fold"
+    assert float(radius[1:]) == pytest.approx(0.10, abs=0.01)
+    # The angle is the bend's own measured turn, not the 180 deg the preset asked
+    # for: the sampled arc loses its first and last chord, so it reads about 175.
+    assert 170.0 <= float(angle) <= 180.0, angle
+    assert len(digest) == 4
+
+
+def test_a_fold_id_ignores_the_limits_that_made_it():
+    """The same geometry under two limit sets is one fold, so it has one id."""
+    _, master = _master()
+    centreline = _u_fold_centreline(master, 0.33)
+    strict = fold.build_fold_candidate("u_fold", master, centreline, LIMITS)
+    loose = fold.build_fold_candidate(
+        "u_fold", master, centreline,
+        {"f_passband_max": 400.0, "wall_mm": 18.0, "min_bend_radius_m": 0.05,
+         "area_rms_tol": 0.5})
+    assert strict.fold_id == loose.fold_id

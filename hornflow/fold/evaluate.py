@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
-from ..domain.ids import stable_id
+from ..domain.ids import short_hash
 from ..domain.geometry import AcousticMaster, Centreline
 from .base import FoldCandidate, sections_along
 from .bends import analyze_bends
@@ -15,6 +17,54 @@ from .realised import realised_area
 # area law is what the 1-D model assumes, so a fold that does not keep it is not
 # the horn that was designed (HORN-92).
 AREA_LAW_TOLERANCE = 0.05
+
+
+def _geometry(candidate) -> dict:
+    """The geometry a fold was made of, and nothing else.
+
+    Every bend carries its radius, its angle, the plane it turns in and where it
+    sits; the wall and the sections carry the duct.  The limits that produced the
+    candidate are deliberately absent, so two identical folds get one id however
+    they were asked for (HORN-93, audit U5).
+    """
+    tangents = candidate.centreline.tangents
+    bends = []
+    for bend in candidate.bends:
+        end = min(bend.i1 + 1, len(tangents) - 1)
+        axis = np.cross(tangents[bend.i0], tangents[end])
+        norm = float(np.linalg.norm(axis))
+        plane = (axis / norm) if norm > 1e-12 else np.zeros(3)
+        bends.append({
+            "radius_m": round(float(bend.radius_m), 9),
+            "angle_deg": round(math.degrees(float(bend.angle_rad)), 6),
+            "plane": [round(float(v), 9) for v in plane],
+            "s0_m": round(float(bend.s0), 9),
+            "s1_m": round(float(bend.s1), 9),
+        })
+    return {
+        "family": candidate.family,
+        "wall_mm": round(float((candidate.packaging or {}).get("wall_mm", 0.0)), 6),
+        "length_m": round(float(candidate.centreline.length), 9),
+        "sections": [[round(float(sec.width), 9), round(float(sec.height), 9)]
+                     for sec in candidate.sections],
+        "bends": bends,
+    }
+
+
+def fold_id(candidate) -> str:
+    """The geometry in the id: readable family, first bend, then a short hash.
+
+    Four U folds at four bend radii shared one id, because the id hashed the
+    family, the master and the length and nothing in that sees a bend radius
+    (audit U5).  The readable head names the family, the first bend's radius and
+    angle; the hash covers every bend's plane and position and the duct.
+    """
+    readable = candidate.family
+    if candidate.bends:
+        first = candidate.bends[0]
+        readable += (f"-r{first.radius_m:.2f}"
+                     f"-{math.degrees(first.angle_rad):.0f}")
+    return f"{readable}-{short_hash(_geometry(candidate))}"
 
 
 def build_fold_candidate(family: str, master: AcousticMaster, centreline: Centreline,
@@ -72,13 +122,6 @@ def build_fold_candidate(family: str, master: AcousticMaster, centreline: Centre
     packaging = package_report(master, centreline, sections, bends, wall_mm=wall_mm,
                                material_density=density, driver_mass_kg=driver_mass)
 
-    fold_id = stable_id("fold", {
-        "family": family, "master": master.candidate_id,
-        "length_m": round(float(centreline.length), 9),
-        "n_stations": int(len(s)),
-        "contraction": contraction,
-    })
-
     warnings = []
     valid = True
     min_radius = float(limits.get("min_bend_radius_m", 0.0) or 0.0)
@@ -102,8 +145,8 @@ def build_fold_candidate(family: str, master: AcousticMaster, centreline: Centre
         valid = False
         warnings.append(f"area-law RMS error {area_report.rms:.3f} exceeds tolerance")
 
-    return FoldCandidate(
-        fold_id=fold_id, architecture_id=master.architecture_id, family=family,
+    candidate = FoldCandidate(
+        fold_id="", architecture_id=master.architecture_id, family=family,
         master_id=master.candidate_id, centreline=centreline, s=s, S_actual=realised,
         sections=sections, area_report=area_report, bends=bends,
         packaging=packaging, valid=valid, warnings=warnings,
@@ -111,3 +154,7 @@ def build_fold_candidate(family: str, master: AcousticMaster, centreline: Centre
         metadata={"n_stations": int(len(s)),
                   "area_law_failure": area_law_failure},
     )
+    # The id is the geometry, so it is read from the finished candidate: the
+    # sections and the wall are part of the duct (HORN-93).
+    candidate.fold_id = fold_id(candidate)
+    return candidate
