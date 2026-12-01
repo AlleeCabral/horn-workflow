@@ -337,7 +337,7 @@ def _render_sections(ctx: dict) -> str:
               f"* centreline length: {best_folded.centreline.length:.3f} m",
               f"* bends: {len(best_folded.bends)}",
               f"* area-law RMS error vs master: {best_folded.area_report.rms:.4f}, "
-              "measured from target sections (restated)",
+              "measured from the body mesh",
               f"* packaging: bbox {best_folded.packaging['bbox_w_m']:.2f} x "
               f"{best_folded.packaging['bbox_h_m']:.2f} x "
               f"{best_folded.packaging['bbox_d_m']:.2f} m, "
