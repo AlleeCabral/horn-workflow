@@ -68,6 +68,22 @@ if [ "$mode" = full ] && ! has_browser; then
     fi
 fi
 
+# bempp-cl is optional (ADR-0010), but a skipped BEM test is not a pass: the
+# phase's headless solver has to have run, unless the caller says otherwise.
+if ! $PY -c 'import bempp_cl' >/dev/null 2>&1; then
+    if [ "${HORNFLOW_ALLOW_NO_BEM:-}" = "1" ]; then
+        echo "check: bempp-cl is missing; the BEM tests will skip " \
+             "(HORNFLOW_ALLOW_NO_BEM=1)" >&2
+    else
+        echo "check: bempp-cl is missing, so the BEM tests would skip and a green" >&2
+        echo "check: run would not be green. Install it with:" >&2
+        echo "check:     $PY -m pip install -r requirements-optional.txt" >&2
+        echo "check: or accept the skip with:" >&2
+        echo "check:     HORNFLOW_ALLOW_NO_BEM=1 tools/check.sh" >&2
+        exit 1
+    fi
+fi
+
 status=0
 
 args=(-q -p no:cacheprovider)
