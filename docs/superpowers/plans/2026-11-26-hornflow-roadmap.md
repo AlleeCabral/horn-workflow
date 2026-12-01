@@ -270,7 +270,7 @@ All eight owner decisions were made on 2026-11-27; the answers are in the spec s
   - Labels `bug`, `physics`, `bem`, `ux`, `docs`, `chore`, `needs-decision`, `S`, `M`, `L`.
   - Milestones "Trustworthy outputs", "Headless BEM", "Usable app".
   - Create the 20 backlog issues from audit section G, and a pinned "Current state" issue. Needs push access and the `gh` CLI.
-- [ ] **Task 6.6 Project skill.** Use `superpowers:writing-skills` to create `.claude/skills/hornflow-dev/SKILL.md`: test commands, units and conventions, evidence labels, where state lives, and the "model owns completion" rule.
+- [ ] **Task 6.6 Project skill.** Use `superpowers:writing-skills` to create `.cline/skills/hornflow-dev/SKILL.md`: test commands, units and conventions, evidence labels, where state lives, and the "model owns completion" rule.
 - [ ] **Task 6.7 Hook setup.** CONTRIBUTING gains `git config core.hooksPath .githooks`.
 
 ## Phase 7: Nothing to install (outline, optional)

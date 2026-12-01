@@ -4,8 +4,7 @@ Static mockups of the planned app, made on 2026-11-27 during roadmap planning.
 **All numbers are illustrative examples, not results from a real design.**
 
 Each screen is a self-contained HTML file (open it in a browser; tabs link to each other) plus a
-2× screenshot. The editable original lives on a private Claude design canvas:
-https://claude.ai/artifact/B2dBRQq84ZEfiDyWpxubkK (owner access only).
+2× screenshot. The HTML file is the editable original.
 
 | Screen | Files | What it shows | Roadmap |
 |---|---|---|---|
