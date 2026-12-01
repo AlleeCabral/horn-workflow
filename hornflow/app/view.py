@@ -1191,6 +1191,7 @@ def _bend_block(state: dict, *, host: str = "static") -> dict:
             "tail_m": tail,
             "length_m": length,
             "presets": _presets(length) if length > 0.0 else {},
+            "side_view": metadata.get("side_view") or {},
             "saved": metadata.get("source") == "saved path",
             "saved_note": _saved_note(state, chosen, metadata),
             "fold_id": chosen.get("fold_id"),

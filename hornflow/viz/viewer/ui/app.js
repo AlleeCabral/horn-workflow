@@ -285,16 +285,23 @@
     if (!strip) return;
     clear(strip);
     var cs = view.current_state || {};
-    var run = view.run ? view.run.run_id : 'no run yet';
+    var runId = view.run ? view.run.run_id : 'no run yet';
+    // The page shows the readable part of the run id and keeps the full one in
+    // the tooltip, so the header stays on one line at 1280 (task 0.5).
+    var run = runId.replace(/^run_/, '');
     [
-      h('span', { text: (view.project && view.project.name) || '(unnamed)' }),
+      h('span', { text: (view.project && view.project.name) || '(unnamed)',
+                  title: (view.project && view.project.name) || '' }),
       h('span', { class: 'sep', text: '\u00b7' }),
-      h('span', { text: run }),
+      h('span', { text: run, title: runId }),
       h('span', { class: 'sep', text: '\u00b7' }),
       h('span', { class: 'chip ' + bemChipClass(cs.bem_state || view.mode),
                   text: cs.bem_state || view.mode }),
       h('span', { class: 'sep', text: '\u00b7' }),
       h('span', { class: 'next',
+                  title: view.mode === 'state_error'
+                    ? ((view.error || {}).message || 'state.json cannot be read')
+                    : 'next: ' + ((view.next_action && view.next_action.label) || '-'),
                   text: view.mode === 'state_error'
                     ? ((view.error || {}).message || 'state.json cannot be read')
                     : 'next: ' + ((view.next_action && view.next_action.label) || '-') }),

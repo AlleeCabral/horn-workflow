@@ -393,6 +393,13 @@ class Pipeline:
         self.saved_path = _saved_path_record(
             getattr(self, "saved_fold_candidate", None),
             getattr(self, "saved_path_problem", ""), selection, self.limits)
+        # The chosen fold carries the 2-D side view the editor draws, so the
+        # panel has it at page load and not only after a preview (task 0.5).
+        from ..fold.side_view import side_view
+
+        if selection.get("chosen") is not None:
+            selection["chosen"].metadata["side_view"] = side_view(selection["chosen"])
+            self.state.fold_candidates = [c.to_dict() for c in self.fold_candidates]
         self.fold_selection = selection
         self.chosen_fold = selection["chosen"]
         self._valid_folds = valid

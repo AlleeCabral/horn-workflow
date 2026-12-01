@@ -318,7 +318,10 @@ def test_no_fixed_width_or_nowrap_rule_can_clip_a_label():
     css = CSS.read_text(encoding="utf-8")
     # min-width:0 on the flex children is what lets long labels wrap
     assert ".acc-head .acc-name { font-weight: 600; min-width: 0;" in css
-    assert "#strip > span { overflow-wrap: anywhere; min-width: 0; }" in css
+    # The status strip truncates with an ellipsis and carries the full text in
+    # its title (task 0.5); every other label still wraps.
+    assert ("#strip > span { overflow: hidden; text-overflow: ellipsis; "
+            "white-space: nowrap;") in css
     assert "white-space: nowrap" not in css.split(".acc-head {")[1].split("}")[0]
 
 
@@ -594,6 +597,71 @@ def test_bench_tiles_follow_the_preview(tmp_path, pipeline_run):
                           "pane-bench")
     tiles = re.findall(r'tile-value">([^<]*)', pane)
     assert "118.0" in tiles, tiles
+
+
+def test_the_bend_editor_draws_the_side_view_from_the_models_points(
+        tmp_path, pipeline_run):
+    """Mockup 02: the path is a 2-D picture with the outside box (task 0.5).
+
+    The outline, the centreline, the handle and the box are the model's; the page
+    only scales them into the SVG.  The 3-D view is one click away.
+    """
+    _skip_without_browser()
+    view = _local_view(pipeline_run)
+    side = view["bend"]["side_view"]
+    assert side["outline"] and side["centreline"] and side["box_m"]
+    action = "window.HornflowBend.render(window.HornflowView);"
+    dom = _dom(_render_with(tmp_path, view, action, at_end=True), tab="viewer",
+               budget=15000)
+
+    assert 'data-side-view="' + side["plane"] + '"' in dom
+    assert 'class="bend-side-outline"' in dom
+    assert 'class="bend-side-centre"' in dom
+    assert 'class="bend-side-handle"' in dom
+    assert "driver" in dom and "mouth" in dom
+    assert " m outside" in dom
+    assert "3-D view" in dom
+    assert f"{side['box_m'][0]:.2f} x {side['box_m'][1]:.2f} m outside" in dom
+
+
+def test_the_parts_list_is_a_layers_menu(tmp_path, pipeline_run):
+    """The parts list moved into a collapsible Layers menu (mockup 02)."""
+    _skip_without_browser()
+    html = _render(tmp_path, _local_view(pipeline_run))
+    dom = _dom(html, tab="viewer", budget=15000)
+    assert '<details id="layers">' in dom
+    assert "<summary>Layers</summary>" in dom
+    assert 'id="legend"' in dom
+
+
+def test_the_header_fits_one_line_at_1280(tmp_path, pipeline_run):
+    """D12: the header is one line at the narrowest supported width (task 0.5)."""
+    _skip_without_browser()
+    probe = ("window.addEventListener('load', function () {"
+             " setTimeout(function () {"
+             "  var header = document.getElementById('header');"
+             "  var strip = document.getElementById('strip');"
+             "  var tabs = document.getElementById('tabs');"
+             "  var tops = [];"
+             "  var nodes = tabs ? tabs.querySelectorAll('.tab') : [];"
+             "  for (var i = 0; i < nodes.length; i += 1) {"
+             "    tops.push(Math.round(nodes[i].getBoundingClientRect().top)); }"
+             "  var d = document.createElement('div');"
+             "  d.id = 'header-probe';"
+             "  d.textContent = Math.round(header.getBoundingClientRect().height)"
+             "    + '|' + (strip ? Math.round(strip.getBoundingClientRect().height) : 0)"
+             "    + '|' + tops.join(',');"
+             "  document.body.appendChild(d);"
+             " }, 600); });")
+    html = _render_with(tmp_path, _local_view(pipeline_run), probe, at_end=True)
+    dom = _dom_at(html, "viewer", 1280)
+
+    m = re.search(r'id="header-probe">([^<]*)<', dom)
+    assert m, "the header probe did not run"
+    height, strip_height, tops = m.group(1).split("|")
+    assert int(height) <= 70, m.group(1)
+    assert int(strip_height) <= 40, m.group(1)
+    assert len(set(tops.split(","))) == 1, m.group(1)
 
 
 def test_the_static_bench_table_shows_labels_and_an_enum_as_text(tmp_path,

@@ -67,7 +67,7 @@ body {
 
 /* ---- header: wordmark + pill tabs (mockups 01-bench, 04-diary) ---------- */
 #header {
-  flex: 0 0 auto; display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  flex: 0 0 auto; display: flex; align-items: center; gap: 18px; flex-wrap: nowrap;
   padding: 10px 16px; background: var(--header);
   border-bottom: 1px solid var(--border);
 }
@@ -78,7 +78,8 @@ body {
 .wordmark span { color: var(--accent); }
 /* ---- tab strip ---------------------------------------------------------- */
 #tabs {
-  flex: 0 0 auto; display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+  flex: 0 0 auto; display: flex; align-items: center; gap: 4px; flex-wrap: nowrap;
+  min-width: 0;
 }
 #tabs .tab {
   padding: 8px 14px; background: transparent; color: var(--muted);
@@ -91,8 +92,10 @@ body {
   border-color: var(--accent); font-weight: 600;
 }
 #strip { margin-left: auto; display: flex; align-items: center; gap: 10px;
-         color: var(--muted); font-size: 12px; flex-wrap: wrap; min-width: 0; }
-#strip > span { overflow-wrap: anywhere; min-width: 0; }
+         color: var(--muted); font-size: 12px; flex-wrap: nowrap; min-width: 0;
+         overflow: hidden; }
+#strip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                min-width: 0; }
 #strip .sep { color: var(--axis); }
 #strip .next { color: var(--text); }
 @media (max-width: 700px) {
@@ -468,7 +471,26 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .bend-save { flex: 1; }
 #pane-viewer { display: flex; flex-direction: column; min-height: 0; }
 #wrap { flex: 1; min-height: 0; }
-/* A bent design's curve is a 1-D result: the label and the reason sit with the
- * chart, and the badge is the model's evidence label (HORN-98). */
+/* ---- the 2-D side view of the path (mockup 02, task 0.5) ----------------- */
+.bend-side-wrap { position: absolute; inset: 0; display: none; padding: 18px;
+                  pointer-events: none; }
+#view.bend-side-on .bend-side-wrap { display: block; }
+#view.bend-side-on canvas { visibility: hidden; }
+.bend-side { width: 100%; height: 100%; }
+.bend-side-box { fill: none; stroke: var(--border); stroke-width: 0.006;
+                 stroke-dasharray: 0.04 0.03; }
+.bend-side-outline { fill: var(--panel-2); stroke: var(--muted);
+                     stroke-width: 0.008; }
+.bend-side-centre { fill: none; stroke: var(--model); stroke-width: 0.006; }
+.bend-side-handle { fill: var(--accent); stroke: var(--accent);
+                    stroke-width: 0.004; }
+.bend-side-label { fill: var(--muted); font-size: 0.05px; }
+.bend-side-dims { fill: var(--text); font-size: 0.055px; }
+
+/* ---- layers menu -------------------------------------------------------- */
+#layers { margin-top: 8px; }
+#layers summary { cursor: pointer; color: var(--muted); font-size: 12px;
+                  text-transform: uppercase; letter-spacing: 1px; }
+
 .acoustics-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
                   padding: 6px 0; }
