@@ -53,6 +53,18 @@ class SimulationRun:
     metrics: dict = field(default_factory=dict)
     warnings: list = field(default_factory=list)
     created_utc: str = field(default_factory=now_utc)
+    # 3-D evidence: what was solved, on which mesh, in which formulation
+    mesh_sha256: str | None = None
+    n_elements: int | None = None
+    max_edge_over_lambda: float | None = None
+    formulation: str = ""
+    radiation_condition: str = ""
+    observation_points: list = field(default_factory=list)
+    z_throat: np.ndarray | None = None       # complex [Pa*s/m^3], per frequency
+    p_obs: np.ndarray | None = None          # complex [Pa], (n_f,) or (n_f, n_points)
+    c: float = 0.0
+    rho: float = 0.0
+    settings_hash: str = ""
 
     @property
     def impedance_magnitude_ohm(self) -> np.ndarray:
@@ -73,7 +85,11 @@ class SimulationRun:
         d = asdict(self)
         for k, v in list(d.items()):
             if isinstance(v, np.ndarray):
-                d[k] = v.tolist()
+                # complex columns become [real, imag] pairs so state.json stays JSON
+                d[k] = ([[float(z.real), float(z.imag)] for z in v.ravel()]
+                        if np.iscomplexobj(v) else v.tolist())
+                if np.iscomplexobj(v):
+                    d[k + "_shape"] = list(v.shape)
         return d
 
     def rows(self) -> list:
