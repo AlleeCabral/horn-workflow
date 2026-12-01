@@ -880,8 +880,10 @@ def _bent_state():
     fold.update({"fold_id": "j_fold-r0.10-90-ab12", "family": "j_fold",
                  "valid": True,
                  "bends": [{"radius_m": 0.10, "angle_rad": 1.5708,
-                            "s0": 0.2, "s1": 0.35}],
-                 "metadata": {"live": {"worst_risk": "medium"}}})
+                            "s0": 0.2, "s1": 0.35, "risk": "medium",
+                            "risk_reasons": [{"kind": "radius_ratio",
+                                              "value": 1.2, "band": "medium"}]}],
+                 "metadata": {}})
     state["fold_candidates"] = [fold]
     state["validation"] = dict(state.get("validation") or {},
                                fold_id=fold["fold_id"],
@@ -909,7 +911,7 @@ def test_a_medium_risk_bend_needs_a_three_dimensional_check():
     assert medium["reason"] and "3-D check" in medium["reason"]
 
     low_state = _bent_state()
-    low_state["fold_candidates"][0]["metadata"] = {"live": {"worst_risk": "low"}}
+    low_state["fold_candidates"][0]["bends"][0]["risk"] = "low"
     assert V.build_view(low_state, now=FIXED_NOW)["acoustics"]["needs_3d"] is False
 
     measured = _bent_state()

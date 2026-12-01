@@ -214,7 +214,7 @@
         report.clearance_ok ? 'ok' : 'bad');
     row('Self-intersection', report.self_intersection ? 'yes' : 'none',
         report.self_intersection ? 'bad' : 'ok');
-    row('Bend reflection risk',
+    row('Bend risk',
         report.worst_risk + ' (' + fmt(report.risk_bands.medium_above, 1) +
         ' to ' + fmt(report.risk_bands.low_above, 1) + ' is the band)',
         report.worst_risk === 'low' ? 'ok' : 'warn');

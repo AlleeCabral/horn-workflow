@@ -376,6 +376,14 @@ class Pipeline:
         # fit the size limits wins, and compactness only breaks a tie (HORN-95).
         from ..fold import live as fold_live
         selection = fold_live.choose_fold(valid, self.limits)
+        # A path the owner saved is built as the chosen fold unless it fails a
+        # hard check (plan Design call 1); D3 ranks the presets only.  Task 0.4
+        # records the reason and shows it in the Viewer.
+        saved = next((c for c in valid
+                      if (c.metadata or {}).get("source") == "saved path"), None)
+        if saved is not None:
+            selection = fold_live.choose_saved(saved, selection["considered"],
+                                               self.limits)
         self.fold_selection = selection
         self.chosen_fold = selection["chosen"]
         self._valid_folds = valid

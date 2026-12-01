@@ -19,48 +19,14 @@ from __future__ import annotations
 import numpy as np
 
 from .base import FoldCandidate
+from .bends import RISK_GENTLE_RATIO, RISK_ORDER, RISK_TIGHT_RATIO, hydraulic_radius
 from .evaluate import build_fold_candidate
 
-# A bend's radius over the duct's hydraulic radius.  A ratio at or above the
-# first value is a gentle bend, at or above the second a tight one; the numbers
-# are reported beside the band so a reader can check the call (plan Design call 5).
-RISK_GENTLE_RATIO = 3.0
-RISK_TIGHT_RATIO = 1.5
-RISK_ORDER = {"low": 0, "medium": 1, "high": 2}
 EVALUATED = "ANALYTICAL_ESTIMATE"
 
 # Two folds whose worst risk and compactness agree to this are a tie, and the run
 # says so instead of picking the one that happened to sort first.
 RISK_TIE_EPSILON = 1e-9
-
-
-def bend_risk(radius_m: float, hydraulic_radius_m: float) -> str:
-    """The band for one bend: gentle, tight, or in between."""
-    if hydraulic_radius_m <= 0.0:
-        return "high"
-    ratio = float(radius_m) / float(hydraulic_radius_m)
-    if ratio >= RISK_GENTLE_RATIO:
-        return "low"
-    if ratio >= RISK_TIGHT_RATIO:
-        return "medium"
-    return "high"
-
-
-def hydraulic_radius(sections, i0: int, i1: int) -> float:
-    """``area / wetted perimeter`` of the duct through a bend.
-
-    Water analogy on purpose: it is a length scale for the duct, so a bend radius
-    can be compared with it.  Both come from the sections the fold already made.
-    """
-    window = list(sections[int(i0):int(i1) + 1]) or list(sections)
-    if not window:
-        return 0.0
-    areas = [float(sec.area) for sec in window]
-    perimeters = [2.0 * (float(sec.width) + float(sec.height)) for sec in window]
-    perimeter = float(np.mean(perimeters))
-    if perimeter <= 0.0:
-        return 0.0
-    return float(np.mean(areas)) / perimeter
 
 
 def _bend_entries(candidate) -> list:
@@ -77,7 +43,8 @@ def _bend_entries(candidate) -> list:
                     # where the editor puts the drag handle: a point the model
                     # measured, never one the browser worked out (HORN-97)
                     "point_m": [float(v) for v in points[mid]],
-                    "risk": bend_risk(radius, rh)})
+                    "risk": bend.risk,
+                    "risk_reasons": list(bend.risk_reasons)})
     return out
 
 
@@ -157,6 +124,29 @@ def check_path(spec, master, limits: dict | None = None) -> dict:
 
 
 
+def choose_saved(candidate, considered, limits: dict | None = None) -> dict:
+    """Design call 1: a saved path is the chosen fold when it passes the checks.
+
+    D3 ranks the generated presets; a path the owner built and saved is a choice,
+    not a competitor, so it wins over them unless a hard check refuses it.  The
+    caller only passes candidates that are valid and inside the depth budget.
+    """
+    report = report_from_candidate(candidate, limits)
+    row = {"fold_id": report["fold_id"], "family": report["family"],
+           "worst_risk": report["worst_risk"],
+           "eta_pack": float((candidate.packaging or {}).get("eta_pack", 0.0)),
+           "fits_depth": report["fits_depth"],
+           "min_radius_ok": report["min_radius_ok"]}
+    return {"chosen": candidate, "fold_id": row["fold_id"],
+            "family": row["family"], "worst_risk": row["worst_risk"],
+            "chosen_row": row, "eta_pack": row["eta_pack"], "tie": False,
+            "reason": ("your saved bend was built: it passes the hard checks, so "
+                       "it was not ranked against the presets"),
+            "considered": list(considered),
+            "beaten": [r["fold_id"] for r in considered
+                       if r["fold_id"] != row["fold_id"]]}
+
+
 def choose_fold(candidates, limits: dict | None = None) -> dict:
     """Decision D3: the lowest worst-bend risk among the folds that fit.
 
@@ -172,6 +162,14 @@ def choose_fold(candidates, limits: dict | None = None) -> dict:
         reports.append((candidate, report_from_candidate(candidate, limits)))
 
     eligible = [(c, r) for c, r in reports if r["fits_depth"] and r["min_radius_ok"]]
+    # The straight reference is the fallback, not a competitor: it has no bends
+    # because it is the unfolded horn, so under a merged risk model it would win
+    # every D3 vote by having nothing to bend (plan task 0.1).  A folded
+    # architecture chooses a fold whenever one fits the size limits, and falls
+    # back to the reference only when none does.
+    folded = [(c, r) for c, r in eligible if c.bends]
+    if folded:
+        eligible = folded
     considered = [{"fold_id": r["fold_id"], "family": r["family"],
                    "worst_risk": r["worst_risk"],
                    "eta_pack": float((c.packaging or {}).get("eta_pack", 0.0)),

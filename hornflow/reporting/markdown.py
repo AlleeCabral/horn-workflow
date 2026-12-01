@@ -386,7 +386,7 @@ def _render_sections(ctx: dict) -> str:
             L.append(f"| {b.s0:.2f}-{b.s1:.2f} | {b.angle_rad*57.2958:.1f} | "
                      f"{b.radius_m:.3f} | {b.inner_radius_m:.3f} | {b.duct_width_m:.3f} | "
                      f"{b.severity:.3f} | {b.path_diff_m*1e3:.1f} | {b.phase_skew_deg:.1f} | "
-                     f"{b.transverse_mode_hz:.0f} | {b.reflection_risk} | {b.construction} |")
+                     f"{b.transverse_mode_hz:.0f} | {b.risk} | {b.construction} |")
         L.append("\n_Phase skew is a screening metric, not a substitute for field simulation._")
     else:
         L.append("* no bends (straight reference).")
