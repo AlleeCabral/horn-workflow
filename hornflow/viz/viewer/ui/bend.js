@@ -244,6 +244,15 @@
       ask(true);
     });
     panel.appendChild(add);
+    // What happened to the owner's saved bend is the model's sentence.  It
+    // belongs with the checks, not in a tooltip (task 0.4).
+    var saved = ((state.view || {}).bend || {}).saved_note;
+    if (saved && saved.text) {
+      panel.appendChild(el('div', { class: 'bend-saved-note ' +
+                                         (saved.used ? 'ok' : 'warn'),
+                                    title: saved.reason || '',
+                                    text: saved.text }));
+    }
     panel.appendChild(liveChecks(state.report));
     panel.appendChild(note(state.report));
     if (state.error) {
