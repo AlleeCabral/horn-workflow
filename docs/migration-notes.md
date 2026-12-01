@@ -308,6 +308,7 @@ to use the same suffix could never be offered (HORN-73). New copies are named
 this change keep working: their `driver:` field still names the old file, which is
 still loadable beside them.
 
+<<<<<<< HEAD
 ## 2026-12-01: the JBL baseline's fold choice changes (D3)
 
 The JBL example's chosen fold used to be the most compact package. Decision D3 makes it
@@ -324,3 +325,22 @@ Nothing acoustic moved: the master, the 1-D curve and the baseline manifest are
 unchanged, because the fold keeps the area law and the path length. What changes is
 which fold the run builds, and `state.validation.fold_selection` now records why
 (worst risk, whether it was a tie, the folds it beat and the numbers behind each).
+=======
+## 2026-12-01: a fold id names its geometry
+
+A fold's id is now `<family>-r<radius>-<angle>-<hash>`, for example
+`u_fold-r0.10-175-6b1e`: the family, the first bend's measured radius and angle, and a
+four-character hash of the whole duct - the wall, every bend's radius, angle, plane and
+position, and the sections. The angle is the bend's own measured turn, so a U fold
+reads about 175 rather than the 180 its preset asked for: the sampled arc loses its
+first and last chord.
+
+The old form, `fold_<16 hex>`, hashed the family, the master, the length and the station
+count. None of those sees a bend radius, so the four U folds at four radii shared one
+id (audit U5) and a diary annotation could point at the wrong candidate.
+
+Nothing computed moved: no number, verdict, gate or package reads the id. A run made
+before this change keeps its stored ids; they stay readable in `state.json` and in the
+report, and its own bend table is found through the id that run still carries. A new
+run mints the new form.
+>>>>>>> origin/main
