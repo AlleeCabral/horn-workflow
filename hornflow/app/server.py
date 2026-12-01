@@ -241,6 +241,12 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/api/preview":
             out = self.actions.preview(run_id=body.get("run_id"),
                                        overrides=body.get("overrides") or {})
+        elif path == "/api/bend/preview":
+            out = self.actions.bend_preview(run_id=body.get("run_id"),
+                                            path_spec=body.get("path_spec"))
+        elif path == "/api/bend/save":
+            out = self.actions.save_bend(run_id=body.get("run_id"),
+                                         path_spec=body.get("path_spec"))
         elif path == "/api/variant":
             out = self.actions.save_variant(run_id=body.get("run_id"),
                                             overrides=body.get("overrides") or {})

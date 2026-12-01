@@ -1109,6 +1109,46 @@ def _rerun(gates: list) -> dict:
 
 
 # ---------------------------------------------------------------------------
+def _bend_block(state: dict, *, host: str = "static") -> dict:
+    """The bend editor's starting point: the run's path, and the limits it is judged by.
+
+    A run that carries a saved path (``fold.path_spec``) offers that one back; a
+    run built from a preset offers the chosen fold, rebuilt from its measured
+    bends, so the editor always opens on something real (HORN-96).
+    """
+    from ..fold.path_spec import spec_from_bends
+
+    folds = state.get("fold_candidates") or []
+    chosen_id = (state.get("validation") or {}).get("fold_id")
+    chosen = next((f for f in folds if f.get("fold_id") == chosen_id), None)
+    if chosen is None and folds:
+        chosen = next((f for f in folds if f.get("valid")), folds[0])
+    limits = ((state.get("run") or {}).get("inputs") or {}).get("limits") or {}
+    saved = next(((f.get("metadata") or {}).get("path_spec") for f in folds
+                  if (f.get("metadata") or {}).get("path_spec")), None)
+    spec = saved
+    if spec is None and chosen is not None:
+        bends = [_BendShim(b) for b in chosen.get("bends") or []]
+        spec = spec_from_bends(bends, float(chosen.get("length_m") or 0.0)).to_dict()
+    return {"path_spec": spec, "saved": saved is not None,
+            "fold_id": (chosen or {}).get("fold_id"),
+            "family": (chosen or {}).get("family"),
+            "limits": dict(limits),
+            "can_preview": bool(spec) and host != "static"}
+
+
+class _BendShim:
+    """A stored bend dict with the four attributes a path spec needs."""
+
+    def __init__(self, bend: dict) -> None:
+        bend = bend or {}
+        self.s0 = bend.get("s0")
+        self.s1 = bend.get("s1")
+        self.radius_m = bend.get("radius_m")
+        self.angle_rad = bend.get("angle_rad")
+
+
+
 #  public API
 # ---------------------------------------------------------------------------
 def _diary_block(run_dir, run_rec) -> dict:
@@ -1231,6 +1271,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "curves": curves,
         "headline": headline,
         "bench": bench,
+        "bend": _bend_block(s, host=host),
         "diary": diary,
         "tables": _tables(s),
         "artifacts": _artifacts(run_dir),

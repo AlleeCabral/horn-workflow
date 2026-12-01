@@ -607,6 +607,60 @@ class AppActions:
             except FileNotFoundError:
                 pass
 
+    # ------------------------------------------------------------------ bend
+    def bend_preview(self, *, run_id, path_spec) -> dict:
+        """The live checks for a drawn path; write nothing, start nothing."""
+        from .bend import bend_preview as _bend_preview
+
+        run_dir = self._require_run(run_id)
+        try:
+            state = load_state_file(run_dir / "state.json")
+        except (OSError, ValueError) as exc:
+            raise ApiError("state_unreadable",
+                           f"this run's state.json cannot be read: {exc}",
+                           status=409) from None
+        if str((state.run or {}).get("status") or "") == "running":
+            raise ApiError("run_in_progress",
+                           "this run is still being written; the preview waits for "
+                           "it to end", status=409)
+        return _bend_preview(run_dir, state, path_spec)
+
+    def save_bend(self, *, run_id, path_spec) -> dict:
+        """Save a drawn path as a fold candidate definition and start a run.
+
+        The path goes into a variant through the brief store, so it is an ordinary
+        definition with a `fold` block: proved loadable, self-contained, and it
+        overwrites nothing (plan Design call 3).
+        """
+        from ..io.state_store import run_input_path
+        from .bend import parse_path
+
+        run_dir = self._require_run(run_id)
+        try:
+            state = load_state_file(run_dir / "state.json")
+        except (OSError, ValueError) as exc:
+            raise ApiError("state_unreadable",
+                           f"this run's state.json cannot be read: {exc}",
+                           status=409) from None
+        if str((state.run or {}).get("status") or "") == "running":
+            raise ApiError("run_in_progress",
+                           "this run is still being written; save the bend when it "
+                           "ends", status=409)
+        spec = parse_path(path_spec)
+        with self._lock:
+            if self._run.get("state") == "running":
+                raise ApiError("run_in_progress",
+                               "a run is already in flight", status=409)
+        path = self.brief.write_variant(run_input_path(run_dir, state),
+                                        {"fold.path_spec": spec.to_dict()},
+                                        parent_run_id=run_dir.name)
+        try:
+            started = self.start_run(definition=path.name)
+        except ApiError:
+            self._remove_variant(path)
+            raise
+        return {"definition": str(path.relative_to(self.root)), "run": started}
+
     # ----------------------------------------------------------------- diary
     def diary(self) -> dict:
         """The Design Diary: every run, and the newest completed run's card."""

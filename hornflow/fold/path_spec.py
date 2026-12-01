@@ -277,6 +277,27 @@ def _part_from_dict(raw) -> Leg | Arc:
                      f"got {sorted(keys)}")
 
 
+def spec_from_bends(bends, total_length_m: float) -> PathSpec:
+    """The path a centreline was built from, as a spec the editor can open.
+
+    Legs are the runs between the bends; an arc keeps the radius and angle that
+    were measured.  Rebuilding the path from them reproduces the centreline, so
+    the editor opens on the fold the run actually chose.
+    """
+    parts: list = []
+    cursor = 0.0
+    for bend in bends or []:
+        start = float(bend.s0)
+        if start > cursor + 1e-9:
+            parts.append(Leg(start - cursor))
+        parts.append(Arc(float(bend.radius_m), math.degrees(float(bend.angle_rad))))
+        cursor = float(bend.s1)
+    total = float(total_length_m)
+    if total > cursor + 1e-9:
+        parts.append(Leg(total - cursor))
+    return PathSpec(parts or [Leg(total)], length_m=total)
+
+
 def bounds_ok(spec: PathSpec, limits: dict | None,
               total_length_m: float | None = None) -> list[str]:
     """Every way the path breaks the brief's limits, each naming both numbers.
