@@ -104,6 +104,13 @@ def arc_points(p, direction, arc: Arc, n: int = ARC_STATIONS):
     lateral = lateral / norm
     theta = math.radians(float(arc.angle_deg))
     radius = float(arc.radius_m)
+    # A negative angle turns the other way.  Sampling the signed angle directly
+    # walks the first chord backwards along the path (the sine is negative while
+    # the cosine bends), which is a cusp; flipping the lateral direction and
+    # turning by the magnitude keeps the same arc without it (plan task 0.3).
+    if theta < 0.0:
+        lateral = -lateral
+        theta = -theta
     ts = np.linspace(0.0, theta, max(2, int(n)))
     points = np.array([p + radius * (1.0 - math.cos(t)) * lateral
                        + radius * math.sin(t) * d for t in ts])
@@ -275,6 +282,48 @@ def _part_from_dict(raw) -> Leg | Arc:
     raise ValueError("a path part is {'leg_m': ...} or "
                      "{'radius_m': ..., 'angle_deg': ..., 'plane_deg': ...}, "
                      f"got {sorted(keys)}")
+
+
+def editor_bends(spec: "PathSpec") -> tuple[list, float]:
+    """The path as the editor holds it: one row per bend, plus the tail leg.
+
+    A row is ``leg_before_m`` (the straight run since the previous arc),
+    ``angle_deg`` (signed, so a turn can mirror), ``radius_m`` and ``plane_deg``.
+    Sending the rows back through :func:`spec_from_editor` returns the same path,
+    which is what lets the editor open, do nothing and send an unchanged spec
+    (plan task 0.3).
+    """
+    rows: list = []
+    leg = 0.0
+    for part in spec.parts:
+        if isinstance(part, Leg):
+            leg += float(part.length_m)
+            continue
+        rows.append({"leg_before_m": round(leg, 9),
+                     "angle_deg": round(float(part.angle_deg), 9),
+                     "radius_m": round(float(part.radius_m), 9),
+                     "plane_deg": round(float(part.plane_deg), 9)})
+        leg = 0.0
+    return rows, round(leg, 9)
+
+
+def spec_from_editor(bends, tail_m: float, total_length_m: float) -> "PathSpec":
+    """The path the editor's rows describe; the missing tail is the last leg.
+
+    The last leg absorbs what is left of ``total_length_m`` (ADR-0007), so a row
+    set that stops short of the length is completed rather than refused here.
+    """
+    parts: list = []
+    for row in bends or []:
+        leg = float(row.get("leg_before_m", 0.0) or 0.0)
+        if leg > 0.0:
+            parts.append(Leg(leg))
+        parts.append(Arc(float(row["radius_m"]), float(row["angle_deg"]),
+                         float(row.get("plane_deg", 0.0) or 0.0)))
+    tail = float(tail_m or 0.0)
+    if tail > 0.0 or not parts:
+        parts.append(Leg(tail))
+    return PathSpec(parts, length_m=float(total_length_m))
 
 
 def spec_from_bends(bends, total_length_m: float) -> PathSpec:

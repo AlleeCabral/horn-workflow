@@ -47,29 +47,60 @@ def parse_path(path_spec):
     return spec
 
 
+def editor_state(spec, total_length_m) -> dict:
+    """The rows the editor holds: one per bend, plus the tail leg (task 0.3)."""
+    from ..fold.path_spec import editor_bends
+
+    bends, tail = editor_bends(spec)
+    return {"bends": bends, "tail_m": float(tail),
+            "length_m": float(total_length_m)}
+
+
+def presets(total_length_m) -> dict:
+    """The four starting points the editor offers, built by the model.
+
+    The editor used to do this arithmetic itself, which made the browser a second
+    place a bend's radius could come from (plan task 0.3).
+    """
+    from ..fold import PathSpec
+
+    total = float(total_length_m)
+    radius = min(0.33, max(0.05, total / 6.0))
+    specs = {"straight": PathSpec.straight(total),
+             "j": PathSpec.j_fold(total, radius),
+             "u": PathSpec.u_fold(total, radius),
+             "s": PathSpec.serpentine(total, radius)}
+    return {name: {"path_spec": spec.to_dict(), **editor_state(spec, total)}
+            for name, spec in specs.items()}
+
+
 def bend_preview(run_dir, state, path_spec) -> dict:
     """The live checks and a GLB for one path, from the run's own definition.
 
     Nothing is written and nothing is started: the geometry is measured and the
     scene is built in a temporary folder (plan Design call 3).  A path that cannot
-    fit the run's own length is a ``bad_path`` with the reason, not a traceback.
+    fit the run's own length is a failed check with the reason and no scene, not a
+    refusal: the editor keeps the last geometry it could draw (plan task 0.3).
     """
     from ..architecture.front_loaded import build_master
     from ..fold import build_fold_candidate, report_from_candidate
+    from ..fold.live import impossible_report
     from ..io.state_store import run_params
     from ..viz import export as viz_export
     from ..viz import gltf
-    from .actions import ApiError
 
     start = time.perf_counter()
     spec = parse_path(path_spec)
     params = run_params(run_dir, state)
     _, master = build_master(params, "folded_horn")
     limits = ((state.run or {}).get("inputs") or {}).get("limits") or {}
+    editor = editor_state(spec, master.length)
     try:
         centreline = spec.to_centreline(master.length)
     except ValueError as exc:
-        raise ApiError("bad_path", str(exc), field="path_spec") from None
+        return {"report": impossible_report(str(exc)), "glb_base64": "",
+                "path_spec": spec.to_dict(), **editor,
+                "elapsed_ms": round((time.perf_counter() - start) * 1e3, 1)}
     candidate = build_fold_candidate("path", master, centreline, limits)
     report = report_from_candidate(candidate, limits)
     with tempfile.TemporaryDirectory(prefix="hornflow-bend-preview-") as tmp:
@@ -77,5 +108,5 @@ def bend_preview(run_dir, state, path_spec) -> dict:
                              Path(tmp) / "preview.glb")
         scene = base64.b64encode(glb.read_bytes()).decode("ascii")
     return {"report": report, "glb_base64": scene,
-            "path_spec": spec.to_dict(),
+            "path_spec": spec.to_dict(), **editor,
             "elapsed_ms": round((time.perf_counter() - start) * 1e3, 1)}

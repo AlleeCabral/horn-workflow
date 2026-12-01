@@ -1419,15 +1419,48 @@ def test_bend_editor_never_computes_physics():
                       "Math.atan", "Math.cos(", "Math.sin("):
         assert forbidden not in js, forbidden
     for required in ("/api/bend/preview", "/api/bend/save", "view.bend",
-                     "report.worst_risk", "report.risk_bands",
-                     "report.area_law_max_rel", "report.panel_count",
-                     "report.est_mass_kg", "report.bbox_m"):
+                     "report.checks", "presets", "out.bends"):
         assert required in js, required
+
+
+def test_the_bend_panel_compares_no_report_number_itself():
+    """Every verdict is the model's: ok/bad comes from `report.checks` (0.3).
+
+    A threshold in this file is a second place the verdict can be decided, and
+    the two can disagree.  The static rule bans a report field compared with a
+    numeric literal; the checks list in `_bend_report` is the shape the panel
+    prints.
+    """
+    import re
+
+    js = (ROOT / "hornflow" / "viz" / "viewer" / "ui" / "bend.js").read_text(
+        encoding="utf-8")
+    assert re.search(r"report\.\w+\s*(<=|>=|<|>|===|!==)\s*[\d.]", js) is None
+    assert "state.length / 6" not in js
+    assert "Math.min(0.33" not in js
+    assert "worst_risk +" not in js          # the word is printed, not assembled
 
 
 def _bend_report(**kw):
     report = {
         "ok": True, "reasons": [], "bbox_m": [1.30, 1.60, 0.80],
+        "fits_length": True,
+        "checks": [
+            {"key": "area_law", "label": "Area law along path",
+             "text": "within 0 %", "verdict": "ok"},
+            {"key": "clearance", "label": "Wall clearance", "text": "ok",
+             "verdict": "ok"},
+            {"key": "self_intersection", "label": "Self-intersection",
+             "text": "none", "verdict": "ok"},
+            {"key": "risk", "label": "Bend risk",
+             "text": "medium (1.5 to 3 is the band)", "verdict": "warn"},
+            {"key": "outside_size", "label": "Outside size",
+             "text": "1.30 x 1.60 x 0.80 m", "verdict": "ok"},
+            {"key": "panels", "label": "Plywood panels",
+             "text": "14 - about 48 kg", "verdict": "ok"},
+            {"key": "depth_budget", "label": "Depth budget",
+             "text": "fits 900 mm", "verdict": "ok"},
+        ],
         "clearance_ok": True, "self_intersection": False,
         "bends": [{"index": 1, "angle_deg": 175.0, "radius_m": 0.33,
                    "radius_ratio": 2.2, "point_m": [0.0, 0.0, 0.5],
@@ -1449,8 +1482,12 @@ def _bend_body(**kw):
     return {"report": _bend_report(**kw), "glb_base64": "", "elapsed_ms": 12.0,
             "path_spec": {"parts": [{"leg_m": 0.2},
                                     {"radius_m": 0.33, "angle_deg": 180.0,
-                                     "plane_deg": 0.0}],
-                          "length_m": 1.499}}
+                                     "plane_deg": 0.0},
+                                    {"leg_m": 0.1}],
+                          "length_m": 1.499},
+            "bends": [{"leg_before_m": 0.2, "angle_deg": 180.0,
+                       "radius_m": 0.33, "plane_deg": 0.0}],
+            "tail_m": 0.1, "length_m": 1.499}
 
 
 def _bend_script(action="", body=None, stale=None):
@@ -1517,20 +1554,22 @@ def test_the_viewer_offers_the_bend_editor_and_draws_the_live_checks(
     pane = _rendered_pane(_dom(html, tab="viewer", budget=15000), "pane-viewer")
 
     assert 'class="bend-toolbar"' in pane
-    for label in ("Orbit", "Cutaway", "Dimensions", "Edit bends",
-                  "Start from", "Straight", ">J<", ">U<", ">S<"):
-        assert label in pane, label
+    bar = pane.split('class="bend-toolbar"', 1)[1].split("</div>", 1)[0]
+    for label in ("Edit bends", "Start from", "Straight", ">J<", ">U<", ">S<"):
+        assert label in bar, label
+    for gone in ("Orbit", "Cutaway", "Dimensions"):
+        assert gone not in bar, gone
     assert 'class="bend-panel"' in pane
     assert "Bend 1" in pane and "Angle" in pane and "Radius" in pane
+    assert "Leg before" in pane
     assert "Live checks" in pane
     assert "Area law along path" in pane and "within 0 %" in pane
     assert "Wall clearance" in pane and "Self-intersection" in pane
     assert "Bend risk" in pane
-    assert "medium (1.5 to 3.0 is the band)" in pane
+    assert "medium (1.5 to 3 is the band)" in pane
     assert "1.30 x 1.60 x 0.80 m" in pane
     assert "14 - about 48 kg" in pane
     assert "needs a 3-D check" in pane
-    assert "only a 3-D check can say what it costs" in pane
     assert "Save as fold candidate" in pane
     assert 'id="bend-done"' in _dom(html, tab="viewer", budget=15000)
 

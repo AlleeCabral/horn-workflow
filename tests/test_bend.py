@@ -18,6 +18,7 @@ import shutil
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 import yaml
 
@@ -25,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from hornflow import config, fold                                        # noqa: E402
+from hornflow.app import view as V                                       # noqa: E402
 from hornflow.app.actions import ApiError                                # noqa: E402
 from hornflow.architecture.front_loaded import build_master              # noqa: E402
 from hornflow.io.state_store import update_state                         # noqa: E402
@@ -93,13 +95,106 @@ def test_bend_preview_rejects_an_unknown_key_in_the_path(project):
     assert exc.value.extra.get("field") == "path_spec"
 
 
-def test_bend_preview_refuses_a_path_that_cannot_fit_the_run(project):
+def test_the_editor_round_trips_a_path_byte_for_byte():
+    """Open the editor on a path, change nothing, send it back: the same path.
+
+    The server hands the editor one row per bend - the leg before it, the signed
+    angle, the radius and the plane - plus the tail leg.  Sending those back
+    unchanged must rebuild the same spec, so a drag that was not made cannot
+    silently rewrite the path.
+    """
+    length = _master_length()
+    specs = [
+        fold.PathSpec.straight(length),
+        fold.PathSpec.j_fold(length, 0.4),
+        fold.PathSpec.u_fold(length, 0.33),
+        fold.PathSpec.serpentine(length, 0.2),
+    ]
+    _, master = build_master(config.load(EXAMPLE), "folded_horn")
+    centreline = fold.PathSpec.u_fold(master.length, 0.33).to_centreline(master.length)
+    candidate = fold.build_fold_candidate("u_fold", master, centreline,
+                                          {"f_passband_max": 200.0})
+    specs.append(fold.path_spec.spec_from_bends(candidate.bends, master.length))
+
+    for spec in specs:
+        bends, tail = fold.path_spec.editor_bends(spec)
+        rebuilt = fold.path_spec.spec_from_editor(bends, tail, length)
+        assert rebuilt.to_dict() == spec.to_dict(), (spec.to_dict(), rebuilt.to_dict())
+
+
+def test_a_negative_arc_turns_the_other_way_without_a_cusp():
+    """A -90 deg arc mirrors the turn; it does not walk backwards along the leg.
+
+    The old sampler used the signed angle as the parameter, so the first chord of
+    a negative arc went behind the path and the centreline had a cusp there.
+    """
+    spec = fold.PathSpec.serpentine(_master_length(), 0.2)
+    points = spec.to_centreline(_master_length()).points
+    tangents = np.diff(points, axis=0)
+    dots = np.sum(tangents[:-1] * tangents[1:], axis=1)
+    assert min(dots) > 0.0, min(dots)
+
+    spec2 = fold.PathSpec([fold.Leg(0.2), fold.Arc(0.2, -90.0), fold.Leg(0.2)],
+                          length_m=0.2 + fold.path_spec.arc_polyline_length(
+                              fold.Arc(0.2, -90.0)) + 0.2)
+    points2 = spec2.to_centreline().points
+    tangents2 = np.diff(points2, axis=0)
+    dots2 = np.sum(tangents2[:-1] * tangents2[1:], axis=1)
+    assert min(dots2) > 0.0, min(dots2)
+
+
+def test_the_s_preset_is_a_path_the_model_answers():
+    """The S the editor offers is measured and answers with its checks.
+
+    The two arcs turn opposite ways, and the model reports both.  On the JBL duct
+    (1.0 m tall in the bend plane) an S at any radius that fits the 1.5 m path
+    crosses its own inner wall, so the answer may be a failed check; what this
+    pins is that the path is evaluated, not refused as malformed or a cusp.
+    """
+    _, master = build_master(config.load(EXAMPLE), "folded_horn")
+    spec = fold.PathSpec.serpentine(master.length, 0.2)
+    report = fold.check_path(spec, master, {"f_passband_max": 200.0})
+
+    bends = report["bends"]
+    assert len(bends) == 2
+    assert [arc.angle_deg for arc in spec.arcs()] == [90.0, -90.0]
+    points = spec.to_centreline(master.length).points
+    first, last = points[1] - points[0], points[-1] - points[-2]
+    cosine = float(np.dot(first / np.linalg.norm(first),
+                          last / np.linalg.norm(last)))
+    assert cosine > 0.99, cosine          # the second arc turns the path back
+    assert report["checks"] and report["evidence"] == "ANALYTICAL_ESTIMATE"
+    assert report["fits_length"] is True
+
+
+def test_the_bend_panel_opens_on_the_runs_own_path(tmp_path):
+    """The editor opens on the spec the chosen fold was built from (not a rebuild)."""
+    summary = run_pipeline(EXAMPLE, out_root=tmp_path / "runs")
+    state = json.loads(Path(summary["run_dir"], "state.json").read_text())
+    view = V.build_view(state, now="2026-12-01T00:00:00+00:00")
+    chosen = next(c for c in state["fold_candidates"]
+                  if c["fold_id"] == state["validation"]["fold_id"])
+
+    assert chosen["metadata"]["path_spec"]
+    assert view["bend"]["path_spec"] == chosen["metadata"]["path_spec"]
+    assert view["bend"]["bends"] and view["bend"]["presets"]
+
+
+def test_an_impossible_path_is_a_failed_check_not_a_400(project):
+    """A well-formed path that cannot fit is 200 with a failed check (plan 0.3).
+
+    400 stays for malformed input: a path with an unknown key is a broken
+    request, not a bend that does not fit.
+    """
     a = _actions(project)
     too_long = {"parts": [{"leg_m": 4.0}, {"radius_m": 0.33, "angle_deg": 180.0},
                           {"leg_m": 0.0}]}
-    with pytest.raises(ApiError) as exc:
-        a.bend_preview(run_id=a.run_dir.name, path_spec=too_long)
-    assert exc.value.code == "bad_path" and "does not fit" in str(exc.value)
+    out = a.bend_preview(run_id=a.run_dir.name, path_spec=too_long)
+    report = out["report"]
+    assert report["fits_length"] is False and report["ok"] is False
+    assert report["reasons"] and "does not fit" in report["reasons"][0]
+    assert out["glb_base64"] == ""
+    assert out["bends"], "the editor still needs its rows to mark the check"
 
 
 def _params_copy(tmp_path) -> Path:
