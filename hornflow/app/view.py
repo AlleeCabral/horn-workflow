@@ -1192,10 +1192,30 @@ def _bend_block(state: dict, *, host: str = "static") -> dict:
             "length_m": length,
             "presets": _presets(length) if length > 0.0 else {},
             "saved": metadata.get("source") == "saved path",
+            "saved_note": _saved_note(state, chosen, metadata),
             "fold_id": chosen.get("fold_id"),
             "family": chosen.get("family"),
             "limits": dict(limits),
             "can_preview": spec is not None and host != "static"}
+
+
+def _saved_note(state: dict, chosen: dict, metadata: dict) -> dict | None:
+    """The sentence about the owner's saved path, or ``None`` (task 0.4).
+
+    The run records what happened to the saved path; the Viewer prints this
+    sentence, which is the same fact in the same words.
+    """
+    record = (((state.get("validation") or {}).get("fold_selection") or {})
+              .get("saved_path") or {})
+    if not record.get("present"):
+        return None
+    if record.get("used"):
+        return {"used": True, "text": "Your saved bend was built.", "reason": ""}
+    check = record.get("check") or "a check"
+    used = chosen.get("family") or metadata.get("family") or "another fold"
+    return {"used": False,
+            "text": f"Your saved bend failed {check}: the run used {used}.",
+            "reason": record.get("reason") or ""}
 
 
 class _BendShim:

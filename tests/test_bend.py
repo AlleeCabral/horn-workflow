@@ -258,3 +258,40 @@ def test_a_saved_path_spec_produces_a_run_whose_chosen_fold_has_that_path(tmp_pa
     assert chosen["family"] == "path", chosen
     assert chosen["fold_id"] == state["final_recommendations"][
         "best_folded_horn"]["fold_id"]
+
+    record = state["validation"]["fold_selection"]["saved_path"]
+    assert record["present"] is True and record["used"] is True, record
+    view = V.build_view(state, now="2026-12-01T00:00:00+00:00")
+    assert view["bend"]["saved_note"]["used"] is True
+    assert view["bend"]["saved_note"]["text"] == "Your saved bend was built."
+
+
+def test_a_saved_bend_that_fails_a_check_says_so_and_names_the_fold(tmp_path):
+    """Design call 1: the run says which check refused the saved path.
+
+    A U at 0.05 m crosses its own inner wall on this duct, so the run must not
+    build it; it says so, names the check, and names the fold it used instead.
+    """
+    length = _master_length()
+    spec = fold.PathSpec.u_fold(length, 0.05).to_dict()
+    params_dir = _params_copy(tmp_path)
+    raw = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
+    raw["fold"] = {"path_spec": spec}
+    definition = params_dir / "saved_path_bad.yaml"
+    definition.write_text(yaml.safe_dump(raw), encoding="utf-8")
+
+    summary = run_pipeline(definition, out_root=tmp_path / "runs")
+    state = json.loads(Path(summary["run_dir"], "state.json").read_text())
+
+    record = state["validation"]["fold_selection"]["saved_path"]
+    assert record["present"] is True
+    assert record["used"] is False
+    assert record["check"] == "the wall check", record
+    assert record["reason"]
+    assert state["validation"]["fold_selection"]["chosen"]["family"] != "path"
+
+    view = V.build_view(state, now="2026-12-01T00:00:00+00:00")
+    note = view["bend"]["saved_note"]
+    assert note["used"] is False
+    assert note["text"] == ("Your saved bend failed the wall check: the run used "
+                            f"{state['validation']['fold_selection']['chosen']['family']}.")

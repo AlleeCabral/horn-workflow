@@ -304,6 +304,8 @@ class Pipeline:
                   "area_rms_tol": float(self.limits.get("area_rms_tol", 0.15))}
         self._fold_limits = limits
         self.fold_candidates = []
+        self.saved_fold_candidate = None
+        self.saved_path_problem = ""
         for gen in fold.generators():
             self.fold_candidates.extend(gen.generate(self.master, limits))
         # A saved bend path is one more fold candidate and competes under D3 like
@@ -316,6 +318,7 @@ class Pipeline:
                 spec = fold.PathSpec.from_dict(saved)
                 centreline = spec.to_centreline(self.master.length)
             except (TypeError, ValueError) as exc:
+                self.saved_path_problem = str(exc)
                 self.log.log(Stage.FOLD_TOPOLOGY_GENERATION.value,
                              "saved_path_refused", severity="warning",
                              detail=str(exc))
@@ -324,6 +327,7 @@ class Pipeline:
                                                  limits)
                 cand.metadata["path_spec"] = spec.to_dict()
                 cand.metadata["source"] = "saved path"
+                self.saved_fold_candidate = cand
                 self.fold_candidates.append(cand)
         # Every candidate carries the live numbers, so the state says what each
         # one costs before anything is chosen (HORN-95, HORN-96).
@@ -384,6 +388,11 @@ class Pipeline:
         if saved is not None:
             selection = fold_live.choose_saved(saved, selection["considered"],
                                                self.limits)
+        # The run says what happened to the owner's saved path, and the Viewer
+        # prints the same sentence (task 0.4).
+        self.saved_path = _saved_path_record(
+            getattr(self, "saved_fold_candidate", None),
+            getattr(self, "saved_path_problem", ""), selection, self.limits)
         self.fold_selection = selection
         self.chosen_fold = selection["chosen"]
         self._valid_folds = valid
@@ -433,6 +442,9 @@ class Pipeline:
                 "chosen": dict(selection.get("chosen_row") or {}),
                 "beaten": list(selection.get("beaten") or []),
                 "considered": list(selection.get("considered") or []),
+                "saved_path": dict(getattr(self, "saved_path", None)
+                                   or {"present": False, "used": False,
+                                       "check": None, "reason": ""}),
             },
         }
         return "passed"
@@ -643,6 +655,41 @@ class Pipeline:
             "report": str(self.deliverables / "report.md"),
             "viewer": str(self.viz_files.get("viewer")) if self.viz_files else None,
         }
+def _failed_check(report: dict) -> str:
+    """The name of the check that refused a saved path, in the owner's words."""
+    text = " ".join(report.get("reasons") or [])
+    if "crosses itself" in text:
+        return "the wall check"
+    if "min_bend_radius_m" in text:
+        return "the min_bend_radius_m limit"
+    if "max_outside_depth_mm" in text:
+        return "the depth budget"
+    if "area_law" in text:
+        return "the area law"
+    return "the run's checks"
+
+
+def _saved_path_record(saved, problem: str, selection: dict, limits: dict) -> dict:
+    """What happened to the path the owner saved (plan Design call 1, task 0.4).
+
+    ``used`` is true only when the run built that path; otherwise ``check`` names
+    what refused it and ``reason`` carries the model's sentence.  A definition with
+    no saved path records ``present: false`` and the Viewer shows no note.
+    """
+    if saved is None:
+        return {"present": False, "used": False, "check": None,
+                "reason": problem or ""}
+    if selection.get("chosen") is saved:
+        return {"present": True, "used": True, "check": None, "reason": ""}
+    from ..fold import report_from_candidate
+
+    report = report_from_candidate(saved, limits)
+    return {"present": True, "used": False, "check": _failed_check(report),
+            "reason": (report.get("reasons")
+                       or ["it did not pass the run's checks"])[0]}
+
+
+
 
 
 def run_pipeline(param_path, out_root="runs", limits=None, progress=None) -> dict:
