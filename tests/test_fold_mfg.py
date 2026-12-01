@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -63,11 +64,14 @@ def test_ufold_golden_and_selfintersection_flagged():
 
 
 def test_deliberate_contraction_is_detected():
+    from conftest import pinch_sections_at
+
     _, m = _master()
     cl = fold.Centreline.from_points(
         np.column_stack([np.zeros(40), np.zeros(40), np.linspace(0, m.length, 40)]))
-    c = fold.build_fold_candidate("straight", m, cl, LIMITS,
-                                  contraction=(0.7, 0.5, 0.1))
+    with pytest.MonkeyPatch.context() as mp:
+        pinch_sections_at(mp, 0.7, 0.5, 0.1)
+        c = fold.build_fold_candidate("straight", m, cl, LIMITS)
     assert not c.valid
     assert c.area_report.max_contraction > 0.3
     assert any("area-law" in w for w in c.warnings)

@@ -36,7 +36,7 @@ def _u_fold_centreline(master, radius: float = 0.33):
     return fold.Centreline.from_points(fold.paths.ufold_path(master.length, radius))
 
 
-def test_a_pinched_bend_fails_the_area_law():
+def test_a_pinched_bend_fails_the_area_law(pinch_sections):
     """A bend squeezed to 60 percent is a GEOMETRY failure, and says why."""
     _, master = _master()
     centreline = _u_fold_centreline(master)
@@ -44,8 +44,8 @@ def test_a_pinched_bend_fails_the_area_law():
     assert clean.bends, "the fold has no bend to pinch"
     station = clean.bends[0].s0
 
-    pinched = fold.build_fold_candidate("u_fold", master, centreline, LIMITS,
-                                        contraction=(station, 0.6, 0.05))
+    pinch_sections(station, 0.6, 0.05)
+    pinched = fold.build_fold_candidate("u_fold", master, centreline, LIMITS)
 
     assert pinched.valid is False
     failure = pinched.metadata["area_law_failure"]
@@ -56,6 +56,37 @@ def test_a_pinched_bend_fails_the_area_law():
     text = " ".join(pinched.warnings)
     assert "area_law_rms" in text
     assert "the realised area" in text and "the law" in text
+
+
+def test_the_test_hook_is_not_in_production():
+    """``build_fold_candidate`` takes no ``contraction`` keyword any more."""
+    import inspect
+
+    parameters = inspect.signature(fold.build_fold_candidate).parameters
+    assert "contraction" not in parameters, sorted(parameters)
+
+
+def test_the_area_law_rms_says_it_is_restated():
+    """Until the mesh slices land, the rms is labelled as the restatement it is.
+
+    The area law is measured from corners the fold built out of the target
+    sections, so the check cannot disagree with the law it restates (audit P2).
+    Task 3.2b replaces the measurement; until then the view and the report say
+    what the number really is, and keep the label an ANALYTICAL_ESTIMATE.
+    """
+    _, master = _master()
+    centreline = _u_fold_centreline(master)
+    candidate = fold.build_fold_candidate("u_fold", master, centreline, LIMITS)
+    report = fold.report_from_candidate(candidate, LIMITS)
+
+    assert report["area_law_source"] == "measured from target sections (restated)"
+    assert report["evidence"] == "ANALYTICAL_ESTIMATE"
+
+    from hornflow.reporting import markdown
+
+    text = markdown._render_sections({"best_folded": candidate, "master": master})
+    section = text.split("## 6. Best folded-horn result", 1)[1].split("\n## ", 1)[0]
+    assert "measured from target sections (restated)" in section, section
 
 
 def test_a_clean_fold_reports_a_small_realised_rms():
