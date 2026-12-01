@@ -42,6 +42,12 @@ def _norm(obj: Any) -> Any:
         return str(obj)
 
 
+def short_hash(payload: Any, length: int = 4) -> str:
+    """A short content fingerprint, for an id that has to stay readable."""
+    digest = hashlib.sha1(canonical_json(payload).encode("utf-8")).hexdigest()
+    return digest[:length]
+
+
 def stable_id(prefix: str, payload: Any) -> str:
     """Deterministic id like ``cand_3f9a1c2b7d40e5aa`` for a payload."""
     digest = hashlib.sha1(canonical_json(payload).encode("utf-8")).hexdigest()
