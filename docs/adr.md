@@ -500,6 +500,18 @@ the physics and the oracle's constant is what needs a decision. The test that pi
 stays green while the gap is on the record, and the full sweep is
 `python3 -m hornflow.bem_validate --pipe-sweep 44 60 2`.
 
+**The pipe oracle, both mesh levels (2026-12-01).** 12 segments per ring: |Z| rises
+through 150 504 at 50 Hz to 423 623 at 53.00 Hz and falls to 306 403 at 54.00 Hz, so
+the peak is 53.00 Hz, inside the 52.9 to 54.9 Hz band. 20 segments per ring, sampled at
+0.25 Hz: 436 479 at 52.25 Hz, 426 167 at 52.50, 397 914 at 52.75, 360 895 at 53.00, so
+the peak is at or below 52.25 Hz, below the band. The implied end correction is 0.91 r
+on the coarse ring and at least 1.09 r on the fine one, and the two levels disagree by
+0.75 Hz: the peak frequency is not mesh-converged, and the finer mesh is the one that
+has to be believed. **The pipe oracle fails, and by the owner's rule that means the
+headless set-up, not the reference, is what needs work.** The axial discretisation is
+16 stations over 1.499 m (0.1 m), which is coarse where the field turns the corner at
+the open end; that is the first thing to test.
+
 **Geometry sanity of the headless body, 5 104 elements.** Throat patch 0.053093 m2
 against St 0.05309, mouth opening 1.59875 m2 against Sm 1.59875, and the bore sliced at
 0, 25, 50, 75 and 100 percent within 2.1 percent of the area law. The outer ring sits

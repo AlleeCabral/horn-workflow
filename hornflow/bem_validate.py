@@ -34,6 +34,8 @@ LIMITS = {"f_passband_max": 200.0, "wall_mm": 18.0, "min_bend_radius_m": 0.0}
 WALLS_MM = (80.0, 120.0)
 D1_LOW_DB, D1_HIGH_DB = 1.0, 2.0
 D1_SOLVER_DB = 2.0
+C_AIR = 343.0
+RHO_AIR = 1.205
 REFERENCE = "Rad1_23Sept26"
 CONTROLS = ("Jbl1200B_horn_19Sept26", "Rad1_22Sept26")
 # which AKABAK curve each channel is read from; a design without the curve is not
@@ -466,8 +468,6 @@ def triangulation(*, sides: int = 4, wall_mm: float = WALLS_MM[0], measure=None,
     return {"rows": rows, "peaks": peaks, "frequency": np.asarray(freq, dtype=float)}
 
 
-C_AIR = 343.0
-RHO_AIR = 1.205
 STAGE_A_FREQUENCIES = (60.0, 100.0, 150.0)
 P_REF_PA = 20.0e-6
 
