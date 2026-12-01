@@ -1109,6 +1109,42 @@ def _rerun(gates: list) -> dict:
 
 
 # ---------------------------------------------------------------------------
+def _acoustics(state: dict) -> dict:
+    """What a bent design's curve is worth, in the model's words (HORN-98).
+
+    The 1-D model cannot see a bend, so its curve is unchanged by one; saying so,
+    and saying when only a 3-D check can price the bend, is the honest label.
+    ``needs_3d`` stays true until the run has a measured 3-D difference.
+    """
+    from ..fold.live import RISK_ORDER
+
+    folds = state.get("fold_candidates") or []
+    chosen_id = (state.get("validation") or {}).get("fold_id")
+    chosen = next((f for f in folds if f.get("fold_id") == chosen_id), None)
+    if chosen is None and folds:
+        chosen = next((f for f in folds if f.get("valid")), folds[0])
+    chosen = chosen or {}
+    bends = chosen.get("bends") or []
+    bent = bool(bends)
+    worst = ((chosen.get("metadata") or {}).get("live") or {}).get("worst_risk")
+    if worst is None and bends:
+        worst = "medium" if len(bends) else "low"
+    measured = ((((state.get("validation") or {}).get("bem_manual") or {})
+                 .get("metrics") or {}).get("worst_diff_db"))
+    needs_3d = bool(bent and RISK_ORDER.get(worst, 2) >= 1 and measured is None)
+    reason = None
+    if needs_3d:
+        first = bends[0]
+        reason = (f"bend 1 is {worst} risk (radius {float(first.get('radius_m') or 0):.2f} m "
+                  "against the duct's hydraulic radius); only a 3-D check can say "
+                  "what it costs")
+    return {"bent": bent,
+            "label": "unchanged by bending (1-D model)" if bent else None,
+            "needs_3d": needs_3d,
+            "reason": reason,
+            "evidence": "ANALYTICAL_ESTIMATE"}
+
+
 def _bend_block(state: dict, *, host: str = "static") -> dict:
     """The bend editor's starting point: the run's path, and the limits it is judged by.
 
@@ -1272,6 +1308,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "headline": headline,
         "bench": bench,
         "bend": _bend_block(s, host=host),
+        "acoustics": _acoustics(s),
         "diary": diary,
         "tables": _tables(s),
         "artifacts": _artifacts(run_dir),

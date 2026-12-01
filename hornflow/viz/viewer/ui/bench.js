@@ -334,6 +334,17 @@
         band: band, series: series, hLines: []
       });
     }
+    // The label and the reason a 3-D check is still needed are the model's
+    // (view.acoustics); this only prints them (HORN-98).
+    var a = (state.view || {}).acoustics || {};
+    if (a.label) {
+      var note = el('div', { class: 'acoustics-note', 'data-acoustics': 'label' },
+                    [el('span', { class: 'chart-title', text: a.label })]);
+      if (a.needs_3d && a.reason) {
+        note.appendChild(el('div', { class: 'muted', text: a.reason }));
+      }
+      box.appendChild(note);
+    }
   }
 
   // Cone travel against Xmax, with and without the high-pass: the one chart that

@@ -1505,8 +1505,15 @@ def test_the_viewer_offers_the_bend_editor_and_draws_the_live_checks(
         tmp_path, pipeline_run):
     _skip_without_browser()
     action = "window.HornflowBend.render(window.HornflowView);"
-    html = _render_with(tmp_path, _local_view(pipeline_run),
-                        _bend_script(action), at_end=True)
+    view = _local_view(pipeline_run)
+    # The note's wording is the model's (view.acoustics); the editor prints it.
+    view["acoustics"] = {"bent": True,
+                         "label": "unchanged by bending (1-D model)",
+                         "needs_3d": True,
+                         "reason": ("bend 1 is medium risk; only a 3-D check "
+                                    "can say what it costs"),
+                         "evidence": "ANALYTICAL_ESTIMATE"}
+    html = _render_with(tmp_path, view, _bend_script(action), at_end=True)
     pane = _rendered_pane(_dom(html, tab="viewer", budget=15000), "pane-viewer")
 
     assert 'class="bend-toolbar"' in pane
@@ -1523,6 +1530,7 @@ def test_the_viewer_offers_the_bend_editor_and_draws_the_live_checks(
     assert "1.30 x 1.60 x 0.80 m" in pane
     assert "14 - about 48 kg" in pane
     assert "needs a 3-D check" in pane
+    assert "only a 3-D check can say what it costs" in pane
     assert "Save as fold candidate" in pane
     assert 'id="bend-done"' in _dom(html, tab="viewer", budget=15000)
 
@@ -1556,3 +1564,36 @@ def test_bend_save_posts_the_path_and_the_run(tmp_path, pipeline_run):
                budget=15000)
     assert 'id="bend-saved"' in dom
     assert "path_spec" in dom and "radius_m" in dom and "run_id" in dom
+
+
+# ---------------------------------------------------------------------------
+#  a bent curve says it is a 1-D result (Phase 2 Task 2.7)
+# ---------------------------------------------------------------------------
+_BENT_REASON = ("bend 1 is medium risk (radius 0.10 m against the duct's "
+                "hydraulic radius); only a 3-D check can say what it costs")
+
+
+def test_results_says_a_bent_curve_is_a_one_dimensional_result(tmp_path,
+                                                              pipeline_run):
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    view["acoustics"] = {"bent": True,
+                         "label": "unchanged by bending (1-D model)",
+                         "needs_3d": True, "reason": _BENT_REASON,
+                         "evidence": "ANALYTICAL_ESTIMATE"}
+    pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
+
+    assert "unchanged by bending (1-D model)" in pane
+    assert "1-D model" in pane
+    assert _BENT_REASON in pane
+
+
+def test_the_bench_prints_the_bent_label_from_the_model(tmp_path, pipeline_run):
+    _skip_without_browser()
+    view = _local_view(pipeline_run)
+    view["acoustics"] = {"bent": True,
+                         "label": "unchanged by bending (1-D model)",
+                         "needs_3d": False, "reason": None,
+                         "evidence": "ANALYTICAL_ESTIMATE"}
+    pane = _rendered_pane(_dom(_render(tmp_path, view), tab="bench"), "pane-bench")
+    assert "unchanged by bending (1-D model)" in pane
