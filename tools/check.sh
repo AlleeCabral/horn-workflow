@@ -86,6 +86,24 @@ fi
 
 status=0
 
+# The open pull requests are the landing queue: a full check with more than six
+# waiting means "land before writing new code" was skipped.  gh needs a login, so
+# without it the count is unknown and the check continues (the Docker image has no gh).
+if [ "$mode" = full ]; then
+    pr_count=$(gh pr list --state open --json number -q length 2>/dev/null || true)
+    case "$pr_count" in
+        ''|*[!0-9]*) ;;
+        *)
+            echo "prs: $pr_count open"
+            if [ "$pr_count" -gt 6 ] && [ "${HORNFLOW_ALLOW_PR_PILE:-}" != "1" ]; then
+                echo "check: $pr_count open pull requests (limit 6); land them, or set" >&2
+                echo "check: HORNFLOW_ALLOW_PR_PILE=1 to check anyway" >&2
+                status=1
+            fi
+            ;;
+    esac
+fi
+
 args=(-q -p no:cacheprovider)
 if $PY -c 'import xdist' >/dev/null 2>&1; then
     args+=(-n auto)

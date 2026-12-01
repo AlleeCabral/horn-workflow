@@ -18,6 +18,10 @@
   In Progress, then In Review, then Done.
 - Never commit to `main` (`.githooks/pre-commit`). Enable both with
   `git config core.hooksPath .githooks`.
+- A batch ends when its PRs are merged into `main`. The next batch branches from `main`
+  only; stacking is allowed inside one batch, at most two deep.
+- At the start of every Cline task: `gh pr list --state open`. If more than 4 are open,
+  land them before writing new code.
 
 ## Checks
 - `tools/check.sh --fast` while working: preflight, then the tests that touch your modules.
@@ -26,8 +30,9 @@
   still passes.
 - Python 3.12 only (decision D13): `.venv/bin/python3`, never the system interpreter. A command that runs over 30 s goes in
   the background (`nohup ... > /tmp/x.log &`) and you read the log back; short commands are
-  read from the command itself. Never wait for CI: push, open the pull request, read CI at
-  the batch boundary. Reports are at most 10 lines.
+  read from the command itself. Never wait for CI. At the batch boundary, after the
+  self-review, run `gh pr merge <n> --auto --squash` for each of the batch's PRs, bottom
+  of any stack first; GitHub merges when CI is green. Reports are at most 10 lines.
 - A long command: poll it with `timeout 28 bash -c 'until grep -q "^check:" /tmp/x.log; do sleep 2; done'`, one numbered echo per call, never the same fixed sleep twice.
 - A fresh Cline task starts each batch; `HANDOFF.md` and Jira carry the state.
 

@@ -89,7 +89,7 @@ and `02-viewer-bend`; fixtures `tests/fixtures/bem_export/Akabak-Rad1_23Sept26-*
 |---|---|---|
 | 0 | Phase 2 repairs, refactors, skills, packaging | one PR each; 0.1 first |
 | A | 3.1 mesh quality, 3.2 body mesh, 3.2b realised area, 3.3 radiation seam | 3.2b stacks on 3.2 |
-| B | 3.4 registry and record, 3.5 bempp adapter, 3.6 validation, 3.7 irregular frequencies | 3.5 stacks on 3.4; 3.6, 3.7 on 3.5 |
+| B | 3.4 registry and record, 3.5 bempp adapter, 3.6 validation, 3.7 irregular frequencies | from main after Batch A is merged |
 | C | 3.8 ground vs free-standing, 3.9 generalised import, 3.10 viewer field map, 3.11 sound at the event | 3.11 stacks on 3.10 |
 
 Create one Jira issue per task under the Phase 3 epic (HORN-7) and put the keys here.
