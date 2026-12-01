@@ -326,3 +326,55 @@ no labels; the view model is where they exist, and every consumer reads it.
 `tests/test_app_view.py` (the headline carries a badge), `tests/test_workflow_ui.py` (the
 page renders the badge the model emitted), `tests/test_pipeline.py`
 (`test_report_claim_never_exceeds_weakest_input`).
+
+## ADR-0018 - Headless BEM is the Stage 2 solver (proposed, blocked on an owner decision)
+
+**Problem.** Stage 2 has to run from Python (spec goal 6). Decision D1 splits the check
+into a tight *solver* check (headless BEM against AKABAK on the same model) and a loose
+*model* check (1-D against 3-D, same radiation condition, 3 dB). The reference is
+`Rad1_23Sept26`, an interior/exterior interface model: the horn's air cavity radiates
+through the mouth into free space. AKABAK becomes an occasional cross-check.
+
+**What is measured.** `bempp-cl==0.4.2` in `.venv`, numba backend, no GPU.
+
+| Check | Result | Where |
+|---|---|---|
+| Pulsating sphere, radius 0.3 m, 60 and 200 Hz, real and imaginary parts | worst 1.8 percent of the analytic magnitude on a 1280-element icosphere | `tests/test_bempp_adapter.py::test_pulsating_sphere_matches_analytic` |
+| Driven interior sphere, 60 Hz, pressure magnitude at the centre | 0.5 percent | `test_interior_cavity_solves_the_driven_sphere` |
+| Straight JBL cavity, throat impedance at 60 Hz | `0.4 + 194 j` (3-D) against `3033 j` (1-D rigid mouth) | `tests/test_bempp_adapter.py`, measured 2026-12-01 |
+
+The first two pin the time convention and the jump relation; bempp solves in
+`exp(-i w t)` with `exp(+i k r)`, HornFlow in `exp(+j w t)` with `exp(-j k r)`, and the
+adapter conjugates once.
+
+**Decision (owner, 2026-12-01): no coupled interface.** Use the **exterior**
+formulation on the open, thick-wall body: the horn bore is part of the exterior domain,
+the throat patch is the driven Neumann surface (unit volume velocity), every wall face
+(inner and outer) is rigid, and the mouth is open (no surface). Throat impedance is the
+mean throat pressure over the volume velocity; field points give the SPL. `z_throat` is
+fed through the HORN-120 radiation seam into `response.simulate` for `|Ze|` and the SPL
+with the driver.
+
+**Modelling assumption: the acoustic wall is thicker than the built one.** The BEM
+near-singular integrals need the inner and outer faces separated by at least about
+`0.3 x max_edge` (for example 80 mm at 200 Hz). The mesh records
+`meta["acoustic_wall_m"]`; the sensitivity check (80 against 120 mm, SPL difference under
+0.5 dB at three frequencies) is the evidence that the choice does not move the answer.
+
+**Convergence measured so far (straight JBL cavity, 60 Hz, single-layer exterior).**
+Webster's throat impedance is `568.7 + 5314.9 j`. The open thick-wall mesh gives
+`|Z| / |Z_Webster|` = 2.98 at 1 548 triangles, 1.73 at 4 316 and 1.31 at 11 084, with the
+manifold mesh (the outer face is not welded to the throat rim). The trend is the right
+way, so this is discretisation, not a sign or convention error (the sphere pins those).
+The lambda/6 against lambda/10 study at 200 Hz has not been run, and neither has the
+24-frequency comparison against `Rad1_23Sept26`, the negative controls, the 1 Hz sweep,
+or the 80/120 mm sensitivity. **No D1 value is claimed and no `BEM_VALIDATED` state is
+written.**
+
+**Status.** Accepted and implemented; the validation evidence is the next Batch B step.
+The phase does not loosen the 1 to 2 dB D1 target.
+
+**Validation, when run.** `python3 -m hornflow.bem_validate --convergence` (lambda/6
+against lambda/10 at 200 Hz), `--wall-sensitivity` (80 against 120 mm at three
+frequencies), the 24 exact Rad1_23Sept26 frequencies, the two negative controls and the
+1 Hz 100 to 130 Hz sweep with and without Burton-Miller.
