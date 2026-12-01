@@ -174,14 +174,38 @@ def test_d3_pins_the_jbl_fold_choice():
     assert choice["fold_id"] == chosen.fold_id, reason
     assert chosen.family != "straight", reason
     assert choice["worst_risk"] == "high", reason
-    # Every fold is high, so the compactness tie-break is what separates them.
-    assert choice["tie"] is False, reason
+    # Every fold is high risk, so the compactness tie-break is what separates
+    # them, and the reason says the risk was tied (task 0.7).
+    assert choice["tie"] is True, reason
+    assert "compactness broke the tie" in choice["reason"], reason
     assert choice["eta_pack"] == max(row["eta_pack"] for row in choice["considered"]
                                      if row["family"] != "straight"), reason
     assert choice["beaten"], reason
 
 
-def test_a_low_risk_fold_beats_a_better_packing_one():
+def test_a_risk_tie_is_the_same_risk_word_not_the_same_packing():
+    """Two folds with the same worst risk tie on risk; packing then decides.
+
+    The tie used to require two eta_pack values within a risk epsilon, so a risk
+    tie whose packages differed was reported as no tie at all (plan task 0.7).
+    """
+    _, master = _master()
+    specs = [fold.PathSpec.u_fold(master.length, r) for r in (0.28, 0.33)]
+    candidates = [fold.build_fold_candidate("u_fold", master,
+                                            spec.to_centreline(master.length), LIMITS)
+                  for spec in specs]
+    risks = {fold.report_from_candidate(c, LIMITS)["worst_risk"] for c in candidates}
+    packings = {round(c.packaging["eta_pack"], 6) for c in candidates}
+    assert len(risks) == 1, risks            # both are high at 200 Hz
+    assert len(packings) == 2, packings      # and they pack differently
+
+    choice = fold.choose_fold(candidates, LIMITS)
+
+    assert choice["tie"] is True, choice["reason"]
+    assert "compactness broke the tie" in choice["reason"], choice["reason"]
+
+
+def test_a_lower_risk_fold_beats_a_better_packing_one():
     """D3 ranks the bend's risk word before compactness.
 
     At 20 Hz the phase skew no longer saturates, so the radii separate: the J

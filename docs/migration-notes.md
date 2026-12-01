@@ -316,14 +316,24 @@ compactness only breaking a tie. Bend risk is banded from `radius / hydraulic ra
 at or above 3.0 is low, at or above 1.5 is medium, below that is high, and the band is
 an `ANALYTICAL_ESTIMATE`.
 
-For the JBL design the choice moves from the U fold (the most compact, `eta_pack`
-0.41, worst risk medium) to the widest J fold (`eta_pack` 0.30, worst risk low). The
-straight reference also reads low risk, and loses the tie on compactness (0.27).
+Amended by Phase 3 task 0.1: that band is only one of the bend's three drivers. The
+phase skew and the transverse mode, which used to be a second word (`reflection_risk`),
+are now merged into the same `Bend.risk`, the strictest band wins, and `risk_reasons`
+lists each driver with its number. `view.acoustics`, the report and D3 read that one
+word.
+
+For the JBL design the chosen fold is `u_fold-r0.33-175-bd34`, an outside box of
+1.30 x 1.64 x 0.82 m. Every folded candidate is high risk at 200 Hz - the duct is
+1.6 m wide, so a 90 degree turn already carries more than 90 degrees of phase skew -
+and the run says so: `fold_selection.tie` is true and the reason says compactness broke
+the tie. The straight reference reads low risk; it is the fallback, and D3 ranks the
+folded candidates so a folded architecture still folds.
 
 Nothing acoustic moved: the master, the 1-D curve and the baseline manifest are
 unchanged, because the fold keeps the area law and the path length. What changes is
-which fold the run builds, and `state.validation.fold_selection` now records why
-(worst risk, whether it was a tie, the folds it beat and the numbers behind each).
+which fold the run builds, and `state.validation.fold_selection` records why
+(worst risk, whether the risk was tied, the folds it beat and the numbers behind each).
+
 ## 2026-12-01: a fold id names its geometry
 
 A fold's id is now `<family>-r<radius>-<angle>-<hash>`, for example

@@ -206,6 +206,16 @@ def _only_collected(root: Path, nodes: list[str]) -> list[str]:
     return kept
 
 
+def _base_id(node: str) -> str:
+    """A parametrised id counts for its base test (plan task 0.7).
+
+    pytest reports a parametrised test as ``test_x[p]``; the branch diff names
+    ``test_x``.  Without this, a parametrised test that did fail read as "passed
+    without the change".
+    """
+    return node.split("[", 1)[0]
+
+
 def _junit_names(node: str) -> tuple[str, str]:
     """The ``(classname, name)`` pytest writes in its junit report for a node id."""
     path, _, rest = node.partition("::")
@@ -224,7 +234,11 @@ def _skips_from_junit(report: Path, nodes: list[str]) -> set[str]:
     that also failed was counted as a pass (HORN-100).  The report is pytest's
     own, so a name that merely looks like a test cannot be mistaken for one.
     """
-    wanted = {_junit_names(node): node for node in nodes}
+    wanted = {}
+    for node in nodes:
+        classname, name = _junit_names(node)
+        wanted[(classname, name)] = node
+        wanted.setdefault((classname, name.split("[")[0]), node)
     found: set[str] = set()
     try:
         tree = ElementTree.parse(report)
@@ -233,7 +247,10 @@ def _skips_from_junit(report: Path, nodes: list[str]) -> set[str]:
     for case in tree.iter("testcase"):
         if case.find("skipped") is None:
             continue
-        node = wanted.get((case.get("classname") or "", case.get("name") or ""))
+        classname = case.get("classname") or ""
+        name = case.get("name") or ""
+        node = wanted.get((classname, name)) or wanted.get(
+            (classname, name.split("[")[0]))
         if node is not None:
             found.add(node)
     return found
@@ -261,7 +278,7 @@ def _run_under_pytest(root: Path, nodes: list[str],
                               "-q", "--tb=no", "-rs", "-p", "no:cacheprovider",
                               f"--junitxml={report}"],
                              cwd=root, capture_output=True, text=True)
-        found = {where for _, where in RESULT.findall(run.stdout)}
+        found = {_base_id(where) for _, where in RESULT.findall(run.stdout)}
         failed |= found
         if run.returncode != 0:
             failed_files |= {where.split("::")[0] for where in found} or {name}

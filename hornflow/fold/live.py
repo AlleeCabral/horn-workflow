@@ -24,9 +24,8 @@ from .evaluate import build_fold_candidate
 
 EVALUATED = "ANALYTICAL_ESTIMATE"
 
-# Two folds whose worst risk and compactness agree to this are a tie, and the run
-# says so instead of picking the one that happened to sort first.
-RISK_TIE_EPSILON = 1e-9
+# Two folds with the same worst risk are a tie on risk; compactness then decides
+# which one is built, and the reason says so (plan task 0.7).
 
 
 def _bend_entries(candidate) -> list:
@@ -267,16 +266,17 @@ def choose_fold(candidates, limits: dict | None = None) -> dict:
     tie = False
     if len(eligible) > 1:
         second, second_report = eligible[1]
-        eta = float((chosen.packaging or {}).get("eta_pack", 0.0))
-        eta2 = float((second.packaging or {}).get("eta_pack", 0.0))
-        tie = bool(report["worst_risk"] == second_report["worst_risk"]
-                   and abs(eta - eta2) <= RISK_TIE_EPSILON)
+        # A tie is the same risk word, compared as a risk score: the epsilon this
+        # used to use was compared with eta_pack, which is a different quantity
+        # (plan task 0.7).
+        tie = bool(RISK_ORDER.get(report["worst_risk"], 2)
+                   == RISK_ORDER.get(second_report["worst_risk"], 2))
 
     reason = (f"{report['family']} wins on the lowest worst-bend risk "
               f"({report['worst_risk']}, from bend radius / hydraulic radius) "
               "among the folds that fit")
     if tie:
-        reason += "; the top two are equal, so this is a tie"
+        reason += ("; the top two share that risk, so compactness broke the tie")
     row = {"fold_id": report["fold_id"], "family": report["family"],
            "worst_risk": report["worst_risk"],
            "eta_pack": float((chosen.packaging or {}).get("eta_pack", 0.0)),
