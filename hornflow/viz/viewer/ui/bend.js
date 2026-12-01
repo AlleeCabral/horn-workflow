@@ -322,9 +322,15 @@
       var bin = atob(glbBase64), bytes = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i += 1) { bytes[i] = bin.charCodeAt(i); }
       new s3d.THREE.GLTFLoader().parse(bytes.buffer, '', function (gltf) {
-        if (state.scene) { s3d.scene.remove(state.scene); }
-        state.scene = gltf.scene;
-        s3d.scene.add(gltf.scene);
+        // The page owns the camera: the first preview frames itself, and every
+        // later one leaves the view where the owner put it (HORN-65).
+        if (!state.framed && s3d.camera) {
+          s3d.camera.userData.framed = false;
+          state.framed = true;
+        }
+        if (s3d.mount) { s3d.mount(gltf.scene); }
+        else { s3d.scene.add(gltf.scene); }
+        state.scene = s3d.sceneRoot || gltf.scene;
       }, function () { /* the numbers stand on their own without the mesh */ });
     } catch (e) { /* no WebGL: the panel is still the answer */ }
   }
@@ -345,7 +351,9 @@
           if (mine !== state.seq) { return; }
           if (!state.view || (state.view.run || {}).run_id !== runId) { return; }
           state.report = out.report;
-          state.error = out.report.ok ? null : (out.report.reasons || []).join(' ');
+          // the report's own reasons are rendered by liveChecks; this
+          // field is for a refusal the model did not answer with
+          state.error = null;
           mountScene(out.glb_base64);
           paint();
         })
@@ -367,6 +375,19 @@
       .catch(function (err) { state.error = err.message; paint(); });
   }
 
+  // The toolbar takes height from the 3-D view, and the page sizes its canvas
+  // once at boot; without this the model is drawn taller than its pane.
+  function fitViewport() {
+    var s3d = window.HornflowScene3D;
+    var view = document.getElementById('view');
+    if (!s3d || !s3d.renderer || !s3d.camera || !view) { return; }
+    var w = view.clientWidth, h = view.clientHeight;
+    if (!w || !h) { return; }
+    s3d.renderer.setSize(w, h);
+    s3d.camera.aspect = w / h;
+    s3d.camera.updateProjectionMatrix();
+  }
+
   function render(view) {
     state.view = view;
     var bend = (view && view.bend) || {};
@@ -386,6 +407,7 @@
     if (!host.querySelector('.bend-toolbar')) {
       var wrap = document.getElementById('wrap');
       host.insertBefore(toolbar(), wrap || host.firstChild);
+      fitViewport();
     }
     paint();
     if (runChanged && bend.can_preview && bend.path_spec) { ask(true); }
