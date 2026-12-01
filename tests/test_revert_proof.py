@@ -168,6 +168,26 @@ def test_a_signal_restores_the_tree(tmp_path, monkeypatch):
         assert (repo / name).read_text(encoding="utf-8") == text
 
 
+def test_a_parametrised_test_counts_for_its_base_id(tmp_path):
+    """``test_x[p]`` counts for the ``test_x`` the diff added (plan task 0.7).
+
+    pytest reports each case as ``test_x[p]``; the diff names ``test_x``.  A
+    parametrised new test that skipped never ran without the change, and the tool
+    used to call it "passed without the change", which is a different sentence.
+    """
+    repo = _repo(tmp_path)
+    _append(repo, "\nimport pytest\n\n\n"
+                  "@pytest.mark.skip(reason='no browser')\n"
+                  "@pytest.mark.parametrize('n', [2])\n"
+                  "def test_the_value_is(n):\n    assert value() == n\n")
+    _commit(repo, "HORN-2 test: a parametrised test that skips")
+
+    result = _prove(repo)
+
+    assert result.returncode != 0
+    assert "did not run without the change" in result.stdout, result.stdout
+
+
 def _load_tool():
     spec = importlib.util.spec_from_file_location("revert_proof_under_test", TOOL)
     module = importlib.util.module_from_spec(spec)
