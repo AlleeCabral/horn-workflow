@@ -16,10 +16,7 @@ __all__ = [
     "Bend", "FoldCandidate", "FoldEvaluator", "FoldGenerator", "sections_along",
     "analyze_bends", "required_radius", "build_fold_candidate", "fold_id",
     "AREA_LAW_TOLERANCE", "realised_area",
-<<<<<<< HEAD
     "check_path", "choose_fold", "report_from_candidate",
-=======
->>>>>>> origin/main
     "Arc", "Leg", "PathSpec", "bounds_ok",
     "StraightFold", "JFold", "UFold", "generators", "package_report",
 ]

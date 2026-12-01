@@ -308,7 +308,6 @@ to use the same suffix could never be offered (HORN-73). New copies are named
 this change keep working: their `driver:` field still names the old file, which is
 still loadable beside them.
 
-<<<<<<< HEAD
 ## 2026-12-01: the JBL baseline's fold choice changes (D3)
 
 The JBL example's chosen fold used to be the most compact package. Decision D3 makes it
@@ -325,7 +324,6 @@ Nothing acoustic moved: the master, the 1-D curve and the baseline manifest are
 unchanged, because the fold keeps the area law and the path length. What changes is
 which fold the run builds, and `state.validation.fold_selection` now records why
 (worst risk, whether it was a tie, the folds it beat and the numbers behind each).
-=======
 ## 2026-12-01: a fold id names its geometry
 
 A fold's id is now `<family>-r<radius>-<angle>-<hash>`, for example
@@ -343,4 +341,3 @@ Nothing computed moved: no number, verdict, gate or package reads the id. A run 
 before this change keeps its stored ids; they stay readable in `state.json` and in the
 report, and its own bend table is found through the id that run still carries. A new
 run mints the new form.
->>>>>>> origin/main
