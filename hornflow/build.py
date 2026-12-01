@@ -472,7 +472,8 @@ def run(params: Params, result: Result, out_dir, slice_size_mm: float = 100.0,
 
     suggestions = mesh.suggest_mesh(design, mesh_frequency, params.simulation.c)
     m = mesh.horn_mesh(design, suggestions["n_around"], suggestions["n_stations"],
-                       baffle_margin=baffle_margin_mm * 1e-3)
+                       baffle_margin=baffle_margin_mm * 1e-3,
+                       max_edge_m=params.simulation.c / mesh_frequency / 6.0)
     msh = out / "horn.msh"
     mesh.write_msh22(m, msh)
     files[f"BEM surface mesh, {len(m.tris)} triangles (for Stage 2)"] = msh
