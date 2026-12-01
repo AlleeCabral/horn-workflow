@@ -137,7 +137,8 @@ def _cap3d(verts, tris, ring, centre, tag: int, n_rings: int, flip: bool = False
 
 
 def body_mesh(candidate, wall_mm: float = 18.0, k: int = 4,
-              with_mouth_interface: bool = True, max_edge_m: float = None) -> SurfaceMesh:
+              with_mouth_interface: bool = True, max_edge_m: float = None,
+              stride: int = 1) -> SurfaceMesh:
     """The closed acoustic boundary of a fold: throat disk, inner wall, mouth disk.
 
     This is the air volume's surface, which is what BEM solves and what the
@@ -147,7 +148,9 @@ def body_mesh(candidate, wall_mm: float = 18.0, k: int = 4,
 
     ``k`` is the points per side of the rectangular section.  With
     ``max_edge_m`` it is raised so a side segment resolves that edge, and the
-    caps are ringed to the same budget.
+    caps are ringed to the same budget.  ``stride`` keeps every n-th station:
+    a 120-station fold is far denser than lambda/6 needs, and a BEM element
+    count near 2 000 is what keeps the 24-frequency solve inside its budget.
     """
     cl = candidate.centreline
     sections = candidate.sections
@@ -155,7 +158,12 @@ def body_mesh(candidate, wall_mm: float = 18.0, k: int = 4,
         raise ValueError(f"{len(sections)} sections for {len(cl.points)} stations")
     if not sections:
         raise ValueError("a body mesh needs at least one section")
-    widest = max(max(float(s.width), float(s.height)) for s in sections)
+    stride = max(1, int(stride))
+    stations = list(range(0, len(sections), stride))
+    if stations[-1] != len(sections) - 1:
+        stations.append(len(sections) - 1)
+    kept = [sections[i] for i in stations]
+    widest = max(max(float(s.width), float(s.height)) for s in kept)
     if max_edge_m:
         step = float(max_edge_m) * MESH_STEP_FRACTION
         k = max(int(k), int(math.ceil(widest / step)))
@@ -166,8 +174,8 @@ def body_mesh(candidate, wall_mm: float = 18.0, k: int = 4,
     verts: list = []
     tris: list = []
     rings = []
-    for i, sec in enumerate(sections):
-        rings.append([_add_vertex(verts, p) for p in _ring3d(cl, i, sec, int(k))])
+    for i in stations:
+        rings.append([_add_vertex(verts, p) for p in _ring3d(cl, i, sections[i], int(k))])
     for i in range(len(rings) - 1):
         # flipped: the wall's outward normal leaves the air, not the wall
         _add_ring_quads(verts, tris, rings[i], rings[i + 1], n_ring, 2, flip=True)
@@ -178,9 +186,9 @@ def body_mesh(candidate, wall_mm: float = 18.0, k: int = 4,
         _cap3d(verts, tris, ring, cl.points[station], tag,
                max(1, int(math.ceil(reach / step))), flip=flip)
 
-    cap(rings[0], 0, 1, flip=False)                       # throat, normal -t
+    cap(rings[0], stations[0], 1, flip=False)              # throat, normal -t
     if with_mouth_interface:
-        cap(rings[-1], len(rings) - 1, 3, flip=True)      # mouth, normal +t
+        cap(rings[-1], stations[-1], 3, flip=True)         # mouth, normal +t
 
     m = SurfaceMesh()
     m.nodes = verts
@@ -189,7 +197,7 @@ def body_mesh(candidate, wall_mm: float = 18.0, k: int = 4,
     if with_mouth_interface:
         m.physical[3] = "mouth"
     m.meta = {"kind": "body", "wall_mm": float(wall_mm), "sides_per_ring": int(k),
-              "stations": len(sections), "mesh_edge_m": float(max_edge_m or step)}
+              "stations": len(rings), "mesh_edge_m": float(max_edge_m or step)}
     return m
 
 
