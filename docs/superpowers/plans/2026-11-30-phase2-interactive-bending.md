@@ -332,7 +332,9 @@ Give the session this section and the plan; it needs nothing else.
    (`git diff <base>...<branch>`), the plan tasks a batch covers and the spec section; use
    the `new_task` tool. Fix every real finding, then run `tools/check.sh` and
    `tools/revert_proof.py` on the batch's last branch, and merge each pull request when its
-   CI is green. No code merge before its batch review is answered.
+   CI is green. No code merge before its batch review is answered. Run
+   `tools/revert_proof.py` with the browser on `PATH`: a skipped DOM test reads as a pass
+   (HORN-100).
 3. **UI tasks follow the `hornflow-ui` skill.** Task 2.6 is a UI task: read
    `.cline/skills/hornflow-ui/SKILL.md` first; section 9 (screenshots from the live app, one
    line per region next to the mockup) and section 10 (the reviewer's checklist) are part of
