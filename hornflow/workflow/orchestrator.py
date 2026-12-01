@@ -457,6 +457,10 @@ class Pipeline:
     # ------------------------------------------------------------------ 10
     def stage_3d(self):
         from ..manufacturing import meshbuild as _mb
+        from ..physics.solvers import registry
+
+        # The AKABAK inputs stay the external cross-check until the import is
+        # retired; they are not the result.  The headless solver is the stage.
         cav = _mb.cavity_mesh(self.chosen_fold, k=4)
         ak = AkabakSolver(self.params)
         info = ak.write_inputs(cav, self.deliverables / "bem", run_id=self.run_id,
@@ -476,14 +480,34 @@ class Pipeline:
             "reason": info["reason"],
             "next_action": "run the GUI solve, export .vips, then re-run with --bem-import",
         }
-        self.log.log(Stage.THREE_DIMENSIONAL_VERIFICATION.value, "gui_required",
-                     severity="warning", detail=info["reason"],
+
+        requested = bool(self.limits.get("run_3d"))
+        record = {"status": "skipped", "reason": "not requested",
+                  "install": registry.INSTALL_HINT}
+        if requested:
+            run, skipped = registry.solve(
+                self.params, master=self.master, candidate=self.chosen_fold,
+                frequencies=self.params.simulation.frequencies())
+            if run is None:
+                record = skipped
+            else:
+                self.runs[run.candidate_id] = run
+                self.state.simulation_runs.append(run.to_dict())
+                record = {"status": "passed", "solver": run.solver,
+                          "solver_version": run.solver_version,
+                          "fidelity": run.fidelity,
+                          "formulation": run.formulation,
+                          "radiation_condition": run.radiation_condition,
+                          "mesh_sha256": run.mesh_sha256,
+                          "n_elements": run.n_elements,
+                          "max_edge_over_lambda": run.max_edge_over_lambda}
+        self.state.validation["three_d"] = record
+        self.log.log(Stage.THREE_DIMENSIONAL_VERIFICATION.value, record["status"],
+                     severity="warning" if record["status"] == "skipped" else "info",
+                     detail=record.get("reason") or record.get("solver", ""),
                      artifacts=[self._rel(info["files"].get("recipe", "")),
                                 self._rel(info["files"].get("manifest", ""))])
-        # Optional stage: inputs generated, external (manual) solve pending.  The
-        # candidate is NOT validated - that only happens after a .vips import plus
-        # comparison (see hornflow.physics.solvers.bem_manual).
-        return "skipped"
+        return "passed" if record["status"] == "passed" else "skipped"
 
     # ------------------------------------------------------------------ 11
     def stage_structural(self):
