@@ -109,14 +109,15 @@ class AkabakSolver:
         # The sheet travels with the run: paths are relative to it, never the
         # absolute folder of the machine that produced it (HORN-66).
         rel = _manual._relative_path
-        base = manifest.base_dir
+        base = Path(manifest.base_dir)
         input_rel = rel(manifest.input_path, base)
         export_rel = rel(manifest.export_dir, base)
         # The command is pasted at the project root, so it names the export folder as
         # typed there; every other path in this sheet is relative to the run folder.
         # The run is found from the export folder, so no definition path is needed
         # (whole-phase review, item 2).
-        cmd = f"python3 -m hornflow.cli --bem-import {project_rel(manifest.export_dir)}"
+        cmd = (f"python3 -m hornflow.cli --bem-import "
+               f"{project_rel(manifest.export_dir, base.parent.parent)}")
         text = _manual.checklist_md(
             project=manifest.project, run_id=run_id, input_path=input_rel,
             bem_dir=rel(out, base), export_dir=export_rel,

@@ -201,6 +201,25 @@ def test_no_file_in_a_run_names_an_absolute_path(pipeline_run):
     assert not hits, hits[:10]
 
 
+def test_a_run_started_elsewhere_records_a_project_relative_input_path(
+        tmp_path, monkeypatch):
+    """HORN-90: the recorded path is measured from the project root, not the folder
+    the command was typed in. A run started elsewhere used to record a path that
+    climbed out of the project."""
+    project = tmp_path / "project"
+    shutil.copytree(ROOT / "params", project / "params")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    s = run_pipeline(project / "params" / "horn_jbl_1200b.yaml",
+                     out_root=project / "runs", limits={"wall_mm": 18.0})
+    st = load_state_file(Path(s["run_dir"]) / "state.json")
+
+    assert st.run["input_path"] == "params/horn_jbl_1200b.yaml"
+    assert ".." not in st.run["input_path"]
+
+
 def test_the_emitted_import_command_runs_from_the_project_root(pipeline_run,
                                                               tmp_path, monkeypatch):
     """The command the page and the sheet print has to work when it is pasted.
