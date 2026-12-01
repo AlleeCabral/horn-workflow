@@ -68,17 +68,13 @@ def fold_id(candidate) -> str:
 
 
 def build_fold_candidate(family: str, master: AcousticMaster, centreline: Centreline,
-                         limits: dict | None = None, *,
-                         contraction: tuple | None = None) -> FoldCandidate:
+                         limits: dict | None = None) -> FoldCandidate:
     """Evaluate a centreline against the master area law.
 
-    ``contraction`` = (s_centre, factor, half_width) optionally scales the actual
-    area down near a station, so the area-law error is exercised (used by tests
-    and to model an accidental packaging squeeze).
-
     The area law is measured from the generated walls, not from the sections the
-    fold wrote the law into: the second comparison restated its own input and
-    passed a fold whose walls were squeezed (audit P2, HORN-92).
+    fold wrote the law into.  Until the body mesh provides the slice (task 3.2b),
+    those walls are built from the target sections, so the check restates much of
+    its own input; the view and the report say so beside the number.
     """
     limits = dict(limits or {})
     f_max = float(limits.get("f_passband_max", 200.0))
@@ -88,16 +84,6 @@ def build_fold_candidate(family: str, master: AcousticMaster, centreline: Centre
     driver_mass = float(limits.get("driver_mass_kg", 8.0))
 
     s, S, sections = sections_along(centreline, master)
-
-    if contraction is not None:
-        sc, factor, hw = contraction
-        m = np.abs(s - sc) <= hw
-        S = np.where(m, S * factor, S)
-        for sec, si in zip(sections, s):
-            if abs(si - sc) <= hw:
-                sec.area *= factor
-                from ..domain.geometry import rect_dims
-                sec.width, sec.height = rect_dims(sec.area, sec.aspect)
 
     realised = realised_area(centreline, duct_corners(centreline, sections))
     area_report = master.area_law.error_vs(s, realised)

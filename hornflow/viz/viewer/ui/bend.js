@@ -210,6 +210,10 @@
     row('Area law along path',
         'within ' + fmt(report.area_law_max_rel * 100, 0) + ' %',
         report.area_law_max_rel <= 0.05 ? 'ok' : 'bad');
+    if (report.area_law_source) {
+      box.appendChild(el('div', { class: 'muted',
+                                  text: report.area_law_source }));
+    }
     row('Wall clearance', report.clearance_ok ? 'ok' : 'blocked',
         report.clearance_ok ? 'ok' : 'bad');
     row('Self-intersection', report.self_intersection ? 'yes' : 'none',
