@@ -42,7 +42,7 @@ def _metrics(params) -> dict:
 
 # label -> (what it moves, stricter factor, relaxed factor, unit).  Factors are
 # relative to this project, so a lever means the same thing on any design; the
-# absolute numbers it used to carry only made sense for one horn (audit P3).
+# absolute numbers would only make sense for one horn (audit P3).
 LEVERS = (
     ("passband_bottom", "target.f_low", 1.15, 0.85, "Hz"),
     ("depth_budget", "horn.length", 0.8, 1.2, "mm"),

@@ -1,7 +1,7 @@
 """Response metrics shared by the report, the box models and the sensitivity run.
 
-The -3 dB point used to be "the first grid point below band mean minus 3 dB",
-which is almost always the lowest frequency on the grid: every sensitivity row
+The -3 dB point is the crossing, not "the first grid point below band mean minus
+3 dB", which is almost always the lowest frequency on the grid: every sensitivity row
 reported 20 Hz and a sealed box reported its own f_min.  The crossing is defined
 once, here, and everything that names a cutoff calls it (audit P3).
 """

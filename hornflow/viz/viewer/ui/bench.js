@@ -15,35 +15,9 @@
 
   var DEBOUNCE_MS = 150;
 
-  function el(tag, attrs, kids) {
-    var node = document.createElement(tag), key, i;
-    for (key in (attrs || {})) {
-      if (Object.prototype.hasOwnProperty.call(attrs, key)) {
-        if (key === 'text') { node.textContent = attrs[key]; }
-        else { node.setAttribute(key, attrs[key]); }
-      }
-    }
-    for (i = 0; i < (kids || []).length; i += 1) {
-      if (kids[i]) { node.appendChild(kids[i]); }
-    }
-    return node;
-  }
+  var el = window.HornflowDom.el;
 
-  function post(path, body) {
-    return fetch(path, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body || {})
-    }).then(function (r) {
-      return r.json().then(function (j) {
-        if (!r.ok) {
-          var err = (j && j.error) || {};
-          throw new Error(err.message || ('HTTP ' + r.status));
-        }
-        return j;
-      });
-    });
-  }
+  var post = window.HornflowDom.post;
 
   var state = {
     overrides: {},      // only the sliders moved away from the run's own values
@@ -57,10 +31,7 @@
     nodes: null
   };
 
-  function fmt(v, digits) {
-    if (v === null || v === undefined || v !== v) { return 'n/a'; }
-    return Number(v).toFixed(digits === undefined ? 1 : digits);
-  }
+  var fmt = window.HornflowDom.fmt;
 
   // A slider value as it reads: an enum is its own name, a number is rounded.
   function show(v) {

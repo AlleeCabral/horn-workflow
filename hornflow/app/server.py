@@ -303,8 +303,8 @@ class _Handler(BaseHTTPRequestHandler):
 
         The page is the same one a run gets: built from the packaged template by
         the embedding function ``viz/export.py`` uses, with ``first_run_view()``
-        in ``window.HORNFLOW_VIEW``.  A fresh project used to answer a JSON 404,
-        so it never reached the questions it has to answer.
+        in ``window.HORNFLOW_VIEW``.  A fresh project answers the page, not a JSON
+        404, so it reaches the questions it has to answer.
         """
         from ..viz import export
         from .view import first_run_view

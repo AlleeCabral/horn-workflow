@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 
 from .base import FoldCandidate, FoldGenerator
-from .evaluate import build_fold_candidate
+from .live import evaluate_path
 from .path_spec import PathSpec
 
 
@@ -18,9 +18,8 @@ class StraightFold:
 
     def generate(self, master, limits: dict | None = None, n: int = 80, **kw):
         spec = PathSpec.straight(master.length)
-        cand = build_fold_candidate(
-            self.family, master, spec.to_centreline(master.length, stations=n),
-            limits)
+        cand = evaluate_path(spec, master, limits, family=self.family,
+                             stations=n)
         # The path the fold was built from travels with it, so the editor opens
         # on the run's own spec instead of rebuilding one from measured bends
         # (plan task 0.3).
@@ -47,8 +46,7 @@ class JFold:
         out = []
         for R in _radius_scan(master.length, np.pi / 2.0, r_min):
             spec = PathSpec.j_fold(master.length, float(R))
-            cl = spec.to_centreline(master.length)
-            cand = build_fold_candidate(self.family, master, cl, limits)
+            cand = evaluate_path(spec, master, limits, family=self.family)
             cand.metadata["requested_R_m"] = float(R)
             cand.metadata["path_spec"] = spec.to_dict()
             out.append(cand)
@@ -64,8 +62,7 @@ class UFold:
         out = []
         for R in _radius_scan(master.length, np.pi, r_min):
             spec = PathSpec.u_fold(master.length, float(R))
-            cl = spec.to_centreline(master.length)
-            cand = build_fold_candidate(self.family, master, cl, limits)
+            cand = evaluate_path(spec, master, limits, family=self.family)
             cand.metadata["requested_R_m"] = float(R)
             cand.metadata["path_spec"] = spec.to_dict()
             out.append(cand)

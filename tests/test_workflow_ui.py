@@ -32,6 +32,27 @@ FIXTURE = ROOT / "tests" / "fixtures" / "app_view" / "jbl_state_trimmed.json"
 FIXED_NOW = "2026-10-03T00:00:00+00:00"
 JS = ROOT / "hornflow" / "viz" / "viewer" / "ui" / "app.js"
 CSS = ROOT / "hornflow" / "viz" / "viewer" / "ui" / "app.css"
+UI = ROOT / "hornflow" / "viz" / "viewer" / "ui"
+SHELL = ROOT / "hornflow" / "viz" / "viewer" / "index.html"
+
+
+def test_the_page_helpers_live_in_one_file():
+    """`el`, `fmt` and `post` are one copy each (plan task 0.6).
+
+    Five scripts had their own `el`, four had their own `fmt` and three their own
+    `post`; a fix in one was a bug in the others.
+    """
+    dom = (UI / "dom.js").read_text(encoding="utf-8")
+    assert "window.HornflowDom = { el: el, fmt: fmt, post: post };" in dom
+    assert '<script src="ui/dom.js"></script>' in SHELL.read_text(encoding="utf-8")
+    for name in ("bench.js", "diary.js", "results.js", "bend.js"):
+        text = (UI / name).read_text(encoding="utf-8")
+        assert "function el(tag, attrs, kids)" not in text, name
+        assert "window.HornflowDom.el" in text, name
+    for name in ("bench.js", "diary.js", "bend.js"):
+        text = (UI / name).read_text(encoding="utf-8")
+        assert "window.HornflowDom.fmt" in text, name
+        assert "window.HornflowDom.post" in text, name
 
 
 def _state():

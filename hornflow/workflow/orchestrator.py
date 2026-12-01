@@ -206,9 +206,9 @@ class Pipeline:
     def _snapshot_inputs(self) -> dict:
         """Copy the definition and its driver into the run, byte for byte (S7).
 
-        Everything that later reads ``state.run["input_path"]`` used to depend on
-        a file outside the run: edit it and the run silently meant something
-        else.  The copy lives under ``inputs/`` and is described by its hash, so
+        Everything that later reads ``state.run["input_path"]`` must not depend on a
+        file outside the run: editing that file would silently change what the run
+        means.  The copy lives under ``inputs/`` and is described by its hash, so
         the run directory alone says what was built.
         """
         source = Path(self.param_path)
@@ -316,15 +316,13 @@ class Pipeline:
         if saved is not None:
             try:
                 spec = fold.PathSpec.from_dict(saved)
-                centreline = spec.to_centreline(self.master.length)
+                cand = fold.evaluate_path(spec, self.master, limits)
             except (TypeError, ValueError) as exc:
                 self.saved_path_problem = str(exc)
                 self.log.log(Stage.FOLD_TOPOLOGY_GENERATION.value,
                              "saved_path_refused", severity="warning",
                              detail=str(exc))
             else:
-                cand = fold.build_fold_candidate("path", self.master, centreline,
-                                                 limits)
                 cand.metadata["path_spec"] = spec.to_dict()
                 cand.metadata["source"] = "saved path"
                 self.saved_fold_candidate = cand

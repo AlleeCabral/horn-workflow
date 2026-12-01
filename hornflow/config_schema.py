@@ -2,7 +2,7 @@
 
 Why this module exists
 ----------------------
-The definition file is user input, and it used to be trusted.  A typo such as
+The definition file is user input, and trusting it is how a typo such as
 ``lenght:`` was ignored, a throat diameter given in metres produced a confident
 answer with exit status 0, a quoted ``"false"`` meant True, and NaN passed
 straight into the physics.  Validation is a pure function of the parsed
@@ -207,7 +207,7 @@ def _validate_block(section: str, block) -> list[str]:
             errors += _check_number(dotted, value)
         elif isinstance(value, (int, float)) and not isinstance(value, bool):
             # a known key that carries a number is checked for finiteness even
-            # when no numeric set names it: `ExpoLe: .nan` used to pass (P12)
+            # when no numeric set names it: `ExpoLe: .nan` must not pass (P12)
             if not math.isfinite(float(value)):
                 errors.append(f"'{dotted}': must be finite (got {value!r})")
     return errors

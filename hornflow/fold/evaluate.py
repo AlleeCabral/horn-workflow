@@ -11,12 +11,7 @@ from ..domain.geometry import AcousticMaster, Centreline
 from .base import FoldCandidate, sections_along
 from .bends import analyze_bends
 from .packaging import duct_corners, package_report
-from .realised import realised_area
-
-# A worst station more than this far from the law is a geometry failure: the
-# area law is what the 1-D model assumes, so a fold that does not keep it is not
-# the horn that was designed (HORN-92).
-AREA_LAW_TOLERANCE = 0.05
+from .realised import AREA_LAW_TOLERANCE, area_law_check, realised_area
 
 
 def _geometry(candidate) -> dict:
@@ -86,23 +81,11 @@ def build_fold_candidate(family: str, master: AcousticMaster, centreline: Centre
     s, S, sections = sections_along(centreline, master)
 
     realised = realised_area(centreline, duct_corners(centreline, sections))
-    area_report = master.area_law.error_vs(s, realised)
-    area_law_max_rel = max(area_report.max_expansion, area_report.max_contraction)
-    area_law_failure = None
-    area_law_warning = None
-    if area_law_max_rel > AREA_LAW_TOLERANCE:
-        target = master.area_law.evaluate(s)
-        worst = int(np.argmax(np.abs((realised - target) / target)))
-        area_law_failure = {"category": "GEOMETRY",
-                            "worst_rel": float(area_law_max_rel),
-                            "station_m": float(s[worst]),
-                            "realised_area_m2": float(realised[worst]),
-                            "law_area_m2": float(target[worst])}
-        area_law_warning = (f"area_law_rms {area_report.rms:.3f}: at "
-                            f"s={s[worst]:.3f} m the realised area "
-                            f"{realised[worst]:.4f} m2 is "
-                            f"{area_law_max_rel * 100.0:.1f} percent off the law "
-                            f"{target[worst]:.4f} m2")
+    area = area_law_check(master, s, realised)
+    area_report = area["report"]
+    area_law_max_rel = area["max_rel"]
+    area_law_failure = area["failure"]
+    area_law_warning = area["warning"]
     bends = analyze_bends(centreline, sections, f_max, c,
                           construction=str(limits.get("construction", "smooth")))
     packaging = package_report(master, centreline, sections, bends, wall_mm=wall_mm,

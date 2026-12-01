@@ -7,19 +7,7 @@
 (function () {
   'use strict';
 
-  function el(tag, attrs, kids) {
-    var node = document.createElement(tag), key, i;
-    for (key in (attrs || {})) {
-      if (Object.prototype.hasOwnProperty.call(attrs, key)) {
-        if (key === 'text') { node.textContent = attrs[key]; }
-        else { node.setAttribute(key, attrs[key]); }
-      }
-    }
-    for (i = 0; i < (kids || []).length; i += 1) {
-      if (kids[i]) { node.appendChild(kids[i]); }
-    }
-    return node;
-  }
+  var el = window.HornflowDom.el;
 
   function num(v, digits) {
     if (v === null || v === undefined || v !== v) { return 'n/a'; }

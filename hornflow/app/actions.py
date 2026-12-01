@@ -66,7 +66,7 @@ def safe_under(root: Path, *parts) -> Path:
             continue
         if "\x00" in str(part):
             # A NUL byte is not a name; passing it to the filesystem raises a
-            # ValueError and used to surface as a 500 (batch A verdict, #29).
+            # ValueError, and must surface as a 400, not a 500 (batch A verdict, #29).
             raise ApiError("path_rejected",
                            f"{part!r} is not an allowed relative name", status=400)
         p = Path(str(part))
@@ -127,9 +127,9 @@ class AppActions:
     def _outside_project(self) -> str | None:
         """Why this app cannot answer a view, or ``None`` when everything is inside.
 
-        `relative_to` used to raise for a run root or definitions folder outside the
-        project, which reached the page as a 500. A named refusal says what to pass
-        instead (HORN-88).
+        `relative_to` raises for a run root or definitions folder outside the
+        project; that must not reach the page as a 500, so a named refusal says
+        what to pass instead (HORN-88).
         """
         if self.run_dir is not None and self._project_rel(self.run_dir) is None:
             return (f"the run folder {self.run_dir.name!r} is outside the project "
@@ -538,22 +538,53 @@ class AppActions:
                 "tolerance_db": (result.get("validation") or {}).get("tolerance_db"),
                 "view": self.view()}
 
-    def preview(self, *, run_id, overrides) -> dict:
-        """Simulate the run's snapshot with slider overrides; write nothing."""
-        from .preview import preview as _preview
+    def _finished_state(self, run_id, *, what: str) -> tuple[Path, object]:
+        """The run folder and its finished state, or a refusal naming ``what``.
 
+        Four endpoints opened a run the same way; one copy is one place where an
+        unreadable state or a run still being written is worded (plan task 0.6).
+        """
         run_dir = self._require_run(run_id)
         try:
             state = load_state_file(run_dir / "state.json")
         except (OSError, ValueError) as exc:
-            # An unreadable state is reported, never a 500 (batch A verdict, #30).
             raise ApiError("state_unreadable",
                            f"this run's state.json cannot be read: {exc}",
                            status=409) from None
         if str((state.run or {}).get("status") or "") == "running":
             raise ApiError("run_in_progress",
-                           "this run is still being written; preview waits for "
-                           "it to end", status=409)
+                           f"this run is still being written; {what} when it ends",
+                           status=409)
+        return run_dir, state
+
+    def _save_definition(self, run_dir: Path, state, overrides: dict) -> dict:
+        """Write a variant definition and start it; a refusal leaves nothing behind.
+
+        Both "save the bench" and "save the bend" go through here, so a variant is
+        written and started the same way however it was asked for (plan task 0.6).
+        """
+        from ..io.state_store import run_input_path
+
+        with self._lock:
+            if self._run.get("state") == "running":
+                raise ApiError("run_in_progress",
+                               "a run is already in flight", status=409)
+        path = self.brief.write_variant(run_input_path(run_dir, state), overrides,
+                                        parent_run_id=run_dir.name)
+        try:
+            started = self.start_run(definition=path.name)
+        except ApiError:
+            # start_run re-checks under the lock, so it can still refuse; the
+            # definition must not survive a refusal.
+            self._remove_variant(path)
+            raise
+        return {"definition": str(path.relative_to(self.root)), "run": started}
+
+    def preview(self, *, run_id, overrides) -> dict:
+        """Simulate the run's snapshot with slider overrides; write nothing."""
+        from .preview import preview as _preview
+
+        run_dir, state = self._finished_state(run_id, what="the preview waits")
         return _preview(run_dir, state, overrides or {})
 
     # ---------------------------------------------------------------- variant
@@ -565,38 +596,10 @@ class AppActions:
         allow-listed path, so a variant is an ordinary run: it mints a new id and
         overwrites nothing (Phase 1 Task 7).
         """
-        from ..io.state_store import run_input_path
         from .preview import check_overrides
 
-        run_dir = self._require_run(run_id)
-        try:
-            state = load_state_file(run_dir / "state.json")
-        except (OSError, ValueError) as exc:
-            # An unreadable state is reported, never a 500 (batch A verdict, #30).
-            raise ApiError("state_unreadable",
-                           f"this run's state.json cannot be read: {exc}",
-                           status=409) from None
-        if str((state.run or {}).get("status") or "") == "running":
-            raise ApiError("run_in_progress",
-                           "this run is still being written; save the variant "
-                           "when it ends", status=409)
-        applied = check_overrides(overrides)
-        # Ask the run lock before writing anything: a refused start used to leave
-        # the variant behind in generated/ (review of HORN-56).
-        with self._lock:
-            if self._run.get("state") == "running":
-                raise ApiError("run_in_progress",
-                               "a run is already in flight", status=409)
-        path = self.brief.write_variant(run_input_path(run_dir, state), applied,
-                                        parent_run_id=run_dir.name)
-        try:
-            started = self.start_run(definition=path.name)
-        except ApiError:
-            # start_run re-checks under the lock, so it can still refuse; the
-            # definition must not survive a refusal.
-            self._remove_variant(path)
-            raise
-        return {"definition": str(path.relative_to(self.root)), "run": started}
+        run_dir, state = self._finished_state(run_id, what="save the variant")
+        return self._save_definition(run_dir, state, check_overrides(overrides))
 
     def _remove_variant(self, path: Path) -> None:
         """Delete a variant definition and the driver copy written beside it."""
@@ -612,17 +615,7 @@ class AppActions:
         """The live checks for a drawn path; write nothing, start nothing."""
         from .bend import bend_preview as _bend_preview
 
-        run_dir = self._require_run(run_id)
-        try:
-            state = load_state_file(run_dir / "state.json")
-        except (OSError, ValueError) as exc:
-            raise ApiError("state_unreadable",
-                           f"this run's state.json cannot be read: {exc}",
-                           status=409) from None
-        if str((state.run or {}).get("status") or "") == "running":
-            raise ApiError("run_in_progress",
-                           "this run is still being written; the preview waits for "
-                           "it to end", status=409)
+        run_dir, state = self._finished_state(run_id, what="the preview waits")
         return _bend_preview(run_dir, state, path_spec)
 
     def save_bend(self, *, run_id, path_spec) -> dict:
@@ -632,34 +625,12 @@ class AppActions:
         definition with a `fold` block: proved loadable, self-contained, and it
         overwrites nothing (plan Design call 3).
         """
-        from ..io.state_store import run_input_path
         from .bend import parse_path
 
-        run_dir = self._require_run(run_id)
-        try:
-            state = load_state_file(run_dir / "state.json")
-        except (OSError, ValueError) as exc:
-            raise ApiError("state_unreadable",
-                           f"this run's state.json cannot be read: {exc}",
-                           status=409) from None
-        if str((state.run or {}).get("status") or "") == "running":
-            raise ApiError("run_in_progress",
-                           "this run is still being written; save the bend when it "
-                           "ends", status=409)
+        run_dir, state = self._finished_state(run_id, what="save the bend")
         spec = parse_path(path_spec)
-        with self._lock:
-            if self._run.get("state") == "running":
-                raise ApiError("run_in_progress",
-                               "a run is already in flight", status=409)
-        path = self.brief.write_variant(run_input_path(run_dir, state),
-                                        {"fold.path_spec": spec.to_dict()},
-                                        parent_run_id=run_dir.name)
-        try:
-            started = self.start_run(definition=path.name)
-        except ApiError:
-            self._remove_variant(path)
-            raise
-        return {"definition": str(path.relative_to(self.root)), "run": started}
+        return self._save_definition(run_dir, state,
+                                     {"fold.path_spec": spec.to_dict()})
 
     # ----------------------------------------------------------------- diary
     def diary(self) -> dict:

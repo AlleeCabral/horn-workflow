@@ -27,6 +27,27 @@ def test_the_repository_passes_its_own_preflight(monkeypatch):
     assert preflight.main() == 0
 
 
+def test_a_comment_that_retells_the_review_is_reported(tmp_path, monkeypatch):
+    """A "used to" comment teaches nothing at the call site (plan task 0.6)."""
+    (tmp_path / "hornflow").mkdir()
+    stale = tmp_path / "hornflow" / "example.py"
+    stale.write_text("# the value used to be wrong (review item 3)\n", encoding="utf-8")
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "clean.py").write_text("# a value is checked here\n",
+                                                 encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(preflight, "ROOT", tmp_path)
+
+    found = preflight.rule_history(["hornflow/example.py", "tools/clean.py"])
+
+    assert found and "hornflow/example.py:1" in found[0]
+
+
+def test_the_history_rule_is_wired_into_main():
+    text = (ROOT / "tools" / "preflight.py").read_text(encoding="utf-8")
+    assert '("history", rule_history)' in text
+
+
 def test_a_stale_theory_count_is_reported(monkeypatch):
     monkeypatch.setenv("HORNFLOW_THEORY_LINE", "theory: 999/999 checks passed")
 

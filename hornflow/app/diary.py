@@ -260,8 +260,8 @@ def _drive_title(series: list) -> str | None:
 
     The timeline rows report each run at its own simulation level (2.83 V).  The
     overlay is drawn at the gate voltage the curves were scaled to, so it has to
-    say which one it is, or the two numbers read as a contradiction (HORN-102,
-    whole-phase review item 4).  Two runs at different drives are both named.
+    say which one it is, or the two numbers read as a contradiction (HORN-102).
+    Two runs at different drives are both named.
     """
     if not series:
         return None
@@ -288,7 +288,7 @@ def overlay(run_root, ids: list) -> dict:
     chart draws: rounding two different grids to four digits can make them look
     equal.  Two runs of different schema versions are refused as well, because
     their stored numbers are not required to mean the same thing (batch A
-    verdict, #29; plan Review Focus item 3).
+    verdict, #29).
 
     Every series names the run it is, the drive and the distance its curve is
     drawn at, so the chart can label both axes and both curves (HORN-102).
