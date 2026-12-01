@@ -453,10 +453,13 @@ def test_bem_symmetry_files():
     check("the symmetric mesh is written next to the full one",
           {"bem.msh", "bem_quarter.msh"} <= names, ", ".join(sorted(names)))
     info = mesh.read_msh22(out / "bem_quarter.msh")
-    full = mesh.read_msh22(out / "bem.msh")
-    check("bem_quarter.msh has about a quarter of the triangles of bem.msh",
-          abs(len(info["tris"]) / len(full["tris"]) - 0.25) < 0.02,
-          f"{len(info['tris'])} vs {len(full['tris'])}")
+    # the full mesh this comparison is about is the one without the baffle ring:
+    # the cut mesh drops the ring on purpose (the ring would leave the plane)
+    sug = mesh.suggest_mesh(r.design, 500.0, params.simulation.c)
+    full = mesh.horn_mesh(r.design, sug["n_around"], sug["n_stations"])
+    check("bem_quarter.msh has about a quarter of the triangles of the body mesh",
+          abs(len(info["tris"]) / len(full.tris) - 0.25) < 0.02,
+          f"{len(info['tris'])} vs {len(full.tris)}")
     check("the cut mesh keeps the tags and drops the (useless) baffle ring",
           info["physical"] == {1: "source", 2: "wall", 3: "interface"}, str(info["physical"]))
     check("no element of the cut mesh crosses a plane of symmetry",

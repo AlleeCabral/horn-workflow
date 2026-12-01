@@ -23,6 +23,11 @@ from dataclasses import dataclass, field
 
 MSH_VERSION = "2.2"
 TRIANGLE = 2
+# Spacing as a fraction of lambda/6.  A quad's diagonal is sqrt(2) times its
+# side, and the aspect morph adds a tangential component on top, so both
+# directions are spaced below the geometric ideal; measured 128 mm against a
+# 114 mm promise at 0.707, inside it at 0.85.
+MESH_STEP_FRACTION = 0.85 / math.sqrt(2.0)
 
 
 @dataclass
@@ -73,6 +78,29 @@ def superellipse_axes(area: float, aspect: float, exponent: float) -> tuple:
     return a, a / aspect
 
 
+def _uniform_arc(points: np.ndarray, closed: bool, n: int) -> np.ndarray:
+    """Resample a polyline to equal arc length, keeping every endpoint.
+
+    A superellipse sampled at equal polar angle is not sampled at equal spacing:
+    with exponent 5, |sin(psi)| ** (2/5 - 1) blows up at the axes, so two
+    neighbouring angles near the widest point are up to five times further apart
+    than the average.  The mouth ring of the JBL horn then carried 0.58 m edges
+    against a claimed 114 mm (audit B7).  Equal arc length is what the element
+    size promise actually means.
+    """
+    p = np.asarray(points, dtype=float)
+    ring = np.vstack([p, p[:1]]) if closed else p
+    seg = np.linalg.norm(np.diff(ring, axis=0), axis=1)
+    total = float(seg.sum())
+    if total <= 0.0:
+        return p.copy()
+    cum = np.concatenate([[0.0], np.cumsum(seg)])
+    n = int(n)
+    t = np.linspace(0.0, total, n, endpoint=not closed)
+    return np.column_stack([np.interp(t, cum, ring[:, 0]),
+                            np.interp(t, cum, ring[:, 1])])
+
+
 def section_outline(design, z: float, n_around: int, morph: float = 1.5,
                     psi: np.ndarray = None) -> np.ndarray:
     """Outline of the horn at distance z from the throat [m] -> (n, 2) array.
@@ -83,7 +111,8 @@ def section_outline(design, z: float, n_around: int, morph: float = 1.5,
 
     `psi` overrides the polar sampling: a full ring is the default, while a
     symmetric (half/quarter) model passes an arc that ends exactly on the plane
-    of symmetry - see `symmetry_arc`.
+    of symmetry - see `symmetry_arc`.  Either way the outline is resampled to
+    equal arc length, so `n_around` points are `perimeter / n_around` apart.
     """
     t = 0.0 if design.length <= 0 else min(max(z / design.length, 0.0), 1.0)
     area = math.pi * float(np.atleast_1d(design.radius(z))[0]) ** 2
@@ -94,27 +123,41 @@ def section_outline(design, z: float, n_around: int, morph: float = 1.5,
         aspect, exponent = 1.0, 2.0                       # round mouth stays round
     a, b = superellipse_axes(area, aspect, exponent)
     if psi is None:
-        psi = np.linspace(0.0, 2.0 * math.pi, int(n_around), endpoint=False)
-    cos, sin = np.cos(psi), np.sin(psi)
+        start, end, closed, target = 0.0, 2.0 * math.pi, True, int(n_around)
+    else:
+        psi = np.asarray(psi, dtype=float)
+        start, end = float(psi[0]), float(psi[-1])
+        closed = (end - start) > 1.5 * math.pi            # a full ring, not an arc
+        if closed:
+            end = start + 2.0 * math.pi
+        target = len(psi)
+    # dense sampling first, then equal arc length over it
+    dense = np.linspace(start, end, max(8 * target, 64), endpoint=not closed)
+    cos, sin = np.cos(dense), np.sin(dense)
     x = a * np.sign(cos) * np.abs(cos) ** (2.0 / exponent)
     y = b * np.sign(sin) * np.abs(sin) ** (2.0 / exponent)
-    return np.column_stack([x, y])
+    return _uniform_arc(np.column_stack([x, y]), closed=closed, n=target)
 
 
 def suggest_mesh(design, mesh_frequency: float, c: float = 343.0,
-                 max_elements: float = 4000.0) -> dict:
-    """Mesh density for a target mesh frequency: element <= lambda/6 at the mouth."""
+                 max_elements: float = 6000.0) -> dict:
+    """Mesh density for a target mesh frequency: every edge <= lambda/6.
+
+    A quad is split into two triangles, so its diagonal is what has to fit inside
+    lambda/6.  Both directions are therefore spaced at lambda/(6 sqrt 2); the
+    old half-wavelength station spacing left a 1.12 x lambda/6 diagonal and the
+    audit measured 0.58 m edges where 114 mm was claimed (B7).
+    """
     lam = c / float(mesh_frequency)
     h = lam / 6.0
+    step = h * MESH_STEP_FRACTION
     outer = section_outline(design, design.length, 64)
     perimeter = float(np.sum(np.linalg.norm(np.diff(np.vstack([outer, outer[:1]]), axis=0),
                                            axis=1)))
-    n_around = int(max(24, round(perimeter / h)))
-    slant = float(np.sum(np.linalg.norm(np.diff(
-        np.column_stack([np.linspace(0, design.length, 200),
-                         np.atleast_1d(design.radius(np.linspace(0, design.length, 200)))]),
-        axis=0), axis=1)))
-    n_stations = int(max(6, round(slant / (0.5 * h))))
+    n_around = int(max(24, round(perimeter / step)))
+    _, step_len = _material_path(design, n_around)
+    slant = float(step_len.sum())
+    n_stations = int(max(6, round(slant / step)))
     est = n_around * n_stations * 2
     if est > max_elements:                                # keep the model tractable
         scale = math.sqrt(max_elements / est)
@@ -122,7 +165,8 @@ def suggest_mesh(design, mesh_frequency: float, c: float = 343.0,
         n_stations = max(5, int(n_stations * scale))
         est = n_around * n_stations * 2
     return {"mesh_frequency_hz": float(mesh_frequency), "element_size_mm": h * 1e3,
-            "lambda_over_6_mm": h * 1e3, "n_around": n_around, "n_stations": n_stations,
+            "lambda_over_6_mm": h * 1e3, "step_mm": step * 1e3,
+            "n_around": n_around, "n_stations": n_stations,
             "estimated_triangles": est, "mouth_perimeter_mm": perimeter * 1e3}
 
 
@@ -157,9 +201,68 @@ def symmetry_arc(symmetry, n_around: int) -> tuple:
                      f"not usable for a horn standing on the floor): {symmetry!r}")
 
 
+def _material_path(design, n_around: int, samples: int = 120) -> tuple:
+    """Probe stations and the worst material point's step per probe interval.
+
+    Equal arc-length rings index material points by perimeter fraction, so a
+    point at fraction k travels a path that the round radius does not describe:
+    the aspect morph slides it along the outline.  The worst of the ``n_around``
+    paths is what the wall's station spacing has to resolve.
+    """
+    probe = np.linspace(0.0, design.length, int(samples))
+    rings = np.array([np.column_stack([section_outline(design, z, n_around),
+                                       np.full(n_around, z)]) for z in probe])
+    return probe, np.linalg.norm(np.diff(rings, axis=0), axis=2).max(axis=1)
+
+
+def _graded_stations(design, n_around: int, n_stations: int, length: float) -> np.ndarray:
+    """Stations spaced by equal material path, not equal z.
+
+    An exponential flare grows six times faster at the mouth than at the throat,
+    so equal z spacing concentrates the longest wall edges where the horn is
+    widest; the audit's 0.58 m edge against a 114 mm claim (B7).
+    """
+    probe, step_len = _material_path(design, n_around)
+    cum = np.concatenate([[0.0], np.cumsum(step_len)])
+    if cum[-1] <= 0.0:
+        return np.linspace(0.0, length, n_stations + 1)
+    zs = np.interp(np.linspace(0.0, cum[-1], n_stations + 1), cum, probe)
+    zs[0], zs[-1] = 0.0, length
+    return zs
+
+
+def _add_cap(add, m: SurfaceMesh, outer_ids, cx: float, cy: float, z: float,
+             tag: int, n_rings: int, closed: bool, flip: bool = False) -> None:
+    """A disk cap from concentric rings, closed by a fan at the centre.
+
+    The ring resolution follows the element budget too: a single fan over the
+    JBL mouth would carry 0.2 m edges inside a mesh that promises 114 mm.
+    `flip` reverses the winding for a cap whose outward normal is -z.
+    """
+    prev = list(outer_ids)
+    segments = len(prev) if closed else len(prev) - 1
+
+    def emit(a, b, c):
+        m.tris.append((a, b, c, tag) if not flip else (c, b, a, tag))
+
+    for r in range(1, int(n_rings) + 1):
+        s = 1.0 - r / (n_rings + 1.0)
+        ring = [add((cx + (m.nodes[i][0] - cx) * s, cy + (m.nodes[i][1] - cy) * s), z)
+                for i in outer_ids]
+        for k in range(segments):
+            k2 = (k + 1) % len(prev)
+            emit(prev[k], prev[k2], ring[k2])
+            emit(prev[k], ring[k2], ring[k])
+        prev = ring
+    centre = add((cx, cy), z)
+    for k in range(segments):
+        k2 = (k + 1) % len(prev)
+        emit(centre, prev[k], prev[k2])
+
+
 def horn_mesh(design, n_around: int = 40, n_stations: int = 10, baffle_margin: float = 0.0,
               with_source: bool = True, with_interface: bool = True,
-              symmetry: str = None) -> SurfaceMesh:
+              symmetry: str = None, max_edge_m: float = None) -> SurfaceMesh:
     """Build the BEM surface mesh (BEM needs a *closed* interior subdomain).
 
     baffle_margin > 0 adds a flat ring around the mouth (for infinite-baffle
@@ -170,6 +273,9 @@ def horn_mesh(design, n_around: int = 40, n_stations: int = 10, baffle_margin: f
     cut out of the same geometry, so the group names, tags, units and the z
     origin (mouth at z = design.length) are unchanged; the areas come out as the
     corresponding fraction and AKABAK mirrors them back.
+
+    ``max_edge_m`` caps the cap and baffle ring spacing; without it the spacing
+    follows the mouth ring, which is right when the caller sized that ring.
     """
     m = SurfaceMesh()
     names = [(1, "source"), (2, "wall"), (3, "interface"), (4, "baffle")]
@@ -183,7 +289,7 @@ def horn_mesh(design, n_around: int = 40, n_stations: int = 10, baffle_margin: f
                          "generate the symmetric mesh with baffle_margin=0")
     psi, closed = symmetry_arc(symmetry, n_around)
     seg = len(psi) if closed else len(psi) - 1          # faces around one ring
-    zs = np.linspace(0.0, design.length, int(n_stations) + 1)
+    zs = _graded_stations(design, n_around, int(n_stations), design.length)
     rings = [section_outline(design, z, n_around, psi=psi) for z in zs]
     if not closed:
         # the arc ends must sit exactly on the plane of symmetry; the superellipse
@@ -209,51 +315,53 @@ def horn_mesh(design, n_around: int = 40, n_stations: int = 10, baffle_margin: f
             m.tris.append((lo[k], lo[k2], hi[k2], wall_tag))
             m.tris.append((lo[k], hi[k2], hi[k], wall_tag))
 
+    # the spacing the cap and baffle rings must not exceed
+    mouth = np.asarray(rings[-1], dtype=float)
+    ring = np.vstack([mouth, mouth[:1]]) if closed else mouth
+    step = (float(max_edge_m) * MESH_STEP_FRACTION if max_edge_m
+            else float(np.mean(np.linalg.norm(np.diff(ring, axis=0), axis=1))))
+    step = max(step, 1e-6)
+
     # source: disk capping the throat (a sector of it in a symmetric model)
     if with_source:
-        src_tag = m.tag_of("source")
-        centre = add((0.0, 0.0), 0.0)
         first = ring_ids[0]
-        for k in range(seg):
-            m.tris.append((centre, first[(k + 1) % len(first)], first[k], src_tag))
+        reach = float(np.max(np.linalg.norm(np.asarray(rings[0], dtype=float), axis=1)))
+        _add_cap(add, m, first, 0.0, 0.0, 0.0, m.tag_of("source"),
+                 max(1, int(math.ceil(reach / step))), closed, flip=True)
 
     # interface: mouth cap, as concentric rings (keeps the triangles well shaped)
     if with_interface:
-        iface_tag = m.tag_of("interface")
         last = ring_ids[-1]
-        n_rings = 3
-        prev = last
         cx = sum(m.nodes[i][0] for i in last) / len(last)
         cy = sum(m.nodes[i][1] for i in last) / len(last)
         if not closed:
             # shrink towards the origin, not the (off-plane) sector centroid, so
             # the cut edges stay flush with the planes of symmetry
             cx = cy = 0.0
-        for r in range(1, n_rings + 1):
-            s = 1.0 - r / (n_rings + 1.0)
-            ring = [add((cx + (m.nodes[i][0] - cx) * s, cy + (m.nodes[i][1] - cy) * s),
-                        design.length) for i in last]
-            for k in range(seg):
-                k2 = (k + 1) % len(prev)
-                m.tris.append((prev[k], prev[k2], ring[k2], iface_tag))
-                m.tris.append((prev[k], ring[k2], ring[k], iface_tag))
-            prev = ring
-        centre = add((cx, cy), design.length)
-        for k in range(seg):
-            m.tris.append((centre, prev[(k + 1) % len(prev)], prev[k], iface_tag))
+        reach = float(np.max(np.linalg.norm(mouth - np.array([cx, cy]), axis=1)))
+        _add_cap(add, m, last, cx, cy, design.length, m.tag_of("interface"),
+                 max(2, int(math.ceil(reach / step))), closed, flip=False)
 
-    # optional baffle ring around the mouth
+    # optional baffle ring around the mouth, subdivided so its edges honour the budget
     if baffle_margin > 0.0:
         baf_tag = m.tag_of("baffle")
         outer = section_outline(design, design.length, n_around, psi=psi)
         # expand the mouth outline outwards by baffle_margin (same parameterisation)
         scale = (np.abs(outer) + baffle_margin) * np.sign(outer)
-        outer_ids = [add(p, design.length) for p in scale]
         last = ring_ids[-1]
-        for k in range(seg):
-            k2 = (k + 1) % len(last)
-            m.tris.append((last[k], outer_ids[k], outer_ids[k2], baf_tag))
-            m.tris.append((last[k], outer_ids[k2], last[k2], baf_tag))
+        mouth_pts = np.asarray([m.nodes[i][:2] for i in last], dtype=float)
+        move = float(np.max(np.linalg.norm(scale - mouth_pts, axis=1)))
+        n_sub = max(1, int(math.ceil(move / step)))
+        prev = last
+        for r in range(1, n_sub + 1):
+            t = r / n_sub
+            sub = [add(mouth_pts[k] + t * (scale[k] - mouth_pts[k]), design.length)
+                   for k in range(len(last))]
+            for k in range(seg):
+                k2 = (k + 1) % len(prev)
+                m.tris.append((prev[k], sub[k], sub[k2], baf_tag))
+                m.tris.append((prev[k], sub[k2], prev[k2], baf_tag))
+            prev = sub
 
     m.meta = {"n_around": int(n_around), "n_stations": int(n_stations),
               "length_mm": design.length * 1e3,
@@ -262,6 +370,62 @@ def horn_mesh(design, n_around: int = 40, n_stations: int = 10, baffle_margin: f
               "baffle_margin_mm": baffle_margin * 1e3,
               "symmetry": symmetry}
     return m
+
+
+def mesh_report(m: SurfaceMesh) -> dict:
+    """Topology, orientation, volume and element size of one surface mesh.
+
+    BEM cannot see most of these failures: an open surface or a flipped face
+    changes the answer silently.  The audit measured 42 of 294 interface
+    triangles reversed, a 0.579 m3 volume against 0.680 m3 analytic, and 0.58 m
+    edges against a 114 mm promise (B7); this report is what makes each of those
+    a test instead of a paragraph.
+
+    ``closed`` means every edge is shared by exactly two triangles; a baffle ring
+    or a symmetry cut is deliberately open, so only a full body is expected to
+    pass.  ``outward`` is the sign of the divergence-theorem volume.
+    """
+    nodes = np.asarray(m.nodes, dtype=float)
+    undirected: dict = {}
+    directed: dict = {}
+    volume = 0.0
+    longest = 0.0
+    longest_group = None
+    groups: dict = {}
+    for n0, n1, n2, tag in m.tris:
+        p0, p1, p2 = nodes[n0], nodes[n1], nodes[n2]
+        volume += float(np.dot(p0, np.cross(p1, p2))) / 6.0
+        name = m.physical.get(tag, str(tag))
+        area = 0.5 * float(np.linalg.norm(np.cross(p1 - p0, p2 - p0)))
+        entry = groups.setdefault(name, {"triangles": 0, "area_m2": 0.0})
+        entry["triangles"] += 1
+        entry["area_m2"] += area
+        for a, b in ((n0, n1), (n1, n2), (n2, n0)):
+            key = (a, b) if a < b else (b, a)
+            undirected[key] = undirected.get(key, 0) + 1
+            directed[(a, b)] = directed.get((a, b), 0) + 1
+            length = float(np.linalg.norm(nodes[a] - nodes[b]))
+            if length > longest:
+                longest, longest_group = length, name
+    boundary = sum(1 for count in undirected.values() if count == 1)
+    nonmanifold = sum(1 for count in undirected.values() if count > 2)
+    reversed_faces = 0
+    for (a, b), count in directed.items():
+        if count > 1 and a < b:
+            reversed_faces += count - 1
+    return {
+        "closed": boundary == 0 and nonmanifold == 0,
+        "boundary_edges": boundary,
+        "nonmanifold_edges": nonmanifold,
+        "reversed_faces": reversed_faces,
+        "consistent_orientation": reversed_faces == 0,
+        "outward": volume > 0.0,
+        "volume_m3": volume,
+        "max_edge_m": longest,
+        "max_edge_group": longest_group,
+        "triangles": len(m.tris),
+        "groups": groups,
+    }
 
 
 # ---------------------------------------------------------------------------

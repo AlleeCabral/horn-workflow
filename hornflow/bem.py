@@ -99,8 +99,9 @@ def write_bem_files(params: Params, result: Result, out_dir, mesh_frequency: flo
     out.mkdir(parents=True, exist_ok=True)
     design = result.design
     suggest = mesh.suggest_mesh(design, mesh_frequency, params.simulation.c)
+    edge = params.simulation.c / mesh_frequency / 6.0
     m = mesh.horn_mesh(design, suggest["n_around"], suggest["n_stations"],
-                       baffle_margin=baffle_margin_mm * 1e-3)
+                       baffle_margin=baffle_margin_mm * 1e-3, max_edge_m=edge)
     files = {
         "BEM surface mesh (MSH 2.2)": mesh.write_msh22(m, out / "bem.msh"),
     }
@@ -108,7 +109,7 @@ def write_bem_files(params: Params, result: Result, out_dir, mesh_frequency: flo
     if symmetry:
         symmetry = str(symmetry).strip().lower()
         sym_mesh = mesh.horn_mesh(design, suggest["n_around"], suggest["n_stations"],
-                                  baffle_margin=0.0, symmetry=symmetry)
+                                  baffle_margin=0.0, symmetry=symmetry, max_edge_m=edge)
         sym_name = "bem_quarter.msh" if symmetry == "xy" else "bem_half.msh"
         files[f"symmetric BEM mesh (Symmetry={symmetry})"] = mesh.write_msh22(sym_mesh,
                                                                              out / sym_name)
