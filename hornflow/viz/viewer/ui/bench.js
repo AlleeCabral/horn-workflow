@@ -284,8 +284,15 @@
     if (derived.length_mm !== null && derived.length_mm !== undefined) {
       parts.push('path ' + fmt(derived.length_mm, 0) + ' mm');
     }
-    node.textContent = parts.length ? ('Geometry: ' + parts.join(', ')) : '';
-    node.hidden = !parts.length;
+    var text = parts.length ? ('Geometry: ' + parts.join(', ')) : '';
+    // The mouth is derived from the geometry; when the model cannot build it from
+    // these inputs, say so instead of dropping the line (HORN-88).
+    if (state.result && (derived.mouth_area_cm2 === null ||
+                         derived.mouth_area_cm2 === undefined)) {
+      text += (text ? ' ' : '') + 'Mouth area cannot be built from these inputs.';
+    }
+    node.textContent = text;
+    node.hidden = !text;
   }
 
   function paintChart(box) {

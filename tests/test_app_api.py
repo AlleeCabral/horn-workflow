@@ -388,6 +388,31 @@ def test_progress_counts_the_run_in_flight_not_the_selected_one(project):
         release.set()
 
 
+def test_a_path_outside_the_project_is_a_structured_refusal(tmp_path, project):
+    """HORN-88: `/api/view` answered 500 when --run-root or --definitions-dir was
+    outside the project; it names the refusal instead."""
+    proj, run_id = project
+    outside = tmp_path / "outside"
+    shutil.copytree(proj / "runs", outside / "runs")
+
+    a = AppActions(proj, run_root=outside / "runs")
+    with pytest.raises(ApiError) as excinfo:
+        a.view()
+    assert excinfo.value.code == "outside_project"
+    assert excinfo.value.status == 400
+    assert "outside the project" in excinfo.value.message
+    # the run list still answers, without a project-relative path
+    assert a.runs()[0]["path"] is None
+
+    defs = tmp_path / "elsewhere" / "params"
+    shutil.copytree(proj / "params", defs)
+    b = AppActions(proj, run_root=proj / "runs", definitions_dir=defs)
+    with pytest.raises(ApiError) as excinfo:
+        b.view()
+    assert excinfo.value.code == "outside_project"
+    assert "definitions" in excinfo.value.message
+
+
 def test_runs_show_how_each_run_ended(project):
     """An interrupted run is listed, and it says so (audit S6)."""
     proj, run_id = project
