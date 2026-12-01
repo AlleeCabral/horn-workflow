@@ -274,22 +274,26 @@
   }
 
   // The mouth is a readout, not a slider (plan Design call 2): the model
-  // derives it from the geometry it just solved.
+  // derives it from the geometry it just solved and says whether it can be
+  // built.  Areas read in m2 above 1 m2 and in cm2 below it (UI skill, 4).
   function paintReadout(node) {
     var derived = (state.result || {}).derived || {};
     var parts = [];
-    if (derived.mouth_area_cm2 !== null && derived.mouth_area_cm2 !== undefined) {
+    var m2 = derived.mouth_area_m2;
+    if (m2 !== null && m2 !== undefined && m2 >= 1) {
+      parts.push('mouth area ' + fmt(m2, 2) + ' m2');
+    } else if (derived.mouth_area_cm2 !== null &&
+               derived.mouth_area_cm2 !== undefined) {
       parts.push('mouth area ' + fmt(derived.mouth_area_cm2, 0) + ' cm2');
     }
     if (derived.length_mm !== null && derived.length_mm !== undefined) {
       parts.push('path ' + fmt(derived.length_mm, 0) + ' mm');
     }
     var text = parts.length ? ('Geometry: ' + parts.join(', ')) : '';
-    // The mouth is derived from the geometry; when the model cannot build it from
-    // these inputs, say so instead of dropping the line (HORN-88).
-    if (state.result && (derived.mouth_area_cm2 === null ||
-                         derived.mouth_area_cm2 === undefined)) {
-      text += (text ? ' ' : '') + 'Mouth area cannot be built from these inputs.';
+    // The sentence is the model's, never written here: it can name the input
+    // that made the mouth unbuildable (HORN-88, HORN-103).
+    if (derived.mouth_area_buildable === false && derived.mouth_area_note) {
+      text += (text ? ' ' : '') + derived.mouth_area_note;
     }
     node.textContent = text;
     node.hidden = !text;
