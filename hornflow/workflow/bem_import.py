@@ -173,7 +173,8 @@ def import_into_run(run_dir, folder, *, tolerance_db: float | None = None,
     run_dir = Path(run_dir)
     state = load_state_file(run_dir / "state.json")
     stored = dict(state.validation.get("bem_manual") or {})
-    current = str(stored.get("state") or manual_mod.ManualSolveState.GUI_REQUIRED.value)
+    current = manual_mod.migrate(
+        stored.get("state") or manual_mod.ManualSolveState.GUI_REQUIRED.value)
     # Refuse an unknown stored state before reading the export or writing a file.
     _path_to(current, current)
 
@@ -206,7 +207,8 @@ def import_into_run(run_dir, folder, *, tolerance_db: float | None = None,
     def apply(st):
         """Record the attempt, and write its report inside the state update."""
         rec = dict(st.validation.get("bem_manual") or {})
-        held = str(rec.get("state") or manual_mod.ManualSolveState.GUI_REQUIRED.value)
+        held = manual_mod.migrate(
+            rec.get("state") or manual_mod.ManualSolveState.GUI_REQUIRED.value)
         previous_held = held
         if accepted:
             held = _advance_along(held, _path_to(held, target))
