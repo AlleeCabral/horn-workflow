@@ -150,7 +150,7 @@
 
   function overlayChart(overlay) {
     var box = el('div', { class: 'charts' }, [
-      el('div', { class: 'chart-title', text: 'Level, both runs' })
+      el('div', { class: 'chart-title', text: (overlay && overlay.title) || 'Level' })
     ]);
     if (overlay && overlay.refused) {
       box.appendChild(el('div', { class: 'muted diary-refusal',
@@ -162,13 +162,32 @@
         text: 'Pick two runs to overlay their level curves.' }));
       return box;
     }
+    // The model names which curve is A and which is B, and the drive each was
+    // drawn at; the chart only places one letter in front of that name.
+    function nameOf(s, i) { return (i === 0 ? 'A · ' : 'B · ') +
+                                    (s.label || s.run_id); }
+    function driveOf(s) {
+      if (s.drive_vrms === null || s.drive_vrms === undefined) {
+        return 'the simulation level';
+      }
+      return fmt(s.drive_vrms, 2) + ' V, ' + fmt(s.distance_m, 1) + ' m';
+    }
+    var legend = el('div', { class: 'chart-legend' });
+    overlay.series.forEach(function (s, i) {
+      legend.appendChild(el('span', { class: 'legend-item' }, [
+        el('span', { class: 'legend-swatch ' + (i === 0 ? 'model' : 'ghost') }),
+        el('span', { text: nameOf(s, i) + ' (' + driveOf(s) + ')' })
+      ]));
+    });
+    box.appendChild(legend);
     var series = overlay.series.map(function (s, i) {
-      return { name: s.run_id, y: s.spl_db, style: i === 0 ? 'solid' : 'dashed',
+      return { name: nameOf(s, i), y: s.spl_db, style: i === 0 ? 'solid' : 'dashed',
                tone: i === 0 ? 'model' : 'highpass' };
     });
     if (window.HornflowCharts) {
       window.HornflowCharts.line(box, { x: overlay.series[0].f_hz, xLog: true,
-                                        series: series });
+                                        xLabel: overlay.x_label,
+                                        yLabel: overlay.y_label, series: series });
     }
     return box;
   }
