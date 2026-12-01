@@ -39,6 +39,12 @@ anywhere.
 - rms/peak and Xmax only through `hornflow/domain/excursion.py`; `state.json` writes only
   through `hornflow/io/state_store.py`; the browser renders what the view model emits and
   computes no completion, verdict or physics.
+- Implementation: follow `.cline/skills/ponytail/SKILL.md` at level lite; Superpowers TDD
+  and the HornFlow conventions win where they differ.
+- Batch self-review: apply `.cline/skills/ponytail-review/SKILL.md` to the batch diff.
+- Phase end: run `.cline/skills/thermo-nuclear-code-quality-review/SKILL.md` on the phase
+  diff before writing the owner's review prompt; fix what is small, file the rest for the
+  next Batch 0.
 - No new production dependencies (optional ones in `requirements-optional.txt`, imported
   lazily). No absolute paths in code or generated files. No em dashes or en dashes.
 - UI work: read `.cline/skills/hornflow-ui/SKILL.md` first; its section 9 visual check and section 10 checklist are part of every UI pull request.

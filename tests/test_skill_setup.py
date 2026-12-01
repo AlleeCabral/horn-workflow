@@ -45,6 +45,48 @@ def test_project_skills_are_tracked_and_the_installed_copy_is_not():
     assert ignored(".cline/skills/hornflow-ui/SKILL.md")
 
 
+VENDOR = ROOT / "docs" / "skills" / "vendor"
+
+
+def test_the_vendored_skills_carry_their_source_and_licence():
+    """Task 0.8: exact commits, MIT licences, and the source on the first line."""
+    expected = {
+        "ponytail": ("https://github.com/DietrichGebert/ponytail",
+                     "ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10"),
+        "thermo-nuclear-code-quality-review": (
+            "https://github.com/cursor/plugins",
+            "43fc4fd50d73f4f32cca95cf8563a4c7b24b80c9"),
+    }
+    for name, (url, commit) in expected.items():
+        folder = VENDOR / name
+        first = (folder / "README.md").read_text(encoding="utf-8").splitlines()[0]
+        assert url in first and commit in first, first
+        licence = (folder / "LICENSE").read_text(encoding="utf-8")
+        assert licence.startswith("MIT License"), name
+    assert (VENDOR / "ponytail" / "ponytail" / "SKILL.md").is_file()
+    assert (VENDOR / "ponytail" / "ponytail-review" / "SKILL.md").is_file()
+    assert (VENDOR / "thermo-nuclear-code-quality-review" / "SKILL.md").is_file()
+
+
+def test_the_installer_installs_the_vendored_skills():
+    script = SCRIPT.read_text(encoding="utf-8")
+    assert 'docs/skills/vendor/*/*/' in script
+    assert '[ -f "${dir}SKILL.md" ]' in script
+    assert 'case "$(basename "$dir")" in vendor) continue ;; esac' in script
+    for name in ("ponytail", "ponytail-review",
+                 "thermo-nuclear-code-quality-review"):
+        assert (VENDOR / name / "SKILL.md").is_file() or any(
+            (VENDOR / other / name / "SKILL.md").is_file()
+            for other in ("ponytail", "thermo-nuclear-code-quality-review"))
+
+
+def test_the_rules_name_the_three_skills():
+    rules = RULES.read_text(encoding="utf-8")
+    assert ".cline/skills/ponytail/SKILL.md` at level lite" in rules
+    assert ".cline/skills/ponytail-review/SKILL.md" in rules
+    assert ".cline/skills/thermo-nuclear-code-quality-review/SKILL.md" in rules
+
+
 def test_the_rules_send_ui_work_to_the_installed_skill():
     rules = RULES.read_text(encoding="utf-8").splitlines()
     hits = [ln for ln in rules if ".cline/skills/hornflow-ui/SKILL.md" in ln]
