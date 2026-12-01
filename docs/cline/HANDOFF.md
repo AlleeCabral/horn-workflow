@@ -62,7 +62,7 @@ Cline reaches Jira through the Atlassian Remote MCP server (Cline, MCP Servers, 
 
 The first start opens a browser for the Atlassian login. Needs Node.js.
 
-`.superpowers/sdd/phase0/jira.py` is the script the sessions use for `show`, `move`,
-`create`, `comment`, `search` and `link`; it reads the token from the Cline MCP settings at
-run time, writes nothing, and never prints it.
+`tools/task` is the only place a session moves the board: `doctor`, `start`, `ship` and
+`land` call the Jira helper for `show` and `move`, and it reads the token from the Cline
+MCP settings at run time, writes nothing, and never prints it.
 

@@ -118,7 +118,8 @@ def production(root: Path, base: str) -> list[str]:
     """Everything the tests can observe: code, scripts, and the hooks."""
     return [name for name in changed(root, base)
             if not name.startswith("tests/")
-            and (name.endswith(CODE) or name.startswith(".githooks/"))]
+            and (name.endswith(CODE) or name.startswith(".githooks/")
+                 or name == "tools/task")]
 
 
 def revert(root: Path, base: str, files: list[str]) -> Path:

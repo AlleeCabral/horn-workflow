@@ -18,7 +18,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import preflight  # noqa: E402
 
-TOOLS = ("tools/preflight.py", "tools/changed_tests.py", "tools/revert_proof.py")
+TOOLS = ("tools/preflight.py", "tools/changed_tests.py", "tools/revert_proof.py",
+         "tools/task")
 
 
 def test_the_repository_passes_its_own_preflight(monkeypatch):
@@ -46,6 +47,28 @@ def test_a_comment_that_retells_the_review_is_reported(tmp_path, monkeypatch):
 def test_the_history_rule_is_wired_into_main():
     text = (ROOT / "tools" / "preflight.py").read_text(encoding="utf-8")
     assert '("history", rule_history)' in text
+
+
+def test_a_copied_task_lifecycle_command_is_reported(tmp_path, monkeypatch):
+    """The rules name `tools/task`; a command copied beside it gets run by hand."""
+    (tmp_path / ".clinerules").mkdir()
+    (tmp_path / ".clinerules" / "rules.md").write_text(
+        "Run `gh pr merge 12 --auto` after the review.\n"
+        "Never call `gh pr merge`, `git worktree` or `jira.py` directly.\n"
+        "Start every task with `tools/task start HORN-12 feat x`.\n",
+        encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(preflight, "ROOT", tmp_path)
+
+    found = preflight.rule_task_tool([".clinerules/rules.md"])
+
+    assert len(found) == 1
+    assert "gh pr merge" in found[0]
+
+
+def test_the_task_tool_rule_is_wired_into_main():
+    text = (ROOT / "tools" / "preflight.py").read_text(encoding="utf-8")
+    assert '("task", rule_task_tool)' in text
 
 
 def test_a_stale_theory_count_is_reported(monkeypatch):
