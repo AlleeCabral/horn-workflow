@@ -36,11 +36,17 @@ has_browser() {
     command -v google-chrome >/dev/null 2>&1 || command -v chromium >/dev/null 2>&1
 }
 
-if [ ! -x .venv/bin/python3 ]; then
+if [ ! -x .venv/bin/python3 ] && [ -z "${HORNFLOW_PYTHON:-}" ]; then
     echo "check: .venv/bin/python3 is missing; create the venv first" >&2
     exit 2
 fi
-PY=.venv/bin/python3
+# The Docker check service has no .venv of its own: it points this at the
+# image's interpreter and runs on a bind-mounted repository.
+PY="${HORNFLOW_PYTHON:-.venv/bin/python3}"
+if [ ! -x "$PY" ]; then
+    echo "check: $PY is not executable" >&2
+    exit 2
+fi
 
 mode=full
 case "${1:-}" in

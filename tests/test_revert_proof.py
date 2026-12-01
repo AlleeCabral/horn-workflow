@@ -188,6 +188,20 @@ def test_a_parametrised_test_counts_for_its_base_id(tmp_path):
     assert "did not run without the change" in result.stdout, result.stdout
 
 
+def test_an_excluded_file_is_left_out(tmp_path):
+    """The tool's own tests are exempt: undoing the tool undoes the prover."""
+    repo = _repo(tmp_path)
+    _append(repo, "\ndef test_it_is_two():\n    assert value() == 2\n")
+    _commit(repo, "HORN-2 test: prove the value is two")
+
+    result = subprocess.run([sys.executable, str(TOOL), "--base", "main",
+                             "--exclude", "tests/test_tiny.py"],
+                            cwd=repo, capture_output=True, text=True)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "left out by --exclude" in result.stdout, result.stdout
+
+
 def _load_tool():
     spec = importlib.util.spec_from_file_location("revert_proof_under_test", TOOL)
     module = importlib.util.module_from_spec(spec)

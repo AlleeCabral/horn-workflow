@@ -292,6 +292,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Revert the production diff and "
                                                  "name any new test that still passes.")
     parser.add_argument("--base", default="", help="the ref to revert the code to")
+    parser.add_argument("--exclude", action="append", default=[],
+                        help="a test file to leave out (repeatable); the tool's own "
+                             "tests are exempt because undoing the tool undoes the "
+                             "prover")
     args = parser.parse_args(argv)
 
     root = repo_root()
@@ -309,6 +313,14 @@ def main(argv: list[str] | None = None) -> int:
     base = merge_base(root, ref)
 
     nodes, files = new_tests(root, base)
+    excluded = tuple(args.exclude)
+    if excluded:
+        kept = [node for node in nodes if not node.startswith(excluded)]
+        files = [name for name in files if not name.startswith(excluded)]
+        skipped_by_rule = len(nodes) - len(kept)
+        nodes = kept
+        if skipped_by_rule:
+            print(f"revert_proof: {skipped_by_rule} test(s) left out by --exclude")
     if not nodes and not files:
         print("revert_proof: this branch adds no test; nothing to prove")
         return 0

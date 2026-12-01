@@ -38,6 +38,18 @@ Run a design from the command line with
 `python3 run_pipeline.py params/horn_jbl_1200b.yaml --out runs`, and check the
 repository with `tools/check.sh`.
 
+### Docker, for a colleague without Python
+
+```bash
+docker compose build
+docker compose run --rm app          # opens http://127.0.0.1:8765
+docker compose run --rm check        # the full check, in the same image
+```
+
+The image is `python:3.12-slim` with Chromium (for the rendered-DOM tests) and
+`requirements-optional.txt`, so the headless BEM tests run instead of skipping.
+The app service publishes port 8765 on `127.0.0.1` only.
+
 Where to read next:
 
 - the design and decisions: [`docs/superpowers/specs/2026-11-26-hornflow-roadmap-design.md`](docs/superpowers/specs/2026-11-26-hornflow-roadmap-design.md);
