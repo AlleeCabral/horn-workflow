@@ -437,7 +437,7 @@ def test_rendered_dom_shows_required_or_optional_not_unknown_chips(tmp_path):
     assert ">unanswered<" not in dom
     assert "wave A complete" not in dom
     # provenance sits under the value
-    assert "required \u00b7" in dom or "optional \u00b7" in dom
+    assert "required ·" in dom or "optional ·" in dom
 
 
 def test_rendered_dom_disables_freeze_brief_and_says_why(tmp_path):
@@ -1071,11 +1071,14 @@ def _diary_data():
                     "next_step": "Import the .vips"}}
 
 
-def _diary_script(action, rows=None, when=None):
+def _diary_script(action, rows=None, when=None, overlay=None):
     import json as _json
 
     rows = rows if rows is not None else [{"key": "horn.length", "a": 1499.0,
                                           "b": 1600.0}]
+    overlay = overlay if overlay is not None else {
+        "series": [], "refused": "run run_b is on a different frequency grid; "
+                                 "the curves cannot be shown together"}
     if when is None:
         tail = "  %s\n" % action
     else:
@@ -1085,6 +1088,7 @@ def _diary_script(action, rows=None, when=None):
     return """(function () {
   var data = %s;
   var rows = %s;
+  var overlay = %s;
   window.fetch = function (url, opts) {
     url = String(url);
     if (url.indexOf('/api/diary/note') === 0) {
@@ -1102,8 +1106,7 @@ def _diary_script(action, rows=None, when=None):
     }
     if (url.indexOf('/api/diary/overlay') === 0) {
       return Promise.resolve({ ok: true, status: 200, json: function () {
-        return Promise.resolve({ series: [], refused: 'run run_b is on a '
-          + 'different frequency grid; the curves cannot be shown together' }); } });
+        return Promise.resolve(overlay); } });
     }
     if (url.indexOf('/api/diary') === 0) {
       return Promise.resolve({ ok: true, status: 200, json: function () {
@@ -1112,7 +1115,8 @@ def _diary_script(action, rows=None, when=None):
     return Promise.resolve({ ok: false, status: 404, json: function () {
       return Promise.resolve({}); } });
   };
-%s}());""" % (_json.dumps(_diary_data()), _json.dumps(rows), tail)
+%s}());""" % (_json.dumps(_diary_data()), _json.dumps(rows),
+             _json.dumps(overlay), tail)
 
 
 def _diary_stale_script(action, newer_rows, older_rows):
@@ -1202,6 +1206,39 @@ def test_diary_drops_an_answer_when_a_pick_starts_no_comparison(tmp_path,
                         _diary_late_diff_script(action, rows), at_end=True)
     pane = _rendered_pane(_dom(html, tab="diary", budget=8000), "pane-diary")
     assert "1666" not in pane
+
+
+def _overlay_payload():
+    """What `/api/diary/overlay` answers for two comparable runs (HORN-102)."""
+    return {
+        "title": "Level at 24 V rms, 1 m",
+        "x_label": "Frequency (Hz)", "y_label": "Level (dB)", "refused": None,
+        "series": [
+            {"run_id": "run_a", "label": "u_fold fold, 60-200 Hz", "drive_vrms": 24.0,
+             "distance_m": 1.0, "f_hz": [20.0, 50.0, 100.0],
+             "spl_db": [90.0, 95.0, 100.0], "evidence": "ONE_DIMENSIONAL_SIMULATION"},
+            {"run_id": "run_b", "label": "u_fold fold, 1600 mm", "drive_vrms": 24.0,
+             "distance_m": 1.0, "f_hz": [20.0, 50.0, 100.0],
+             "spl_db": [89.0, 94.0, 99.0], "evidence": "ONE_DIMENSIONAL_SIMULATION"},
+        ],
+    }
+
+
+def test_the_overlay_names_its_axes_its_drive_and_which_curve_is_which(tmp_path,
+                                                                     pipeline_run):
+    """HORN-102: the overlay said "Level, both runs", with no axes and no A/B."""
+    _skip_without_browser()
+    action = ("window.HornflowDiary.load().then(function () {"
+              " window.HornflowDiary.pick('a', 'run_a');"
+              " window.HornflowDiary.pick('b', 'run_b'); });")
+    html = _render_with(tmp_path, _local_view(pipeline_run),
+                        _diary_script(action, overlay=_overlay_payload()), at_end=True)
+    pane = _rendered_pane(_dom(html, tab="diary", budget=15000), "pane-diary")
+
+    assert "Level at 24 V rms, 1 m" in pane
+    assert "Frequency (Hz)" in pane and "Level (dB)" in pane
+    assert "A · u_fold fold, 60-200 Hz" in pane
+    assert "B · u_fold fold, 1600 mm" in pane
 
 
 def test_diary_shows_refusal_text_for_mismatched_grids(tmp_path, pipeline_run):
