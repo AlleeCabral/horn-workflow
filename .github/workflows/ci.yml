@@ -1,6 +1,6 @@
 name: checks
 
-# main must always be green: 147/147 legacy checks + the pytest suite.
+# main must always be green: 152/152 theory checks + the pytest suite.
 # The pytest suite is self contained: tests/conftest.py runs the shipped example
 # into a temporary folder, so no runs/ directory has to exist in the checkout.
 # Step order is unchanged; nothing has to run before pytest any more.
@@ -12,19 +12,16 @@ on:
   workflow_dispatch:
 
 jobs:
+  # One interpreter: HornFlow runs on Python 3.12 only (decision D13).
   test:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.10", "3.11", "3.12"]
 
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
           cache: pip
 
       - name: Install dependencies
