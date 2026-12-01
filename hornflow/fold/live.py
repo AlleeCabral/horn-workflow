@@ -65,13 +65,18 @@ def hydraulic_radius(sections, i0: int, i1: int) -> float:
 
 def _bend_entries(candidate) -> list:
     out = []
+    points = candidate.centreline.points
     for index, bend in enumerate(candidate.bends, start=1):
         radius = float(bend.radius_m)
         rh = hydraulic_radius(candidate.sections, bend.i0, bend.i1)
+        mid = min(max(int((bend.i0 + bend.i1) // 2), 0), len(points) - 1)
         out.append({"index": index,
                     "angle_deg": float(np.degrees(bend.angle_rad)),
                     "radius_m": radius,
                     "radius_ratio": (radius / rh) if rh > 0.0 else None,
+                    # where the editor puts the drag handle: a point the model
+                    # measured, never one the browser worked out (HORN-97)
+                    "point_m": [float(v) for v in points[mid]],
                     "risk": bend_risk(radius, rh)})
     return out
 

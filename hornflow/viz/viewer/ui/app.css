@@ -417,3 +417,54 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .badge.stale { background: var(--bad-soft); color: var(--bad-text); }
 .muted { color: var(--muted); }
 #strip { color: var(--muted); }
+
+/* ---- the bend editor (Phase 2 Task 2.6, mockup 02-viewer-bend) ----------- */
+.bend-toolbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 16px; border-bottom: 1px solid var(--border);
+  background: var(--header);
+}
+.bend-toolbar .btn { min-height: var(--btn-height); padding: 0 14px; }
+.bend-toolbar #bend-edit[aria-pressed="true"] {
+  border-color: var(--accent); color: var(--accent);
+  background: var(--accent-band);
+}
+.bend-sep { width: 1px; height: 28px; background: var(--border); margin: 0 6px; }
+/* The editor is a mode on the Viewer tab: the panel sits beside the 3-D view
+ * (mockup 02), and the old right-hand panel steps aside while it is open. */
+#wrap { display: flex; min-height: 0; }
+#wrap.bend-open #panel { display: none; }
+.bend-panel {
+  width: 380px; box-sizing: border-box; padding: 18px 20px;
+  border-left: 1px solid var(--border); background: var(--panel);
+  display: flex; flex-direction: column; gap: 14px; overflow: auto;
+}
+.bend-panel h2 { margin: 0; font-family: "Space Grotesk", sans-serif;
+                 font-size: 18px; }
+.bend-block { display: flex; flex-direction: column; gap: 10px; }
+.bend-control { display: flex; flex-direction: column; gap: 4px; }
+.bend-row { display: flex; justify-content: space-between; align-items: baseline; }
+.bend-value { color: var(--accent); font-weight: 600; }
+.bend-panel input[type="range"] { width: 100%; }
+.bend-add { min-height: var(--btn-height); border-style: dashed;
+            color: var(--muted); }
+.bend-checks { display: flex; flex-direction: column; gap: 8px;
+               border-top: 1px solid var(--border); padding-top: 12px; }
+.bend-checks h3, .bend-note-title { margin: 0; font-size: 13px;
+  text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+.bend-check { display: flex; justify-content: space-between; gap: 12px; }
+.bend-check-value { font-weight: 600; }
+.bend-check-value.ok { color: var(--ok); }
+.bend-check-value.warn { color: var(--accent); }
+.bend-check-value.bad { color: var(--bad); }
+.bend-reason { color: var(--bad); font-size: 12px; }
+.bend-note { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px;
+             border: 1px solid var(--border); border-radius: var(--radius-card);
+             background: var(--panel-2); }
+.bend-note.warn { border-color: var(--accent); background: var(--accent-band); }
+.bend-note.warn .bend-note-title { color: var(--accent); }
+.bend-error { color: var(--bad); font-weight: 600; }
+.bend-actions { margin-top: auto; display: flex; gap: 10px; }
+.bend-save { flex: 1; }
+#pane-viewer { display: flex; flex-direction: column; min-height: 0; }
+#wrap { flex: 1; min-height: 0; }

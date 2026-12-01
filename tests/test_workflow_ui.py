@@ -1402,3 +1402,157 @@ def test_a_live_boot_hands_the_live_view_to_a_registered_tab(project,
     # raw substring search would also hit a chart coordinate)
     tiles = re.findall('tile-value">([^<]*)', pane)
     assert "31.5" in tiles, tiles
+
+
+# ---------------------------------------------------------------------------
+#  the bend editor on the Viewer tab (Phase 2 Task 2.6)
+# ---------------------------------------------------------------------------
+def test_bend_editor_never_computes_physics():
+    """HORN-97: the editor posts a path and draws the reply (ADR-0013).
+
+    The only geometry allowed is placing a handle at a point the model sent, so
+    the arithmetic that would make this file a second physics path is banned.
+    """
+    js = (ROOT / "hornflow" / "viz" / "viewer" / "ui" / "bend.js").read_text(
+        encoding="utf-8")
+    for forbidden in ("Math.sqrt", "Math.pow", "Math.PI", "20 *", "Math.log",
+                      "Math.atan", "Math.cos(", "Math.sin("):
+        assert forbidden not in js, forbidden
+    for required in ("/api/bend/preview", "/api/bend/save", "view.bend",
+                     "report.worst_risk", "report.risk_bands",
+                     "report.area_law_max_rel", "report.panel_count",
+                     "report.est_mass_kg", "report.bbox_m"):
+        assert required in js, required
+
+
+def _bend_report(**kw):
+    report = {
+        "ok": True, "reasons": [], "bbox_m": [1.30, 1.60, 0.80],
+        "clearance_ok": True, "self_intersection": False,
+        "bends": [{"index": 1, "angle_deg": 175.0, "radius_m": 0.33,
+                   "radius_ratio": 2.2, "point_m": [0.0, 0.0, 0.5],
+                   "risk": "medium"}],
+        "worst_risk": "medium",
+        "risk_bands": {"low_above": 3.0, "medium_above": 1.5,
+                       "over": "bend radius / duct hydraulic radius"},
+        "min_radius_ok": True, "panel_count": 14, "est_mass_kg": 48.3,
+        "centreline_length_m": 1.499, "area_law_rms": 0.0001,
+        "area_law_max_rel": 0.0002, "depth_limit_mm": 900.0, "fits_depth": True,
+        "fold_id": "path-r0.33-175-ab12", "family": "path",
+        "evidence": "ANALYTICAL_ESTIMATE",
+    }
+    report.update(kw)
+    return report
+
+
+def _bend_body(**kw):
+    return {"report": _bend_report(**kw), "glb_base64": "", "elapsed_ms": 12.0,
+            "path_spec": {"parts": [{"leg_m": 0.2},
+                                    {"radius_m": 0.33, "angle_deg": 180.0,
+                                     "plane_deg": 0.0}],
+                          "length_m": 1.499}}
+
+
+def _bend_script(action="", body=None, stale=None):
+    """A page script with a fake /api/bend/preview and one action.
+
+    ``stale`` = {"newer": ..., "older": ...} releases two answers out of order:
+    the older one is let go only once the newer one is on its way, so a loaded
+    machine cannot decide the verdict (the discipline HORN-91 installed).
+    """
+    import json as _json
+
+    body = body if body is not None else _bend_body()
+    return _BEND_JS % (_json.dumps(body), _json.dumps(stale), action)
+
+
+_BEND_JS = """(function () {
+  var body = %s, stale = %s, calls = 0, releaseOlder = null;
+  function reply(payload) { return { ok: true, status: 200, json: function () {
+    return Promise.resolve(payload); } }; }
+  window.fetch = function (url, opts) {
+    url = String(url);
+    if (url.indexOf('/api/bend/preview') === 0) {
+      calls += 1;
+      if (stale && calls === 1) {
+        return new Promise(function (res) {
+          releaseOlder = function () { res(reply(stale.older)); };
+        });
+      }
+      if (stale) {
+        return Promise.resolve(reply(stale.newer)).then(function (r) {
+          setTimeout(function () { if (releaseOlder) { releaseOlder(); } }, 0);
+          return r;
+        });
+      }
+      return Promise.resolve(reply(body));
+    }
+    if (url.indexOf('/api/bend/save') === 0) {
+      var echo = document.createElement('div');
+      echo.id = 'bend-saved';
+      echo.textContent = (opts && opts.body) || '';
+      document.body.appendChild(echo);
+      return Promise.resolve(reply({ ok: true, definition: 'x.yaml' }));
+    }
+    return Promise.resolve({ ok: false, status: 404, json: function () {
+      return Promise.resolve({}); } });
+  };
+  %s
+}());"""
+
+
+def test_the_viewer_offers_the_bend_editor_and_draws_the_live_checks(
+        tmp_path, pipeline_run):
+    _skip_without_browser()
+    action = "window.HornflowBend.render(window.HornflowView);"
+    html = _render_with(tmp_path, _local_view(pipeline_run),
+                        _bend_script(action), at_end=True)
+    pane = _rendered_pane(_dom(html, tab="viewer", budget=15000), "pane-viewer")
+
+    assert 'class="bend-toolbar"' in pane
+    for label in ("Orbit", "Cutaway", "Dimensions", "Edit bends",
+                  "Start from", "Straight", ">J<", ">U<", ">S<"):
+        assert label in pane, label
+    assert 'class="bend-panel"' in pane
+    assert "Bend 1" in pane and "Angle" in pane and "Radius" in pane
+    assert "Live checks" in pane
+    assert "Area law along path" in pane and "within 0 %" in pane
+    assert "Wall clearance" in pane and "Self-intersection" in pane
+    assert "Bend reflection risk" in pane
+    assert "medium (1.5 to 3.0 is the band)" in pane
+    assert "1.30 x 1.60 x 0.80 m" in pane
+    assert "14 - about 48 kg" in pane
+    assert "needs a 3-D check" in pane
+    assert "Save as fold candidate" in pane
+    assert 'id="bend-done"' in _dom(html, tab="viewer", budget=15000)
+
+
+def test_bend_ignores_a_stale_answer(tmp_path, pipeline_run):
+    """Two drags, the older answer released last: the newer one stays painted."""
+    _skip_without_browser()
+    newer = _bend_body(panel_count=14, worst_risk="low")
+    older = _bend_body(panel_count=99, worst_risk="high")
+    action = ("window.HornflowBend.render(window.HornflowView);"
+              " window.HornflowBend.ask(true);"
+              " window.HornflowBend.ask(true);")
+    html = _render_with(tmp_path, _local_view(pipeline_run),
+                        _bend_script(action, stale={"newer": newer,
+                                                    "older": older}),
+                        at_end=True)
+    dom = _dom(html, tab="viewer", budget=15000)
+    pane = _rendered_pane(dom, "pane-viewer")
+
+    assert 'id="bend-done"' in dom, "the page never painted an answer"
+    assert "99 - about" not in pane, "the older answer overwrote the newer one"
+    assert "14 - about" in pane
+
+
+def test_bend_save_posts_the_path_and_the_run(tmp_path, pipeline_run):
+    _skip_without_browser()
+    action = ("window.HornflowBend.render(window.HornflowView);"
+              " window.HornflowBend.saveBend();")
+    dom = _dom(_render_with(tmp_path, _local_view(pipeline_run),
+                            _bend_script(action), at_end=True), tab="viewer",
+               budget=15000)
+    assert 'id="bend-saved"' in dom
+    assert "path_spec" in dom and "radius_m" in dom and "run_id" in dom

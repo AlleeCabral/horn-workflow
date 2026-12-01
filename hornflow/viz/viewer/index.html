@@ -122,6 +122,13 @@ function mountRoot(root) {
   document.getElementById('meta').textContent = meshes.length + ' parts';
 }
 
+// The bend editor (Phase 2 Task 2.6) draws into this scene.  It is exposed
+// rather than reached into from another file, and the editor treats it as
+// optional: the panel's numbers stand on their own when WebGL is absent.
+window.HornflowScene3D = { THREE: THREE, scene: scene, camera: camera,
+                           renderer: renderer, controls: controls,
+                           mount: mountRoot };
+
 new THREE.GLTFLoader().parse(b64ToArrayBuffer(B64),
   '', (gltf) => mountRoot(gltf.scene),
   (err) => { document.getElementById('info').textContent = 'GLB parse error: ' + err; });
@@ -193,5 +200,6 @@ addEventListener('resize', () => {
 <script src="ui/results.js"></script>
 <script src="ui/bench.js"></script>
 <script src="ui/diary.js"></script>
+<script src="ui/bend.js"></script>
 </body>
 </html>

@@ -1228,6 +1228,7 @@
     if (window.HornflowBench) { window.HornflowBench.render(
       document.getElementById('pane-bench'), view); }
     if (window.HornflowDiary) { window.HornflowDiary.render(view); }
+    if (window.HornflowBend) { window.HornflowBend.render(view); }
     syncScene();
     if (saved) { activate(saved); }
   }
@@ -1272,6 +1273,7 @@
   renderStrip();
   renderWorkflow();
   renderResults();
+  if (window.HornflowBend) { window.HornflowBend.render(view); }
   activate(defaultTab());
   wireDimensions();
   bootLive();
