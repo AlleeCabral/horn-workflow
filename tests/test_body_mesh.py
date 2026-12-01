@@ -71,6 +71,19 @@ def test_mouth_is_the_interface_variant():
     assert "mouth" not in open_end.physical.values()
 
 
+def test_exterior_body_is_the_open_thick_wall():
+    """Owner decision: inner and outer faces, a driven throat patch, an open mouth."""
+    candidate = _candidates()["straight"]
+    m = meshbuild.exterior_body_mesh(candidate, acoustic_wall_mm=80.0, k=2,
+                                     max_edge_m=0.30, stride=4)
+    assert set(m.physical.values()) == {"throat", "wall"}
+    assert m.meta["mouth"] == "open"
+    assert m.meta["acoustic_wall_m"] >= 0.3 * 0.30
+    report = mesh.mesh_report(m)
+    assert report["groups"]["throat"]["area_m2"] > 0.0
+    assert report["groups"]["wall"]["area_m2"] > 0.0
+
+
 def test_body_reports_its_wall_thickness_and_sections():
     candidate = _candidates()["u_fold"]
     m = meshbuild.body_mesh(candidate, wall_mm=15.0, k=2)

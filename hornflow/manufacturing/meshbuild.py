@@ -201,6 +201,57 @@ def body_mesh(candidate, wall_mm: float = 18.0, k: int = 4,
     return m
 
 
+def exterior_body_mesh(candidate, acoustic_wall_mm: float = 80.0, k: int = 4,
+                       max_edge_m: float = None, stride: int = 1) -> SurfaceMesh:
+    """The open thick-wall body for the exterior BEM (owner decision, 2026-12-01).
+
+    The horn bore is part of the exterior air: the boundary is the inner face,
+    the outer face and the throat rim (all rigid ``wall``), the mouth is open (no
+    surface), and the throat disk is the driven ``throat`` patch.  The acoustic
+    wall is thicker than the built one so the two faces are not nearly
+    coincident: the BEM near-singular integrals need about 0.3 x max_edge.
+    """
+    cl = candidate.centreline
+    sections = candidate.sections
+    stride = max(1, int(stride))
+    stations = list(range(0, len(sections), stride))
+    if stations[-1] != len(sections) - 1:
+        stations.append(len(sections) - 1)
+    kept = [sections[i] for i in stations]
+    widest = max(max(float(s.width), float(s.height)) for s in kept)
+    step = float(max_edge_m) * MESH_STEP_FRACTION if max_edge_m else 2.0 * widest / (4.0 * k)
+    if max_edge_m:
+        k = max(int(k), int(math.ceil(widest / step)))
+    thickness = max(float(acoustic_wall_mm) * 1e-3,
+                    (0.3 * float(max_edge_m)) if max_edge_m else 0.0)
+    n_ring = 4 * int(k)
+    verts: list = []
+    tris: list = []
+    inner, outer = [], []
+    for i in stations:
+        inner.append([_add_vertex(verts, p) for p in _ring3d(cl, i, sections[i], int(k), 0.0)])
+        outer.append([_add_vertex(verts, p)
+                      for p in _ring3d(cl, i, sections[i], int(k), thickness)])
+    for i in range(len(inner) - 1):
+        # out of the wall into the air: inner face inward, outer face outward
+        _add_ring_quads(verts, tris, inner[i], inner[i + 1], n_ring, 2, flip=False)
+        _add_ring_quads(verts, tris, outer[i], outer[i + 1], n_ring, 2, flip=True)
+    # throat disk, the driven patch (normal +t, into the bore).  The outer face
+    # starts at the same station but is not welded to it: sharing the rim with
+    # both faces made a non-manifold edge, and the single-layer needs a surface
+    # where every edge has two triangles.
+    _cap3d(verts, tris, inner[0], cl.points[stations[0]], 1, 1, flip=True)
+    m = SurfaceMesh()
+    m.nodes = verts
+    m.tris = tris
+    m.physical = {1: "throat", 2: "wall"}
+    m.meta = {"kind": "exterior-body", "wall_mm": float(acoustic_wall_mm),
+              "acoustic_wall_m": float(thickness), "sides_per_ring": int(k),
+              "stations": len(inner), "mesh_edge_m": float(max_edge_m or step),
+              "mouth": "open"}
+    return m
+
+
 def edge_manifold_report(m: SurfaceMesh) -> dict:
     """Watertightness: every edge must be shared by exactly two triangles."""
     from collections import Counter

@@ -62,7 +62,9 @@ def mesh_fingerprint(mesh, frequency: float, c: float) -> dict:
 def _space(mesh):
     api = _api()
     grid = grid_from_surface(mesh)
-    return api, grid, api.function_space(grid, "P", 1)
+    # an open body (the mouth has no surface) has boundary vertices; the P1
+    # space drops them by default, which would leave the edge unknown
+    return api, grid, api.function_space(grid, "P", 1, include_boundary_dofs=True)
 
 
 def _tag_values(mesh, values: dict) -> np.ndarray:
@@ -111,6 +113,57 @@ def exterior_pressure(mesh, *, frequency: float, c: float, rho: float,
     return np.conjugate(_potential(space, sigma, np.asarray(points, dtype=float), k))
 
 
+def _throat_patch(mesh, throat: str) -> tuple:
+    tag = mesh.tag_of(throat)
+    nodes = np.asarray(mesh.nodes, dtype=float)
+    ids = sorted({i for t in mesh.tris if t[3] == tag for i in t[:3]})
+    area = 0.0
+    for n0, n1, n2, t in mesh.tris:
+        if t != tag:
+            continue
+        area += 0.5 * float(np.linalg.norm(
+            np.cross(nodes[n1] - nodes[n0], nodes[n2] - nodes[n0])))
+    return ids, max(area, 1e-12)
+
+
+def _exterior_drive(mesh, frequency: float, rho: float, volume_velocity: float,
+                    throat: str) -> np.ndarray:
+    """Neumann data for unit volume velocity on the throat patch."""
+    ids, area = _throat_patch(mesh, throat)
+    normal_velocity = float(volume_velocity) / area
+    values = {name: 0.0 for name in mesh.physical.values()}
+    # bempp convention: dp/dn = +i w rho v_n; the patch normal points into the air
+    values[throat] = 1j * 2.0 * math.pi * frequency * rho * normal_velocity
+    return _tag_values(mesh, values)
+
+
+def exterior_throat_impedance(mesh, *, frequency: float, c: float, rho: float,
+                              volume_velocity: float = 1.0,
+                              throat: str = THROAT) -> complex:
+    """Mean throat pressure / volume velocity of the open thick-wall body.
+
+    The bore is part of the exterior domain; the throat disk is the driven
+    Neumann patch and the mouth is open.  Returned in HornFlow's convention.
+    """
+    k = 2.0 * math.pi * float(frequency) / float(c)
+    g = _exterior_drive(mesh, frequency, rho, volume_velocity, throat)
+    api, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
+    ids, _area = _throat_patch(mesh, throat)
+    nodes = np.asarray(mesh.nodes, dtype=float)
+    p = _potential(space, sigma, nodes[ids], k)
+    return complex(np.conjugate(np.mean(p)) / float(volume_velocity))
+
+
+def exterior_field(mesh, *, frequency: float, c: float, rho: float,
+                   volume_velocity: float = 1.0, points, throat: str = THROAT) -> np.ndarray:
+    """Pressure per unit throat volume velocity at ``points`` (HornFlow)."""
+    k = 2.0 * math.pi * float(frequency) / float(c)
+    g = _exterior_drive(mesh, frequency, rho, volume_velocity, throat)
+    _api_, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
+    p = _potential(space, sigma, np.asarray(points, dtype=float), k)
+    return np.conjugate(p) / float(volume_velocity)
+
+
 def interior_throat_impedance(mesh, *, frequency: float, c: float, rho: float,
                               velocity: float = 1.0, throat: str = THROAT,
                               probe: np.ndarray = None) -> complex:
@@ -146,10 +199,10 @@ class BemppSolver:
         self.params = params
 
     def solve(self, *, master, candidate, frequencies=None,
-              formulation: str = "interior-rigid", observation_points=None,
-              **_kw) -> SimulationRun:
-        from ...manufacturing.meshbuild import body_mesh
-        from ... import response
+              formulation: str = "exterior-open", observation_points=None,
+              acoustic_wall_mm: float = 80.0, **_kw) -> SimulationRun:
+        from ...manufacturing.meshbuild import exterior_body_mesh
+        from ... import response, theory
 
         sim = self.params.simulation
         f = np.asarray(frequencies if frequencies is not None
@@ -157,29 +210,39 @@ class BemppSolver:
         edge = sim.c / float(np.max(f)) / 6.0
         # about 24 stations: enough for lambda/6, small enough for 24 frequencies
         stride = max(1, len(candidate.sections) // 24)
-        mesh = body_mesh(candidate, wall_mm=18.0, k=4, max_edge_m=edge, stride=stride)
+        mesh = exterior_body_mesh(candidate, acoustic_wall_mm=acoustic_wall_mm, k=4,
+                                  max_edge_m=edge, stride=stride)
         fingerprint = mesh_fingerprint(mesh, float(np.max(f)), sim.c)
-        zt = np.array([interior_throat_impedance(mesh, frequency=float(fi), c=sim.c,
-                                                 rho=sim.rho) for fi in f], dtype=complex)
+        mouth = np.asarray(candidate.centreline.points[-1], dtype=float)
+        out = np.asarray(candidate.centreline.tangents[-1], dtype=float)
+        points = np.asarray(observation_points, dtype=float) if observation_points \
+            else (mouth + out * float(sim.observation_distance))[None, :]
+        zt = np.empty(len(f), dtype=complex)
+        p_per_u = np.empty((len(f), len(points)), dtype=complex)
+        for i, fi in enumerate(f):
+            zt[i] = exterior_throat_impedance(mesh, frequency=float(fi), c=sim.c, rho=sim.rho)
+            p_per_u[i] = exterior_field(mesh, frequency=float(fi), c=sim.c, rho=sim.rho,
+                                        points=points)
         # the driver network loaded by the 3-D throat impedance
         coupled = response.simulate(self.params, throat_impedance=zt)
+        u_throat = coupled.velocity * self.params.driver.Sd
+        p_obs = p_per_u * u_throat[:, None]
+        spl = 20.0 * np.log10(np.maximum(np.abs(p_obs[:, 0]), 1e-12) / theory.P_REF)
         return SimulationRun(
             candidate_id=candidate.fold_id, architecture_id=master.architecture_id,
             solver=self.name, solver_version=version(), fidelity=self.fidelity,
-            frequency_hz=f, drive_voltage_v=sim.voltage,
-            spl_db=np.asarray(coupled.spl, dtype=float),
+            frequency_hz=f, drive_voltage_v=sim.voltage, spl_db=spl,
             impedance_real_ohm=np.real(coupled.Ze), impedance_imag_ohm=np.imag(coupled.Ze),
             excursion_rms_m=np.abs(coupled.excursion),
             phase_deg=np.degrees(np.angle(coupled.Ze)),
-            z_throat=zt, p_obs=None, formulation=formulation,
-            radiation_condition="rigid mouth (interface coupling not solved)",
-            observation_points=list(observation_points or []),
+            z_throat=zt, p_obs=p_obs, formulation=formulation,
+            radiation_condition="free-standing, open mouth (exterior domain)",
+            observation_points=[list(map(float, q)) for q in points],
             c=sim.c, rho=sim.rho,
             settings_hash=hashlib.sha256(
-                f"{sim.c}|{sim.rho}|{sim.mouth_termination}|{formulation}".encode()).hexdigest(),
+                f"{sim.c}|{sim.rho}|{acoustic_wall_mm}|{formulation}".encode()).hexdigest(),
             **fingerprint,
-            warnings=["SPL and excursion come from the 1-D driver network loaded by the "
-                      "3-D throat impedance; the 3-D field at the observation points is "
-                      "not solved by the interior-rigid formulation"],
-            validity_flags={"z_throat": "3-D bempp", "spl": "1-D transfer, not 3-D"})
+            validity_flags={"z_throat": "3-D bempp mean throat pressure",
+                            "spl": "3-D field at the observation point",
+                            "acoustic_wall_mm": float(acoustic_wall_mm)})
 
