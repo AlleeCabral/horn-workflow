@@ -1077,7 +1077,7 @@ def annotations_for(state, *, units: str = "m") -> dict:
             "radius_m": b.get("radius_m"),
             "angle_deg": (b.get("angle_rad") or 0.0) * 180.0 / math.pi,
             "phase_skew_deg": b.get("phase_skew_deg"),
-            "reflection_risk": b.get("reflection_risk"),
+            "risk": b.get("risk"),
         })
     return {
         "units": units,
@@ -1116,7 +1116,7 @@ def _acoustics(state: dict) -> dict:
     and saying when only a 3-D check can price the bend, is the honest label.
     ``needs_3d`` stays true until the run has a measured 3-D difference.
     """
-    from ..fold.live import RISK_ORDER
+    from ..fold.bends import RISK_ORDER
 
     folds = state.get("fold_candidates") or []
     chosen_id = (state.get("validation") or {}).get("fold_id")
@@ -1126,18 +1126,30 @@ def _acoustics(state: dict) -> dict:
     chosen = chosen or {}
     bends = chosen.get("bends") or []
     bent = bool(bends)
-    worst = ((chosen.get("metadata") or {}).get("live") or {}).get("worst_risk")
-    if worst is None and bends:
-        worst = "medium" if len(bends) else "low"
+    # One word per bend, and the view reads that word and nothing else: the
+    # radius ratio, the phase skew and the transverse mode are already merged
+    # into it by the model (plan task 0.1).
+    worst = None
+    for bend in bends:
+        name = bend.get("risk")
+        if name not in RISK_ORDER:
+            # A stored bend from before the model carried one word is treated as
+            # medium, never as low: the run cannot show a risk it never measured.
+            worst = "medium"
+            break
+        if worst is None or RISK_ORDER[name] > RISK_ORDER[worst]:
+            worst = name
     measured = ((((state.get("validation") or {}).get("bem_manual") or {})
                  .get("metrics") or {}).get("worst_diff_db"))
     needs_3d = bool(bent and RISK_ORDER.get(worst, 2) >= 1 and measured is None)
     reason = None
     if needs_3d:
         first = bends[0]
-        reason = (f"bend 1 is {worst} risk (radius {float(first.get('radius_m') or 0):.2f} m "
-                  "against the duct's hydraulic radius); only a 3-D check can say "
-                  "what it costs")
+        why = next((r.get("text") for r in (first.get("risk_reasons") or [])
+                    if r.get("band") == worst), None)
+        reason = (f"bend 1 is {worst} risk ({why}); only a 3-D check can say what "
+                  "it costs" if why else
+                  f"bend 1 is {worst} risk; only a 3-D check can say what it costs")
     return {"bent": bent,
             "label": "unchanged by bending (1-D model)" if bent else None,
             "needs_3d": needs_3d,

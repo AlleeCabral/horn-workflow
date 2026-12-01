@@ -1525,7 +1525,7 @@ def test_the_viewer_offers_the_bend_editor_and_draws_the_live_checks(
     assert "Live checks" in pane
     assert "Area law along path" in pane and "within 0 %" in pane
     assert "Wall clearance" in pane and "Self-intersection" in pane
-    assert "Bend reflection risk" in pane
+    assert "Bend risk" in pane
     assert "medium (1.5 to 3.0 is the band)" in pane
     assert "1.30 x 1.60 x 0.80 m" in pane
     assert "14 - about 48 kg" in pane

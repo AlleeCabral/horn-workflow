@@ -115,10 +115,49 @@ def test_selection_names_the_depth_budget_when_no_fold_fits():
     assert choice["considered"][0]["fits_depth"] is False
 
 
-def test_d3_changes_the_jbl_fold_choice():
-    """D3 moves the JBL baseline from the most compact fold to the lowest risk.
+def test_one_bend_risk_word_in_the_fold_choice_and_the_report():
+    """A bend carries one risk word, and the choice and the report read that one.
 
-    The assertion carries the numbers so a failure says which fold won and why.
+    The two screens before this had two bands: the live check banded the radius
+    against the duct's hydraulic radius, the bend itself banded the phase skew and
+    the transverse mode.  A run could name one word and the report another, so
+    the model now computes both bands into ``Bend.risk`` and lists why.
+    """
+    _, master = _master()
+    candidates = []
+    for generator in fold.generators():
+        candidates.extend(generator.generate(master, LIMITS))
+    choice = fold.choose_fold([c for c in candidates if c.valid], LIMITS)
+    chosen = choice["chosen"]
+
+    worst = max((b.risk for b in chosen.bends),
+                key=lambda name: fold.live.RISK_ORDER[name], default="low")
+    assert choice["worst_risk"] == worst
+    for bend in chosen.bends:
+        assert bend.risk in {"low", "medium", "high"}
+        kinds = {reason["kind"] for reason in bend.risk_reasons}
+        assert kinds == {"radius_ratio", "phase_skew", "transverse_mode"}
+        bands = {reason["kind"]: reason["band"] for reason in bend.risk_reasons}
+        assert max(bands.values(), key=lambda r: fold.live.RISK_ORDER[r]) == bend.risk
+
+    from hornflow.reporting import markdown
+
+    text = markdown._render_sections({"best_folded": chosen,
+                                      "fold_candidates": [chosen],
+                                      "master": master})
+    table = text.split("## 10. Bend-analysis table", 1)[1].split("\n## ", 1)[0]
+    for bend in chosen.bends:
+        assert f"| {bend.risk} |" in table, table
+
+
+def test_d3_pins_the_jbl_fold_choice():
+    """D3's winner on the JBL run, with the reason it won.
+
+    At 200 Hz every folded candidate is high risk (the horn is 1.6 m wide, so a
+    90 deg turn already carries more than 90 deg of phase skew), so the risk word
+    cannot separate them and compactness decides.  The id is pinned so a silent
+    change of rule fails here.  ``test_a_low_risk_fold_beats_a_better_packing_one``
+    proves the risk word does decide when it can.
     """
     _, master = _master()
     candidates = []
@@ -127,14 +166,43 @@ def test_d3_changes_the_jbl_fold_choice():
     valid = [c for c in candidates if c.valid]
 
     choice = fold.choose_fold(valid, LIMITS)
-    most_compact = max(valid, key=lambda c: c.packaging["eta_pack"])
 
     chosen = choice["chosen"]
     reason = (f"{chosen.family} ({chosen.fold_id}) worst risk "
-              f"{choice['worst_risk']}; most compact was {most_compact.family} "
-              f"({most_compact.fold_id}); considered: {choice['considered']}")
-    assert chosen.fold_id == choice["fold_id"], reason
-    assert choice["worst_risk"] in fold.live.RISK_ORDER, reason
+              f"{choice['worst_risk']}; considered: {choice['considered']}")
+    assert chosen.fold_id == "u_fold-r0.33-175-bd34", reason
+    assert choice["fold_id"] == chosen.fold_id, reason
+    assert chosen.family != "straight", reason
+    assert choice["worst_risk"] == "high", reason
+    # Every fold is high, so the compactness tie-break is what separates them.
+    assert choice["tie"] is False, reason
+    assert choice["eta_pack"] == max(row["eta_pack"] for row in choice["considered"]
+                                     if row["family"] != "straight"), reason
     assert choice["beaten"], reason
-    # D3 is only a change if it picks a different fold from the compact one.
+
+
+def test_a_low_risk_fold_beats_a_better_packing_one():
+    """D3 ranks the bend's risk word before compactness.
+
+    At 20 Hz the phase skew no longer saturates, so the radii separate: the J
+    fold at 0.64 m is low risk and the more compact U fold is medium, and D3
+    takes the low risk one.
+    """
+    _, master = _master()
+    low_band = dict(LIMITS, f_passband_max=20.0)
+    candidates = []
+    for generator in fold.generators():
+        candidates.extend(generator.generate(master, low_band))
+    valid = [c for c in candidates if c.valid]
+    most_compact = max((c for c in valid if c.bends),
+                       key=lambda c: c.packaging["eta_pack"])
+
+    choice = fold.choose_fold(valid, low_band)
+
+    chosen = choice["chosen"]
+    reason = (f"{chosen.family} ({chosen.fold_id}) worst risk "
+              f"{choice['worst_risk']}; most compact: {most_compact.family} "
+              f"({most_compact.fold_id}); considered: {choice['considered']}")
+    assert choice["worst_risk"] == "low", reason
     assert chosen.fold_id != most_compact.fold_id, reason
+    assert chosen.packaging["eta_pack"] < most_compact.packaging["eta_pack"], reason

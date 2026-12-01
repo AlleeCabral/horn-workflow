@@ -33,7 +33,8 @@ class Bend:
     path_diff_m: float      # inner vs outer path difference = width * angle
     phase_skew_deg: float   # screening phase skew at the passband maximum
     transverse_mode_hz: float
-    reflection_risk: str = "low"     # low | medium | high
+    risk: str = "low"                # low | medium | high, the strictest band
+    risk_reasons: list = field(default_factory=list)  # one entry per band driver
     construction: str = "smooth"     # smooth | faceted
 
     def to_dict(self) -> dict:
