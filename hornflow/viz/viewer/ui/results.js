@@ -53,7 +53,10 @@
         el('div', { class: 'tile-label', text: item.label || '' }),
         el('div', { class: 'tile-value', text: missing ? (item.text || 'n/a')
                                                        : num(item.value, 1) }),
-        el('div', { class: 'tile-unit', text: item.unit || '' }),
+        // A missing value is not a number, so it carries no unit line either:
+        // "Not run yet" over a "dB" reads as a level that was measured at zero
+        // (HORN-104).
+        missing ? null : el('div', { class: 'tile-unit', text: item.unit || '' }),
         item.badge ? el('span', { class: 'chip ' + evidenceClass(item.evidence),
                                   text: item.badge }) : null,
         el('div', { class: 'muted', text: item.detail || '' })

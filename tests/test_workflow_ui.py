@@ -705,6 +705,24 @@ def test_results_shows_no_acoustic_winner_verbatim(tmp_path):
     assert "No acoustic winner" in pane
 
 
+def test_a_tile_that_did_not_run_carries_no_unit(tmp_path, pipeline_run):
+    """HORN-104: "Not run yet" sat over a "dB".
+
+    A value that does not exist is not a number, so it gets no unit and no badge;
+    a tile that does have a value keeps both.  The count is the assertion: one
+    `tile-unit` per tile whose value exists.
+    """
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    valued = [item for item in view["headline"] if item["value"] is not None]
+    assert len(valued) < len(view["headline"]), "no unperformed check to look at"
+    pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
+
+    assert "Not run yet" in pane
+    assert pane.count('class="tile-unit"') == len(valued)
+    assert 'class="tile-unit">dB<' in pane
+
+
 def test_headline_badges_match_view_evidence(tmp_path, pipeline_run):
     _skip_without_browser()
     view = _pipeline_view(pipeline_run)
