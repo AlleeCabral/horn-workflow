@@ -133,15 +133,21 @@ def wall_sensitivity(frequencies, *, walls=WALLS_MM, sides: int = 8,
 
 
 def verdict(rows: list[dict]) -> str:
-    """The D1 solver check, as the ADR fixes it: 1 to 2 dB is a pass."""
+    """The best ratio, read against the ADR's 1 to 2 dB band.
+
+    This is the convergence trend against the 1-D reference, not the D1 solver
+    check (which is 3-D against AKABAK on the 24 frequencies); the two numbers are
+    near enough in size that the band is stated here.
+    """
     if not rows:
         return "no rows"
     best = min(row["db"] for row in rows)
     if best < D1_LOW_DB:
-        return f"{best:.2f} dB: below the D1 floor, the meshes are too coarse to tell"
+        return (f"{best:.2f} dB: tighter than the {D1_LOW_DB:g} dB floor, check the "
+                "reference is like for like")
     if best <= D1_HIGH_DB:
-        return f"{best:.2f} dB: inside D1 ({D1_LOW_DB:g} to {D1_HIGH_DB:g} dB)"
-    return f"{best:.2f} dB: outside D1 ({D1_LOW_DB:g} to {D1_HIGH_DB:g} dB)"
+        return f"{best:.2f} dB: inside the {D1_LOW_DB:g} to {D1_HIGH_DB:g} dB band"
+    return f"{best:.2f} dB: outside the {D1_LOW_DB:g} to {D1_HIGH_DB:g} dB band"
 
 
 def _table(rows: list[dict], columns: list[str]) -> str:
@@ -174,14 +180,19 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("choose --convergence or --wall-sensitivity")
 
     if args.convergence:
-        rows = convergence(args.frequency,
-                           [int(n) for n in args.sides.split(",") if n.strip()])
+        levels = [int(n) for n in args.sides.split(",") if n.strip()]
+        rows = []
+        if not args.json:
+            print(f"convergence at {args.frequency:g} Hz")
+        for level in levels:
+            measured = convergence(args.frequency, [level])
+            rows.extend(measured)
+            if not args.json:
+                print(_table(measured, ["sides", "elements", "seconds", "ratio", "db"]))
+                sys.stdout.flush()
         if args.json:
             print(json.dumps(rows, indent=2))
-        else:
-            print(f"convergence at {args.frequency:g} Hz")
-            print(_table(rows, ["sides", "elements", "seconds", "ratio", "db"]))
-        print("D1 solver check: " + verdict(rows))
+        print("convergence band: " + verdict(rows))
     if args.wall_sensitivity:
         frequencies = [float(f) for f in args.frequencies.split(",") if f.strip()]
         rows = wall_sensitivity(frequencies)

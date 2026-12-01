@@ -361,15 +361,26 @@ near-singular integrals need the inner and outer faces separated by at least abo
 `meta["acoustic_wall_m"]`; the sensitivity check (80 against 120 mm, SPL difference under
 0.5 dB at three frequencies) is the evidence that the choice does not move the answer.
 
-**Convergence measured so far (straight JBL cavity, 60 Hz, single-layer exterior).**
-Webster's throat impedance is `568.7 + 5314.9 j`. The open thick-wall mesh gives
-`|Z| / |Z_Webster|` = 2.98 at 1 548 triangles, 1.73 at 4 316 and 1.31 at 11 084, with the
-manifold mesh (the outer face is not welded to the throat rim). The trend is the right
-way, so this is discretisation, not a sign or convention error (the sphere pins those).
-The lambda/6 against lambda/10 study at 200 Hz has not been run, and neither has the
-24-frequency comparison against `Rad1_23Sept26`, the negative controls, the 1 Hz sweep,
-or the 80/120 mm sensitivity. **No D1 value is claimed and no `BEM_VALIDATED` state is
-written.**
+**Convergence measured (straight JBL cavity, 60 Hz, single-layer exterior).**
+Against the 1-D Webster throat impedance of the same design with the configured mouth
+termination, which is the like-for-like reference:
+
+| sides per ring | elements | seconds | |Z| / |Z_1D| | dB |
+|---|---|---|---|---|
+| 4 | 5 104 | 101 | 1.128 | 1.05 |
+| 8 | 10 208 | 127 | 1.146 | 1.18 |
+
+The ratio is flat between the two levels, so the remaining decibel is the difference
+between the 1-D and 3-D models, not discretisation. The earlier comparison against the
+rigid-mouth Webster value (`568.7 + 5314.9 j`) read 2.98, 1.73 and 1.31 at 1 548, 4 316
+and 11 084 triangles; that reference omits the mouth radiation, so it is not like for
+like and must not be quoted as the solver check.
+`python3 -m hornflow.bem_validate --convergence` reproduces the table above, one row per
+level, and `--wall-sensitivity` prints the 80 against 120 mm difference.
+
+**Still not run.** The 24 `Rad1_23Sept26` frequencies against AKABAK, the two negative
+controls, the 80/120 mm sensitivity numbers and the 1 Hz sweep. **No D1 value is claimed
+and no `BEM_VALIDATED` state is written.**
 
 **Status.** Accepted and implemented; the validation evidence is the next Batch B step.
 The phase does not loosen the 1 to 2 dB D1 target.

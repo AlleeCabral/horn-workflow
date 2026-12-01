@@ -44,8 +44,8 @@ def test_convergence_reports_elements_seconds_and_the_ratio_per_level():
 
 
 def test_the_verdict_reads_the_best_row_against_d1():
-    assert "inside D1" in bem_validate.verdict([{"db": 3.0}, {"db": 1.5}])
-    assert "outside D1" in bem_validate.verdict([{"db": 3.0}, {"db": 2.4}])
+    assert "inside the" in bem_validate.verdict([{"db": 3.0}, {"db": 1.5}])
+    assert "outside the" in bem_validate.verdict([{"db": 3.0}, {"db": 2.4}])
 
 
 def test_wall_sensitivity_reports_both_differences():
