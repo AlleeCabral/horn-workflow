@@ -140,6 +140,40 @@ def test_overlay_returns_one_series_per_run(diary_root):
         assert series["evidence"] == "ONE_DIMENSIONAL_SIMULATION"
 
 
+def test_the_overlay_names_its_axes_and_the_drive_it_was_drawn_at(diary_root):
+    """A level with no conditions is a number without a meaning.
+
+    The timeline rows report each run at its own simulation level (2.83 V); the
+    overlay is drawn at the gate voltage, so it has to say which one it is
+    (HORN-102, whole-phase review item 4).
+    """
+    out = diary.overlay(diary_root, _ids(diary_root))
+    assert out["x_label"] == "Frequency (Hz)"
+    assert out["y_label"] == "Level (dB)"
+    assert out["title"].startswith("Level at ")
+    assert "V rms" in out["title"] and ", 1 m" in out["title"]
+    for series in out["series"]:
+        assert series["label"], series
+        assert series["drive_vrms"] is not None
+        assert series["distance_m"] == 1.0
+
+
+def test_an_overlay_of_two_drives_names_both(diary_root, tmp_path):
+    root, run_id = _note_run(diary_root, tmp_path)
+    louder = root / "run_29990104T000000+0000_louder"
+    shutil.copytree(root / run_id, louder)
+    raw = json.loads((louder / "state.json").read_text(encoding="utf-8"))
+    gate = float(raw["validation"]["excursion"]["drive_vrms"])
+    raw["validation"]["excursion"]["drive_vrms"] = gate * 2.0
+    (louder / "state.json").write_text(json.dumps(raw), encoding="utf-8")
+
+    out = diary.overlay(root, [run_id, louder.name])
+
+    assert f"{gate:.4g} V rms" in out["title"]
+    assert f"{gate * 2.0:.4g} V rms" in out["title"]
+    assert " and " in out["title"]
+
+
 def test_overlay_refuses_mismatched_grids(diary_root, tmp_path):
     short, long = _ids(diary_root)
     root = tmp_path / "runs"
