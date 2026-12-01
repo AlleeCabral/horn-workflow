@@ -11,6 +11,8 @@ author before the push.
 
 What it does: every test function this branch adds runs with the non-test files put
 back at the merge base. Tests that fail are the proof. Tests that pass are printed.
+Tests that skip did not run, so they are printed too and fail the run: a DOM test
+that skips because no browser is on PATH proves nothing (HORN-100).
 
     tools/revert_proof.py                  against origin/main, else main
     tools/revert_proof.py --base main
@@ -39,6 +41,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 CODE = (".py", ".js", ".css", ".html", ".yaml", ".yml", ".json", ".sh")
 ADDED_TEST = re.compile(r"^\+(async\s+)?def (test_\w+)")
@@ -203,8 +206,41 @@ def _only_collected(root: Path, nodes: list[str]) -> list[str]:
     return kept
 
 
+def _junit_names(node: str) -> tuple[str, str]:
+    """The ``(classname, name)`` pytest writes in its junit report for a node id."""
+    path, _, rest = node.partition("::")
+    parts = [part for part in rest.split("::") if part]
+    classname = path[:-3].replace("/", ".") if path.endswith(".py") else path
+    if len(parts) > 1:
+        classname = ".".join([classname, *parts[:-1]])
+    return classname, (parts[-1] if parts else "")
+
+
+def _skips_from_junit(report: Path, nodes: list[str]) -> set[str]:
+    """The candidates whose outcome was SKIPPED, by node id.
+
+    A skip is not evidence that the change was unnecessary: the target never ran
+    without it.  The tool used to read only FAILED lines, so a skip in a file
+    that also failed was counted as a pass (HORN-100).  The report is pytest's
+    own, so a name that merely looks like a test cannot be mistaken for one.
+    """
+    wanted = {_junit_names(node): node for node in nodes}
+    found: set[str] = set()
+    try:
+        tree = ElementTree.parse(report)
+    except (OSError, ElementTree.ParseError):
+        return found
+    for case in tree.iter("testcase"):
+        if case.find("skipped") is None:
+            continue
+        node = wanted.get((case.get("classname") or "", case.get("name") or ""))
+        if node is not None:
+            found.add(node)
+    return found
+
+
 def _run_under_pytest(root: Path, nodes: list[str],
-                      files: list[str]) -> tuple[set[str], set[str]]:
+                      files: list[str]) -> tuple[set[str], set[str], set[str]]:
     """Run one pytest invocation per test file; return what failed, by id and by file.
 
     One invocation for everything would hide the rest: a module that cannot import
@@ -213,20 +249,26 @@ def _run_under_pytest(root: Path, nodes: list[str],
     """
     failed: set[str] = set()
     failed_files: set[str] = set()
+    skipped: set[str] = set()
     groups: dict[str, list[str]] = {}
     for node in nodes:
         groups.setdefault(node.split("::")[0], []).append(node)
     for name in files:
         groups.setdefault(name, [])
     for name, group in groups.items():
+        report = Path(tempfile.mkdtemp(prefix="revert-proof-xml-")) / "report.xml"
         run = subprocess.run([sys.executable, "-m", "pytest", *(group or [name]),
-                              "-q", "--tb=no", "-p", "no:cacheprovider"],
+                              "-q", "--tb=no", "-rs", "-p", "no:cacheprovider",
+                              f"--junitxml={report}"],
                              cwd=root, capture_output=True, text=True)
         found = {where for _, where in RESULT.findall(run.stdout)}
         failed |= found
         if run.returncode != 0:
             failed_files |= {where.split("::")[0] for where in found} or {name}
-    return failed, failed_files
+        skipped |= _skips_from_junit(report, group)
+        report.unlink(missing_ok=True)
+        report.parent.rmdir()
+    return failed, failed_files, skipped
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -266,20 +308,26 @@ def main(argv: list[str] | None = None) -> int:
     backup = revert(root, base, files_to_revert)
     install_signal_handlers(root, files_to_revert, backup)
     try:
-        failed, failed_files = _run_under_pytest(root, nodes, files)
+        failed, failed_files, skipped_nodes = _run_under_pytest(root, nodes, files)
     finally:
         restore(root, files_to_revert, backup)
 
+    did_not_run = [node for node in nodes if node in skipped_nodes]
     suspects = [node for node in nodes
-                if node not in failed and node.split("::")[0] not in failed_files]
+                if node not in failed and node.split("::")[0] not in failed_files
+                and node not in skipped_nodes]
     suspects += [name for name in files if name not in failed_files]
 
-    if not suspects:
+    if not suspects and not did_not_run:
         print(f"revert_proof: ok, all {len(targets)} failed without the change")
         return 0
-    print(f"revert_proof: {len(suspects)} of {len(targets)} passed without the change:")
-    for name in suspects:
-        print(f"  {name}")
+    if did_not_run:
+        for name in did_not_run:
+            print(f"revert_proof: test {name} did not run without the change")
+    if suspects:
+        print(f"revert_proof: {len(suspects)} of {len(targets)} passed without the change:")
+        for name in suspects:
+            print(f"  {name}")
     return 1
 
 

@@ -93,6 +93,29 @@ def test_a_test_that_passes_anyway_is_named(tmp_path):
     assert (repo / "tiny.py").read_text(encoding="utf-8") == "def value():\n    return 2\n"
 
 
+def test_a_skipped_target_test_is_not_a_proof(tmp_path):
+    """A skip is not evidence: the target never ran without the change.
+
+    The skipping test shares a file with one that does fail, which is how a skip
+    used to be counted as a pass: the file landed in the failed set, so the node
+    itself was never looked at (HORN-100, Phase 1 ledger ruling 4).
+    """
+    repo = _repo(tmp_path)
+    _append(repo, "\ndef test_it_is_two():\n    assert value() == 2\n"
+                  "\n\ndef test_needs_a_browser():\n"
+                  "    import pytest\n"
+                  "    pytest.skip('no browser on PATH')\n"
+                  "    assert value() == 2\n")
+    _commit(repo, "HORN-2 test: one real proof and one skip")
+
+    result = _prove(repo)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "did not run without the change" in result.stdout
+    assert "tests/test_tiny.py::test_needs_a_browser" in result.stdout
+    assert (repo / "tiny.py").read_text(encoding="utf-8") == "def value():\n    return 2\n"
+
+
 def test_a_branch_behind_main_reverts_only_its_own_files(tmp_path):
     """main has moved on; a file only main touched is not this branch's change."""
     repo = _repo(tmp_path)
