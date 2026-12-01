@@ -51,6 +51,34 @@ def test_text_and_muted_read_at_least_4_5_to_1_on_bg_and_panel():
             assert ratio >= 4.5, (foreground, background, round(ratio, 2))
 
 
+def test_the_pairs_the_page_uses_as_text_are_readable():
+    """The three pairs HORN-88 found untested: muted on panel-2, the ink on the
+    accent button, and ghost text on the ok-soft chip."""
+    tokens = _tokens()
+    for foreground, background in (("muted", "panel-2"), ("accent-ink", "accent"),
+                                   ("ghost", "ok-soft")):
+        ratio = _contrast(tokens[foreground], tokens[background])
+        assert ratio >= 4.5, (foreground, background, round(ratio, 2))
+
+
+def test_no_colour_literal_outside_the_token_block_includes_rgba():
+    """HORN-88: `rgba(20,22,26,.82)` sat in a rule. Every colour is a token."""
+    css = (VIEWER / "ui" / "app.css").read_text(encoding="utf-8")
+    outside = css.split(":root {", 1)[1].split("}", 1)[1]
+    assert not re.search(r"rgba?\(", outside)
+
+
+def test_no_chart_rule_is_declared_twice():
+    """HORN-88: two chart blocks, the second silently overriding the first."""
+    css = (VIEWER / "ui" / "app.css").read_text(encoding="utf-8")
+    outside = css.split(":root {", 1)[1].split("}", 1)[1]
+    for selector in (".chart-axis", ".chart-tick", ".chart-label", ".chart-band",
+                     ".chart-line.model", ".chart-line.highpass", ".chart-line.ghost",
+                     ".chart-hline.xmax", ".chart-box"):
+        found = re.findall(r"^" + re.escape(selector) + r"\s*\{", outside, re.M)
+        assert len(found) == 1, (selector, len(found))
+
+
 def test_the_fonts_are_vendored_with_their_licences():
     fonts = VIEWER / "ui" / "fonts"
     assert (fonts / "inter-latin.woff2").stat().st_size > 10_000

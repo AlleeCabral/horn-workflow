@@ -854,6 +854,20 @@ def test_bench_shows_the_mouth_area_readout(tmp_path, pipeline_run):
     assert "mouth area 1452 cm2" in pane
 
 
+def test_bench_says_when_the_mouth_area_cannot_be_built(tmp_path, pipeline_run):
+    """HORN-88: the readout vanished without a word when the model could not derive
+    the mouth area from the inputs."""
+    _skip_without_browser()
+    body = _preview_body(118.0)
+    body["derived"] = {"mouth_area_cm2": None, "length_mm": 1500.0,
+                       "outside_size_m": None}
+    script = _bench_fetch_script(body, action=DRAG_LENGTH, when=None)
+    pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
+                                           script, at_end=True), tab="bench"),
+                          "pane-bench")
+    assert "Mouth area cannot be built from these inputs." in pane
+
+
 def test_bench_resets_overrides_and_the_preview_on_a_run_change(tmp_path,
                                                                pipeline_run):
     _skip_without_browser()
