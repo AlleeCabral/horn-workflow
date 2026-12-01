@@ -773,7 +773,9 @@ def _preview_body(mean):
         "headline": [{"label": "mean level in the band", "value": mean,
                       "unit": "dB", "badge": "1-D model",
                       "evidence": "ONE_DIMENSIONAL_SIMULATION"}],
-        "derived": {"mouth_area_cm2": 1452.0, "length_mm": 1500.0,
+        "derived": {"mouth_area_cm2": 1452.0, "mouth_area_m2": 0.1452,
+                    "mouth_area_buildable": True, "mouth_area_note": None,
+                    "length_mm": 1500.0,
                     "outside_size_m": None},
         "evidence": "ONE_DIMENSIONAL_SIMULATION",
         "elapsed_ms": 5.0, "overrides": {},
@@ -878,17 +880,36 @@ def test_bench_shows_the_mouth_area_readout(tmp_path, pipeline_run):
 
 
 def test_bench_says_when_the_mouth_area_cannot_be_built(tmp_path, pipeline_run):
-    """HORN-88: the readout vanished without a word when the model could not derive
-    the mouth area from the inputs."""
+    """HORN-88 and HORN-103: the readout vanishes without a word, or the model's
+    own sentence says it cannot be built."""
     _skip_without_browser()
     body = _preview_body(118.0)
-    body["derived"] = {"mouth_area_cm2": None, "length_mm": 1500.0,
-                       "outside_size_m": None}
+    body["derived"] = {"mouth_area_cm2": None, "mouth_area_m2": None,
+                       "mouth_area_buildable": False,
+                       "mouth_area_note": ("unbuildable: these inputs give no "
+                                           "positive mouth radius"),
+                       "length_mm": 1500.0, "outside_size_m": None}
     script = _bench_fetch_script(body, action=DRAG_LENGTH, when=None)
     pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
                                            script, at_end=True), tab="bench"),
                           "pane-bench")
-    assert "Mouth area cannot be built from these inputs." in pane
+    assert ("unbuildable: these inputs give no positive mouth radius") in pane
+
+
+def test_bench_shows_the_mouth_area_in_m2_above_one_square_metre(tmp_path,
+                                                                pipeline_run):
+    """The UI skill: areas read in m2 above 1 m2, cm2 below it (HORN-103)."""
+    _skip_without_browser()
+    body = _preview_body(118.0)
+    body["derived"] = {"mouth_area_cm2": 14520.0, "mouth_area_m2": 1.452,
+                       "mouth_area_buildable": True, "mouth_area_note": None,
+                       "length_mm": 1500.0, "outside_size_m": None}
+    script = _bench_fetch_script(body, action=DRAG_LENGTH, when=None)
+    pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
+                                           script, at_end=True), tab="bench"),
+                          "pane-bench")
+    assert "mouth area 1.45 m2" in pane
+    assert "14520 cm2" not in pane
 
 
 def test_bench_resets_overrides_and_the_preview_on_a_run_change(tmp_path,
