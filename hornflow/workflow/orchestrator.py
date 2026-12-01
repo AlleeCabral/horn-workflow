@@ -321,6 +321,7 @@ class Pipeline:
             cand.fits_depth = fits
         self.state.fold_candidates = [c.to_dict() for c in self.fold_candidates]
         valid = [c for c in self.fold_candidates if c.valid and c.fits_depth]
+        reasons = [w for c in self.fold_candidates for w in c.warnings]
         if not valid:
             from ..domain.failures import StageFailure
             if depth_mm is not None and any(c.valid for c in self.fold_candidates):
@@ -334,7 +335,11 @@ class Pipeline:
                               "n_candidates": len(self.fold_candidates)})
             return StageFailure(
                 stage=Stage.FOLD_GEOMETRY_VALIDATION.value, category="GEOMETRY",
-                failed_checks=["no valid fold preserves area law and clearances"],
+                # The candidates' own reasons, so a pinched bend reads as
+                # "area_law_rms 0.412: at s=..." rather than as a generic
+                # sentence about area law and clearances (HORN-92).
+                failed_checks=(reasons[:3]
+                               or ["no valid fold preserves area law and clearances"]),
                 recoverable=False,
                 recommended_upstream_revision="relax min_bend_radius or fold count",
                 evidence={"n_candidates": len(self.fold_candidates)})
