@@ -292,4 +292,9 @@ locks, counts, one open stage), a static renderer contract, and six DOM tests
 against a real browser-rendered document via `chrome --dump-dom`. Screenshots at
 five widths in `docs/ui/`.
 
+**Amended 2026-12-01 (D12).** HornFlow is a desktop tool: 375 px is no longer designed,
+tested or screenshotted. `docs/ui/workflow-before-375px.png` and
+`workflow-after-375px.png` stay as the evidence above; `tools/shoot_ui.sh` shoots 1280,
+1440 and 1920 px.
+
 peak travel does not **must** fail.
