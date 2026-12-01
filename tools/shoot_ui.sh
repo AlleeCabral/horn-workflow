@@ -12,14 +12,14 @@
 # Environment:
 #   RUN_DIR  reuse an existing run instead of making one
 #   TABS     tabs to shoot, default "bench diary"
-#   WIDTHS   widths to shoot, default "375 768 1280 1440 1920"
+#   WIDTHS   widths to shoot, default "1280 1440 1920" (desktop only, D12)
 #   HEIGHT, CHROME, PYTHON as before
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PY="${PYTHON:-$ROOT/.venv/bin/python3}"
 OUT="${1:-/tmp/hf_ui_shots}"
 TABS="${TABS:-bench diary}"
-WIDTHS="${WIDTHS:-375 768 1280 1440 1920}"
+WIDTHS="${WIDTHS:-1280 1440 1920}"
 HEIGHT="${HEIGHT:-2400}"
 CHROME="${CHROME:-google-chrome}"
 LOG="$(mktemp)"

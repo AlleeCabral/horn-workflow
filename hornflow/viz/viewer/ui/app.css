@@ -265,7 +265,7 @@ table.tbl th, table.tbl td { text-align: left; padding: 4px 8px;
                              border-bottom: 1px solid var(--border); }
 table.tbl th { color: var(--muted); font-weight: 500; }
 code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-/* the copy command must wrap, not force a horizontal scrollbar at 375 px */
+/* the copy command must wrap, never force a horizontal scrollbar */
 pre.cmd { background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px;
           padding: 8px 10px; margin: 6px 0 0;
           white-space: pre-wrap; overflow-wrap: anywhere; }

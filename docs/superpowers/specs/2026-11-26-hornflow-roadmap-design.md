@@ -186,6 +186,15 @@ D11 Usage: HornFlow is a desk tool for planning and building the horn. It is not
 
 Applied in: Phase 3 Task 3.0 (packaging), Phase 4 Task 4.10 (event paperwork).
 
+### D12. Desktop only (HORN-101)
+
+HornFlow is a desk tool: it is used at a desk, with a keyboard and a large screen. It is
+designed, tested and screenshotted at 1280, 1440 and 1920 px, and there is no phone or
+tablet layout. The two 375 px Workflow images stay in `docs/ui/` as the evidence that
+ADR-0013 rests on; every other narrow screenshot is removed.
+
+Applied in: the Phase 1 close (HORN-101), and every later UI task.
+
 ## What is left to the builder
 
 - Exact UI layout of the bench, diary and bending editor, within the existing tab shell (`hornflow/viz/viewer/index.html`, `ui/app.js`).

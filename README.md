@@ -7,11 +7,12 @@ number can be trusted. It then writes the report, the 3-D view and the build fil
 It is a Python tool with a local web page, it runs on your machine and offline,
 and every run stays in its own folder that you can read, copy or archive.
 
-![The Bench tab in the local app, wide](docs/ui/bench-1440px.png)
-![The Diary tab on a phone width](docs/ui/diary-375px.png)
+![The Bench tab in the local app](docs/ui/bench-1440px.png)
+![The Diary tab in the local app](docs/ui/diary-1440px.png)
 
 *The Bench and Diary tabs, served by `python3 -m hornflow.app` and styled from
-`docs/ui/mockups/`, wide and at 375 px.*
+`docs/ui/mockups/`, at 1440 px. HornFlow is a desktop tool (D12): 1280, 1440 and
+1920 px are the widths it is designed, tested and shot at.*
 
 ## Start here
 
