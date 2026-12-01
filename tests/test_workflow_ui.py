@@ -350,6 +350,11 @@ def _dump_dom(url, budget=4000, width=None):
         args.append("--window-size=%d,2000" % width)
     args += ["--dump-dom", url]
     res = subprocess.run(args, capture_output=True, text=True, timeout=240)
+    if res.returncode != 0 and not res.stdout.strip():
+        # An empty dump used to read as "the page never drew it": fail with the
+        # browser's own reason instead (HORN-91).
+        raise RuntimeError("chrome --dump-dom failed with code %d: %s"
+                           % (res.returncode, (res.stderr or "")[-400:]))
     return res.stdout
 
 
@@ -896,8 +901,12 @@ def test_bench_resets_overrides_and_the_preview_on_a_run_change(tmp_path,
 def _stale_script(older, newer):
     """Two preview requests whose answers arrive out of order, by construction.
 
-    The older answer is released only once the newer one is on its way, so the
-    test cannot pass by never delivering it (a slow machine used to decide).
+    The page, not a clock, decides when the test is done.  The older answer is
+    released only after the page has drawn the newer one, and the page appends
+    `#stale-done` once both answers were handled; the test waits for that marker
+    instead of trusting a fixed virtual-time budget (HORN-91).  Every step after
+    the first waits on `HornflowBench.state.drawn`, a number the page moves when it
+    paints, so no step depends on a sleep.
     """
     import json as _json
 
@@ -912,21 +921,47 @@ def _stale_script(older, newer):
     if (String(url).indexOf('/api/preview') === 0) {
       var mine = n; n += 1;
       if (mine === 0) {
+        window.__staleBootAsked = true;
         return new Promise(function (res) {
           releaseOlder = function () { res(reply(older)); };
         });
       }
-      return Promise.resolve(reply(newer)).then(function (r) {
-        setTimeout(function () { if (releaseOlder) { releaseOlder(); } }, 0);
-        return r;
-      });
+      return Promise.resolve(reply(newer));
     }
     return Promise.resolve({ ok: false, status: 404, json: function () {
       return Promise.resolve({}); } });
   };
+  function when(condition, done) {
+    (function check() {
+      if (condition()) { done(); return; }
+      setTimeout(check, 10);
+    }());
+  }
+  function drawnAtLeast(n) {
+    var bench = window.HornflowBench;
+    return !!(bench && bench.state && bench.state.drawn >= n);
+  }
+  function finish() {
+    releaseOlder();
+    setTimeout(function () {
+      var marker = document.createElement('div');
+      marker.id = 'stale-done';
+      marker.textContent = 'both answers handled';
+      document.body.appendChild(marker);
+    }, 0);
+  }
   window.addEventListener('load', function () {
-    setTimeout(function () { window.HornflowBench.set('horn.length', 1500); }, 200);
-    setTimeout(function () { window.HornflowBench.set('horn.length', 1700); }, 500);
+    // The bench posts one preview on open and holds it: wait until that request
+    // exists, so the first slider move cannot cancel its debounce and leave the
+    // page waiting on an answer nobody released (HORN-91).
+    when(function () { return window.__staleBootAsked === true; },
+      function () {
+        window.HornflowBench.set('horn.length', 1500);
+        when(function () { return drawnAtLeast(2); }, function () {
+          window.HornflowBench.set('horn.length', 1700);
+          when(function () { return drawnAtLeast(3); }, finish);
+        });
+      });
   });
 }());""" % (_json.dumps(older), _json.dumps(newer))
 
@@ -934,11 +969,12 @@ def _stale_script(older, newer):
 def test_bench_ignores_stale_preview_responses(tmp_path, pipeline_run):
     _skip_without_browser()
     script = _stale_script(_preview_body(111.0), _preview_body(222.0))
-    # Two debounced requests and a released answer: the page needs virtual time
-    # for all three, and a loaded machine gets it only with a wider budget.
-    pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
-                                           script), tab="bench", budget=15000),
-                          "pane-bench")
+    html = _render_with(tmp_path, _local_view(pipeline_run), script)
+    dom = _dom(html, tab="bench", budget=15000)
+    # The page says when it handled both answers; without the marker this test
+    # would read whatever the clock left on screen (HORN-91).
+    assert 'id="stale-done"' in dom, "the page never handled both answers"
+    pane = _rendered_pane(dom, "pane-bench")
     assert "mean 222.0 dB" in pane
     assert "mean 111.0 dB" not in pane
 
