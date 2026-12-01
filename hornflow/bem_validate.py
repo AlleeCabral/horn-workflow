@@ -250,6 +250,148 @@ def control_verdict(design: str, worst: dict) -> dict:
     return {"design": design, "over_band": over, "failed": any(over.values())}
 
 
+PIPE_AREA = 0.0530929          # [m^2] the JBL throat
+PIPE_LENGTH = 1.499            # [m]
+PIPE_END_CORRECTION = 0.6      # x the equivalent radius, unflanged open end
+
+
+class _Pipe:
+    """The minimum a body mesh needs: a centreline and its sections."""
+
+    fold_id = "pipe"
+
+    def __init__(self, centreline, sections):
+        self.centreline = centreline
+        self.sections = sections
+
+
+def pipe_candidate(area: float = PIPE_AREA, length: float = PIPE_LENGTH,
+                   stations: int = 16, aspect: float = 1.0):
+    """A uniform pipe of the JBL throat section: a closed-open tube."""
+    from .domain.geometry import Centreline, Section
+
+    z = np.linspace(0.0, float(length), int(stations))
+    points = np.column_stack([np.zeros_like(z), np.zeros_like(z), z])
+    sections = [Section.from_area(float(s), float(area), float(aspect)) for s in z]
+    return _Pipe(Centreline(points), sections)
+
+
+def pipe_mesh(k: int = 3, wall_mm: float = WALLS_MM[0], stations: int = 16):
+    from .manufacturing import meshbuild
+
+    return meshbuild.exterior_body_mesh(pipe_candidate(stations=stations),
+                                        acoustic_wall_mm=float(wall_mm), k=int(k))
+
+
+def pipe_resonances(c: float = 343.0, length: float = PIPE_LENGTH,
+                    area: float = PIPE_AREA, count: int = 3,
+                    end_correction: float = PIPE_END_CORRECTION) -> list:
+    """Closed-open pipe resonances with the open-end correction: (2n-1)c/4(L+0.6r)."""
+    r_eq = math.sqrt(float(area) / math.pi)
+    effective = float(length) + float(end_correction) * r_eq
+    return [(2 * n - 1) * float(c) / (4.0 * effective) for n in range(1, int(count) + 1)]
+
+
+def pipe_impedance(frequency: float, *,
+                   solve=None) -> complex:
+    """|Z_throat| of the uniform pipe from the same exterior solve as the horn."""
+    solve = solve or _pipe_solve
+    return complex(solve(float(frequency)))
+
+
+def _pipe_solve(frequency: float, mesh=None) -> complex:
+    from .physics.solvers import bempp as adapter
+
+    built = mesh if mesh is not None else pipe_mesh()
+    return adapter.exterior_throat_impedance(built, frequency=float(frequency),
+                                             c=C_AIR, rho=RHO_AIR)
+
+
+def pipe_peak_within(frequency: float, *, tolerance: float = 0.03,
+                     solve=None) -> dict:
+    """Is the |Z| peak within ``tolerance`` of ``frequency``?
+
+    Three solves: the analytic resonance and one either side of the band. A peak
+    inside the band makes the middle value the largest of the three.
+    """
+    solve = solve or _pipe_solve
+    low = abs(pipe_impedance(frequency * (1.0 - tolerance), solve=solve))
+    centre = abs(pipe_impedance(frequency, solve=solve))
+    high = abs(pipe_impedance(frequency * (1.0 + tolerance), solve=solve))
+    return {"frequency": float(frequency), "low": low, "centre": centre, "high": high,
+            "within": bool(centre > low and centre > high)}
+
+
+def _one_dimensional(freq) -> tuple:
+    """(throat impedance, pressure per throat volume velocity) from Webster.
+
+    Free-standing: `half_space` off, so the piston transfer uses 4 pi, the same
+    mounting the AKABAK reference and the headless solve use.
+    """
+    from dataclasses import replace
+
+    from . import theory
+
+    params, _candidate = _straight_candidate()
+    sim = replace(params.simulation, half_space=False)
+    design = theory.solve_design(params.horn, params.target, c=sim.c, rho=sim.rho)
+    freq = np.asarray(freq, dtype=float)
+    z = theory.finite_throat_impedance(design, freq, sim.mouth_termination, sim.segments)
+    w = 2.0 * np.pi * freq
+    r = float(sim.observation_distance)
+    k = theory.k_of(freq, sim.c)
+    transfer = 1j * w * sim.rho * np.exp(-1j * k * r) / (4.0 * np.pi * r)
+    ratio = theory.mouth_volume_velocity(design, freq, np.ones_like(freq),
+                                        sim.mouth_termination, sim.segments)
+    return np.asarray(z, dtype=complex), np.abs(transfer * ratio)
+
+
+def peak_frequency(freq, values) -> float:
+    """The frequency of the largest magnitude."""
+    values = np.abs(np.asarray(values))
+    return float(np.asarray(freq)[int(np.argmax(values))])
+
+
+def triangulation(*, sides: int = 4, wall_mm: float = WALLS_MM[0], measure=None,
+                  folder=None) -> dict:
+    """Which of the three is the odd one out, on the 24 reference frequencies.
+
+    (a) the 1-D Webster model free-standing, (b) the headless 3-D solve, (c) AKABAK.
+    All three report the throat impedance and the pressure at Mic1 per unit throat
+    volume velocity, so the driver model is out of the loop.
+    """
+    measure = measure or _measure_pair
+    mic_f, mic_spl = reference(REFERENCE, "Mic1", folder)
+    freq = np.asarray(mic_f, dtype=float)
+    q_f, q_peak = magnitude(REFERENCE, "LE4", folder)
+    z_f, z_akabak = magnitude(REFERENCE, "RadImp1", folder)
+    z_1d, pq_1d = _one_dimensional(freq)
+    z_ak = np.interp(freq, z_f, z_akabak)
+    pq_ak = (P_REF_PA * 10.0 ** (np.interp(freq, mic_f, mic_spl) / 20.0)
+             * np.sqrt(2.0) / np.interp(freq, q_f, q_peak))
+    rows = []
+    for i, f in enumerate(freq):
+        one = measure(float(f))          # one solve gives both channels
+        z_bem, p_bem = complex(one[2]), complex(one[3])
+        rows.append({"frequency": float(f),
+                     "z_1d": abs(z_1d[i]), "z_bem": abs(z_bem), "z_akabak": float(z_ak[i]),
+                     "z_bem_minus_1d": float(20.0 * np.log10(abs(z_bem) / abs(z_1d[i]))),
+                     "z_akabak_minus_1d": float(20.0 * np.log10(z_ak[i] / abs(z_1d[i]))),
+                     "pq_1d": float(pq_1d[i]), "pq_bem": abs(p_bem),
+                     "pq_akabak": float(pq_ak[i]),
+                     "pq_bem_minus_1d": float(20.0 * np.log10(abs(p_bem) / pq_1d[i])),
+                     "pq_akabak_minus_1d": float(20.0 * np.log10(pq_ak[i] / pq_1d[i]))})
+    peaks = {"z_1d": peak_frequency(freq, z_1d),
+             "z_bem": peak_frequency(freq, [row["z_bem"] for row in rows]),
+             "z_akabak": peak_frequency(freq, z_ak),
+             "pq_1d": peak_frequency(freq, pq_1d),
+             "pq_bem": peak_frequency(freq, [row["pq_bem"] for row in rows]),
+             "pq_akabak": peak_frequency(freq, pq_ak)}
+    return {"rows": rows, "peaks": peaks, "frequency": np.asarray(freq, dtype=float)}
+
+
+C_AIR = 343.0
+RHO_AIR = 1.205
 STAGE_A_FREQUENCIES = (60.0, 100.0, 150.0)
 P_REF_PA = 20.0e-6
 
@@ -345,6 +487,11 @@ def main(argv: list[str] | None = None) -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--convergence", action="store_true",
                         help="graded meshes at one frequency")
+    parser.add_argument("--pipe-sweep", nargs=3, type=float,
+                        metavar=("START", "STOP", "STEP"),
+                        help="|Z| of the uniform pipe oracle")
+    parser.add_argument("--triangulation", action="store_true",
+                        help="1-D, headless and AKABAK on the 24 frequencies")
     parser.add_argument("--stage-a", action="store_true",
                         help="solver only: |Z| and p/q_u at 60, 100 and 150 Hz")
     parser.add_argument("--solver-check", action="store_true",
@@ -358,7 +505,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     if not (args.convergence or args.wall_sensitivity or args.solver_check
-            or args.stage_a):
+            or args.stage_a
+            or args.triangulation or args.pipe_sweep):
         parser.error("choose --convergence, --wall-sensitivity, --solver-check or "
                          "--stage-a")
 
@@ -393,6 +541,32 @@ def main(argv: list[str] | None = None) -> int:
         return measured
 
     sides = [int(n) for n in args.sides.split(",") if n.strip()][0]
+    if args.pipe_sweep:
+        start, stop, step = args.pipe_sweep
+        built = pipe_mesh()
+        rows = []
+        frequency = float(start)
+        while frequency <= float(stop) + 1e-9:
+            magnitude = abs(_pipe_solve(float(frequency), mesh=built))
+            rows.append({"frequency": frequency, "z_magnitude": magnitude})
+            print(f"{frequency:8.2f} Hz  |Z| {magnitude:12.1f}", flush=True)
+            frequency += float(step)
+        peak = max(rows, key=lambda row: row["z_magnitude"])
+        print("peak " + format(peak["frequency"], ".2f") + " Hz")
+        for index, value in enumerate(pipe_resonances(count=2), start=1):
+            print(f"analytic {index}: {value:.2f} Hz")
+    if args.triangulation:
+        result = triangulation(sides=sides,
+                                measure=None if args.json else report)
+        zcols = ["frequency", "z_1d", "z_bem", "z_akabak",
+                 "z_bem_minus_1d", "z_akabak_minus_1d"]
+        pqcols = ["frequency", "pq_1d", "pq_bem", "pq_akabak",
+                  "pq_bem_minus_1d", "pq_akabak_minus_1d"]
+        print("triangulation: acoustics only, free-standing 4 pi, 24 frequencies")
+        print(_table([{c: r[c] for c in zcols} for r in result["rows"]], zcols))
+        print(_table([{c: r[c] for c in pqcols} for r in result["rows"]], pqcols))
+        print("peaks: " + ", ".join(f"{k} {v:g} Hz"
+                                     for k, v in result["peaks"].items()))
     if args.stage_a:
         result = stage_a()
         rows = result["rows"]

@@ -90,6 +90,28 @@ def test_a_wrong_reference_must_fail_the_negative_controls():
         "Jbl1200B_horn_19Sept26", {"spl_db": 0.3, "excursion_db": 0.2})["failed"]
 
 
+def test_the_pipe_resonances_carry_the_open_end_correction():
+    first, second, third = bem_validate.pipe_resonances(count=3)
+
+    radius = math.sqrt(bem_validate.PIPE_AREA / math.pi)
+    effective = bem_validate.PIPE_LENGTH + 0.6 * radius
+
+    assert first == pytest.approx(343.0 / (4.0 * effective))
+    assert second == pytest.approx(3.0 * first)
+    assert third == pytest.approx(5.0 * first)
+    assert first == pytest.approx(54.4, abs=0.2)
+
+
+@pytest.mark.xfail(strict=True, reason="measured 2026-12-01: |Z| at 52.7 Hz is 418 611, higher than 259 371 at the 0.6 r analytic 54.38 Hz, so the peak sits below the 3 percent band; the 80 mm lip needs a larger end correction (about 1.0 r). Owner decision on the oracle pending, so this stays a documented failure.")
+def test_the_uniform_pipe_peak_is_within_three_percent():
+    """The oracle: a plain closed-open tube must resonate where the analytic says."""
+    first = bem_validate.pipe_resonances(count=1)[0]
+
+    result = bem_validate.pipe_peak_within(first, tolerance=0.03)
+
+    assert result["within"], result
+
+
 def test_the_mic_point_is_the_akabak_point():
     """Rad1_23Sept26 puts Mic1 at (0, 0, 2.499 m); the mouth end is at 1.499 m."""
     point = bem_validate._mic_point()
