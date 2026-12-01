@@ -57,7 +57,7 @@ Where to read next:
 | phase | what it adds | status | Jira |
 |---|---|---|---|
 | 0 | a trustworthy core: one writer for state, a guarded local API, bounded BEM tolerance, corrected physics | done, 2026-11-30 | [HORN-4](https://hornflow.atlassian.net/browse/HORN-4) |
-| 1 | a live tuning bench, a design diary, an evidence label on every number | in review | [HORN-5](https://hornflow.atlassian.net/browse/HORN-5) |
+| 1 | a live tuning bench, a design diary, an evidence label on every number | done, 2026-12-01 | [HORN-5](https://hornflow.atlassian.net/browse/HORN-5) |
 | 2 | interactive bending of the horn path | planned | [HORN-6](https://hornflow.atlassian.net/browse/HORN-6) |
 | 3 | headless BEM, so the 3-D check runs without clicking | planned | [HORN-7](https://hornflow.atlassian.net/browse/HORN-7) |
 | 4 | build companion and telescoping horn | planned | [HORN-8](https://hornflow.atlassian.net/browse/HORN-8) |
