@@ -343,9 +343,12 @@ class Pipeline:
                 recoverable=False,
                 recommended_upstream_revision="relax min_bend_radius or fold count",
                 evidence={"n_candidates": len(self.fold_candidates)})
-        # choose the most compact valid fold (highest eta_pack, then fewest bends)
-        valid.sort(key=lambda c: (-c.packaging["eta_pack"], len(c.bends)))
-        self.chosen_fold = valid[0]
+        # Decision D3: the fold with the lowest worst-bend risk among those that
+        # fit the size limits wins, and compactness only breaks a tie (HORN-95).
+        from ..fold import live as fold_live
+        selection = fold_live.choose_fold(valid, self.limits)
+        self.fold_selection = selection
+        self.chosen_fold = selection["chosen"]
         self._valid_folds = valid
         return "passed"
 
@@ -378,11 +381,22 @@ class Pipeline:
         # bend effects are 3-D and are handled by bend screening + stage 10.
         self.folded_run = self.runs[self.master.candidate_id]
         self.folded_run.fold_id = self.chosen_fold.fold_id
+        selection = getattr(self, "fold_selection", None) or {}
         self.state.validation = {
             "fold_id": self.chosen_fold.fold_id,
             "area_law_rms": self.chosen_fold.area_report.rms,
             "length_error_m": self.chosen_fold.centreline.length - self.master.length,
             "fold_aware_1d": "equals reference (area law + path preserved)",
+            # Decision D3 in the state: why this fold, and whether it was a tie.
+            "fold_selection": {
+                "worst_risk": selection.get("worst_risk"),
+                "tie": bool(selection.get("tie")),
+                "eta_pack": selection.get("eta_pack"),
+                "reason": selection.get("reason"),
+                "chosen": dict(selection.get("chosen_row") or {}),
+                "beaten": list(selection.get("beaten") or []),
+                "considered": list(selection.get("considered") or []),
+            },
         }
         return "passed"
 
@@ -502,6 +516,11 @@ class Pipeline:
                 "family": self.best_folded.family, "fold_id": self.best_folded.fold_id,
                 "valid": self.best_folded.valid,
                 "area_law_rms": self.best_folded.area_report.rms,
+                # D3: which risk band won, and whether it was a tie (HORN-95).
+                "worst_risk": (self.state.validation.get("fold_selection") or {}
+                               ).get("worst_risk"),
+                "fold_tie": bool((self.state.validation.get("fold_selection") or {}
+                                  ).get("tie")),
             },
             "best_overall": self.best_overall,
             "hard_gates_passed": all(g.passed for g in self.gates),

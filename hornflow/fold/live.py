@@ -1,0 +1,221 @@
+"""Live fold checks: what the bend editor asks for, answered in Python (HORN-95).
+
+The viewer draws a path and asks what it costs.  This module answers from the
+geometry that path really makes: the box, the clearances, whether the walls cross
+themselves, each bend's reflection risk, the panel count and the mass.  It answers
+fast enough to follow a drag, and it is the same measurement the pipeline uses, so
+the editor cannot show a number the run would not agree with.
+
+Every number here is an ``ANALYTICAL_ESTIMATE``: a bend's risk is banded from its
+radius against the duct's hydraulic radius, and it never claims a 3-D result.
+
+Selection follows decision D3: among the folds that fit the size limits, the one
+with the lowest worst-bend risk wins, compactness only breaks a tie, and a tie is
+reported as a tie.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from .base import FoldCandidate
+from .evaluate import build_fold_candidate
+
+# A bend's radius over the duct's hydraulic radius.  A ratio at or above the
+# first value is a gentle bend, at or above the second a tight one; the numbers
+# are reported beside the band so a reader can check the call (plan Design call 5).
+RISK_GENTLE_RATIO = 3.0
+RISK_TIGHT_RATIO = 1.5
+RISK_ORDER = {"low": 0, "medium": 1, "high": 2}
+EVALUATED = "ANALYTICAL_ESTIMATE"
+
+# Two folds whose worst risk and compactness agree to this are a tie, and the run
+# says so instead of picking the one that happened to sort first.
+RISK_TIE_EPSILON = 1e-9
+
+
+def bend_risk(radius_m: float, hydraulic_radius_m: float) -> str:
+    """The band for one bend: gentle, tight, or in between."""
+    if hydraulic_radius_m <= 0.0:
+        return "high"
+    ratio = float(radius_m) / float(hydraulic_radius_m)
+    if ratio >= RISK_GENTLE_RATIO:
+        return "low"
+    if ratio >= RISK_TIGHT_RATIO:
+        return "medium"
+    return "high"
+
+
+def hydraulic_radius(sections, i0: int, i1: int) -> float:
+    """``area / wetted perimeter`` of the duct through a bend.
+
+    Water analogy on purpose: it is a length scale for the duct, so a bend radius
+    can be compared with it.  Both come from the sections the fold already made.
+    """
+    window = list(sections[int(i0):int(i1) + 1]) or list(sections)
+    if not window:
+        return 0.0
+    areas = [float(sec.area) for sec in window]
+    perimeters = [2.0 * (float(sec.width) + float(sec.height)) for sec in window]
+    perimeter = float(np.mean(perimeters))
+    if perimeter <= 0.0:
+        return 0.0
+    return float(np.mean(areas)) / perimeter
+
+
+def _bend_entries(candidate) -> list:
+    out = []
+    for index, bend in enumerate(candidate.bends, start=1):
+        radius = float(bend.radius_m)
+        rh = hydraulic_radius(candidate.sections, bend.i0, bend.i1)
+        out.append({"index": index,
+                    "angle_deg": float(np.degrees(bend.angle_rad)),
+                    "radius_m": radius,
+                    "radius_ratio": (radius / rh) if rh > 0.0 else None,
+                    "risk": bend_risk(radius, rh)})
+    return out
+
+
+
+def report_from_candidate(candidate: FoldCandidate, limits: dict | None = None) -> dict:
+    """The live checks for one evaluated fold, in the shape the editor draws."""
+    limits = dict(limits or {})
+    packaging = candidate.packaging or {}
+    box = [float(packaging.get(key, 0.0))
+           for key in ("bbox_w_m", "bbox_h_m", "bbox_d_m")]
+    bends = _bend_entries(candidate)
+    worst = max((entry["risk"] for entry in bends),
+                key=lambda name: RISK_ORDER.get(name, 2), default="low")
+    self_intersection = any(float(bend.inner_radius_m) < 0.0
+                            for bend in candidate.bends)
+    degenerate = any(float(sec.area) <= 0.0 for sec in candidate.sections)
+    min_radius = float(limits.get("min_bend_radius_m", 0.0) or 0.0)
+    min_radius_ok = all(float(bend.radius_m) >= min_radius - 1e-12
+                        for bend in candidate.bends)
+    depth_limit = limits.get("max_outside_depth_mm")
+    fits_depth = (True if depth_limit is None
+                  else box[2] * 1e3 <= float(depth_limit) + 1e-9)
+
+    reasons = []
+    if self_intersection:
+        worst_bend = min(candidate.bends, key=lambda b: float(b.inner_radius_m))
+        reasons.append(f"the inner wall of the bend at s={worst_bend.s0:.2f} m "
+                       f"crosses itself (inner radius "
+                       f"{worst_bend.inner_radius_m:.3f} m)")
+    if degenerate:
+        reasons.append("a section has no area, so there is no duct to build")
+    if not min_radius_ok:
+        reasons.append("a bend radius is below the min_bend_radius_m limit "
+                       f"{min_radius:g} m")
+    if not fits_depth:
+        reasons.append(f"the box is {box[2] * 1e3:.0f} mm deep against the "
+                       f"max_outside_depth_mm budget {float(depth_limit):g} mm")
+    if not candidate.valid and not reasons:
+        reasons.extend(candidate.warnings[:2] or ["the fold is not valid"])
+
+    return {
+        "ok": not reasons,
+        "reasons": reasons,
+        "bbox_m": box,
+        "clearance_ok": not (self_intersection or degenerate),
+        "self_intersection": self_intersection,
+        "bends": bends,
+        "worst_risk": worst,
+        "risk_bands": {"low_above": RISK_GENTLE_RATIO,
+                       "medium_above": RISK_TIGHT_RATIO,
+                       "over": "bend radius / duct hydraulic radius"},
+        "min_radius_ok": min_radius_ok,
+        "panel_count": int(packaging.get("unique_panel_count", 0)),
+        "est_mass_kg": float(packaging.get("mass_kg", 0.0)),
+        "centreline_length_m": float(candidate.centreline.length),
+        "area_law_rms": float(candidate.area_report.rms if candidate.area_report
+                              else 0.0),
+        "area_law_max_rel": float(candidate.area_law_max_rel),
+        "depth_limit_mm": (None if depth_limit is None else float(depth_limit)),
+        "fits_depth": bool(fits_depth),
+        "fold_id": candidate.fold_id,
+        "family": candidate.family,
+        "evidence": EVALUATED,
+    }
+
+
+def check_path(spec, master, limits: dict | None = None) -> dict:
+    """Evaluate a path from the bend editor: the live checks, nothing written.
+
+    It builds the same candidate the pipeline builds, so the editor and the run
+    cannot disagree about a bend; it persists nothing.
+    """
+    limits = dict(limits or {})
+    centreline = spec.to_centreline(master.length)
+    candidate = build_fold_candidate("path", master, centreline, limits)
+    return report_from_candidate(candidate, limits)
+
+
+
+def choose_fold(candidates, limits: dict | None = None) -> dict:
+    """Decision D3: the lowest worst-bend risk among the folds that fit.
+
+    Size limits are the depth budget (``max_outside_depth_mm``) and the bend
+    limit (``min_bend_radius_m``); compactness (``eta_pack``) only breaks a tie,
+    and a tie is reported as a tie rather than as a preference nobody voted for.
+    """
+    limits = dict(limits or {})
+    reports = []
+    for candidate in candidates:
+        if not getattr(candidate, "valid", True):
+            continue
+        reports.append((candidate, report_from_candidate(candidate, limits)))
+
+    eligible = [(c, r) for c, r in reports if r["fits_depth"] and r["min_radius_ok"]]
+    considered = [{"fold_id": r["fold_id"], "family": r["family"],
+                   "worst_risk": r["worst_risk"],
+                   "eta_pack": float((c.packaging or {}).get("eta_pack", 0.0)),
+                   "fits_depth": r["fits_depth"],
+                   "min_radius_ok": r["min_radius_ok"]}
+                  for c, r in reports]
+    if not eligible:
+        budget = limits.get("max_outside_depth_mm")
+        deepest = max(((c.packaging or {}).get("bbox_d_m", 0.0) * 1e3
+                       for c, _ in reports), default=0.0)
+        if budget is not None and any(r["fits_depth"] is False for _, r in reports):
+            reason = ("no fold fits the depth budget: the deepest box is "
+                      f"{deepest:.0f} mm against max_outside_depth_mm "
+                      f"{float(budget):g} mm")
+        else:
+            reason = ("no fold fits the size limits: every candidate breaks the "
+                      "bend limit or has no valid geometry")
+        return {"chosen": None, "fold_id": None, "worst_risk": None, "tie": False,
+                "reason": reason, "considered": considered, "beaten": []}
+
+    def rank(pair):
+        candidate, report = pair
+        eta = float((candidate.packaging or {}).get("eta_pack", 0.0))
+        return (RISK_ORDER.get(report["worst_risk"], 2), -eta)
+
+    eligible.sort(key=rank)
+    chosen, report = eligible[0]
+    tie = False
+    if len(eligible) > 1:
+        second, second_report = eligible[1]
+        eta = float((chosen.packaging or {}).get("eta_pack", 0.0))
+        eta2 = float((second.packaging or {}).get("eta_pack", 0.0))
+        tie = bool(report["worst_risk"] == second_report["worst_risk"]
+                   and abs(eta - eta2) <= RISK_TIE_EPSILON)
+
+    reason = (f"{report['family']} wins on the lowest worst-bend risk "
+              f"({report['worst_risk']}, from bend radius / hydraulic radius) "
+              "among the folds that fit")
+    if tie:
+        reason += "; the top two are equal, so this is a tie"
+    row = {"fold_id": report["fold_id"], "family": report["family"],
+           "worst_risk": report["worst_risk"],
+           "eta_pack": float((chosen.packaging or {}).get("eta_pack", 0.0)),
+           "fits_depth": report["fits_depth"],
+           "min_radius_ok": report["min_radius_ok"]}
+    return {"chosen": chosen, "fold_id": report["fold_id"],
+            "family": report["family"], "worst_risk": report["worst_risk"],
+            "chosen_row": row,
+            "eta_pack": float((chosen.packaging or {}).get("eta_pack", 0.0)),
+            "tie": tie, "reason": reason, "considered": considered,
+            "beaten": [row["fold_id"] for row in considered
+                       if row["fold_id"] != report["fold_id"]]}

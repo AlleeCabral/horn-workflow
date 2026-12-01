@@ -1,0 +1,140 @@
+"""The live checks the bend editor asks for, and the fold choice of D3 (HORN-95).
+
+`check_path` rebuilds the same candidate the pipeline builds, so the editor and
+the run cannot disagree; `choose_fold` is decision D3 - the lowest worst-bend risk
+among the folds that fit the size limits, compactness only breaking a tie.
+
+Run standalone:   python3 tests/test_fold_live.py
+Run under pytest: python3 -m pytest tests/test_fold_live.py -q
+"""
+
+from __future__ import annotations
+
+import statistics
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from hornflow import config, fold                                        # noqa: E402
+from hornflow.architecture.front_loaded import build_master              # noqa: E402
+
+EXAMPLE = ROOT / "params" / "horn_jbl_1200b.yaml"
+LIMITS = {"f_passband_max": 200.0, "wall_mm": 18.0, "min_bend_radius_m": 0.0}
+
+
+def _master():
+    params = config.load(EXAMPLE)
+    _, master = build_master(params, "folded_horn")
+    return params, master
+
+
+def test_a_pinched_path_is_refused_by_the_live_check():
+    """A bend tighter than half the duct's height crosses its own inner wall.
+
+    The editor must refuse it there, in words, rather than draw a horn that cannot
+    be built (plan Review Focus item 1).
+    """
+    _, master = _master()
+    spec = fold.PathSpec.u_fold(master.length, 0.05)
+
+    report = fold.check_path(spec, master, LIMITS)
+
+    assert report["ok"] is False
+    assert report["self_intersection"] is True
+    assert report["clearance_ok"] is False
+    assert report["evidence"] == "ANALYTICAL_ESTIMATE"
+    assert any("crosses itself" in reason for reason in report["reasons"])
+
+
+def test_a_clean_path_reports_every_live_check():
+    _, master = _master()
+    report = fold.check_path(fold.PathSpec.u_fold(master.length, 0.33), master,
+                            {**LIMITS, "max_outside_depth_mm": 2000.0})
+    assert report["ok"] is True, report["reasons"]
+    assert report["centreline_length_m"] == pytest.approx(master.length, abs=1e-9)
+    assert len(report["bbox_m"]) == 3 and min(report["bbox_m"]) > 0.0
+    assert report["panel_count"] > 0 and report["est_mass_kg"] > 0.0
+    assert report["fits_depth"] is True and report["depth_limit_mm"] == 2000.0
+    assert report["bends"] and set(report["bends"][0]) >= {
+        "index", "angle_deg", "radius_m", "risk", "radius_ratio"}
+    assert report["risk_bands"]["low_above"] == fold.live.RISK_GENTLE_RATIO
+
+
+def test_the_jbl_u_fold_answers_within_250_ms():
+    """A drag asks for this on every step, so it has to be fast.
+
+    The median of five calls after one warm-up; 50 ms is the target the pull
+    request reports, 250 ms is the assertion.
+    """
+    _, master = _master()
+    spec = fold.PathSpec.u_fold(master.length, 0.33)
+    fold.check_path(spec, master, LIMITS)
+    times = []
+    for _ in range(5):
+        start = time.perf_counter()
+        fold.check_path(spec, master, LIMITS)
+        times.append((time.perf_counter() - start) * 1e3)
+    median = statistics.median(times)
+    print(f"live check median {median:.1f} ms")
+    assert median < 250.0, f"median {median:.0f} ms"
+
+
+def test_two_folds_with_equal_risk_are_reported_as_a_tie():
+    _, master = _master()
+    spec = fold.PathSpec.u_fold(master.length, 0.33)
+    first = fold.build_fold_candidate("u_fold", master,
+                                      spec.to_centreline(master.length), LIMITS)
+    second = fold.build_fold_candidate("u_fold", master,
+                                       spec.to_centreline(master.length), LIMITS)
+    assert first.fold_id == second.fold_id     # the same geometry, so a tie
+
+    choice = fold.choose_fold([first, second], LIMITS)
+
+    assert choice["tie"] is True
+    assert "tie" in choice["reason"]
+
+
+def test_selection_names_the_depth_budget_when_no_fold_fits():
+    _, master = _master()
+    spec = fold.PathSpec.u_fold(master.length, 0.33)
+    candidate = fold.build_fold_candidate("u_fold", master,
+                                          spec.to_centreline(master.length), LIMITS)
+    depth_mm = candidate.packaging["bbox_d_m"] * 1e3
+
+    choice = fold.choose_fold([candidate],
+                              {**LIMITS, "max_outside_depth_mm": depth_mm * 0.5})
+
+    assert choice["chosen"] is None
+    assert "depth budget" in choice["reason"]
+    assert f"{depth_mm * 0.5:g} mm" in choice["reason"]
+    assert choice["considered"][0]["fits_depth"] is False
+
+
+def test_d3_changes_the_jbl_fold_choice():
+    """D3 moves the JBL baseline from the most compact fold to the lowest risk.
+
+    The assertion carries the numbers so a failure says which fold won and why.
+    """
+    _, master = _master()
+    candidates = []
+    for generator in fold.generators():
+        candidates.extend(generator.generate(master, LIMITS))
+    valid = [c for c in candidates if c.valid]
+
+    choice = fold.choose_fold(valid, LIMITS)
+    most_compact = max(valid, key=lambda c: c.packaging["eta_pack"])
+
+    chosen = choice["chosen"]
+    reason = (f"{chosen.family} ({chosen.fold_id}) worst risk "
+              f"{choice['worst_risk']}; most compact was {most_compact.family} "
+              f"({most_compact.fold_id}); considered: {choice['considered']}")
+    assert chosen.fold_id == choice["fold_id"], reason
+    assert choice["worst_risk"] in fold.live.RISK_ORDER, reason
+    assert choice["beaten"], reason
+    # D3 is only a change if it picks a different fold from the compact one.
+    assert chosen.fold_id != most_compact.fold_id, reason

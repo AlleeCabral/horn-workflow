@@ -307,3 +307,20 @@ to use the same suffix could never be offered (HORN-73). New copies are named
 `<slug>-v<n>.driver.yaml` and only that suffix is hidden. Variants written before
 this change keep working: their `driver:` field still names the old file, which is
 still loadable beside them.
+
+## 2026-12-01: the JBL baseline's fold choice changes (D3)
+
+The JBL example's chosen fold used to be the most compact package. Decision D3 makes it
+the fold with the lowest worst-bend risk among those that fit the size limits, with
+compactness only breaking a tie. Bend risk is banded from `radius / hydraulic radius`:
+at or above 3.0 is low, at or above 1.5 is medium, below that is high, and the band is
+an `ANALYTICAL_ESTIMATE`.
+
+For the JBL design the choice moves from the U fold (the most compact, `eta_pack`
+0.41, worst risk medium) to the widest J fold (`eta_pack` 0.30, worst risk low). The
+straight reference also reads low risk, and loses the tie on compactness (0.27).
+
+Nothing acoustic moved: the master, the 1-D curve and the baseline manifest are
+unchanged, because the fold keeps the area law and the path length. What changes is
+which fold the run builds, and `state.validation.fold_selection` now records why
+(worst risk, whether it was a tie, the folds it beat and the numbers behind each).
