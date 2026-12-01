@@ -59,6 +59,9 @@ KNOWN_KEYS: dict[str, set[str]] = {
     # A bench variant is a run's snapshot with slider overrides applied; the
     # block records where it came from and is otherwise unused (Phase 1 Task 7).
     "variant": {"parent_run_id", "overrides"},
+    # A saved bend path: the legs and arcs the owner drew in the viewer, as
+    # `fold.path_spec` (Phase 2 Task 2.5).  Strict, like every other block.
+    "fold": {"path_spec"},
 }
 
 # top level sections; "brief" is written by the app and "sweep" holds parameter
@@ -175,6 +178,10 @@ def validate_raw(raw: dict) -> list[str]:
             errors += _validate_block(f"ath.{sub}", ath.get(sub))
 
     errors += _validate_sweep(raw.get("sweep"))
+    fold = raw.get("fold")
+    errors += _validate_block("fold", fold)
+    if isinstance(fold, dict) and "path_spec" in fold:
+        errors += _validate_path_spec(fold["path_spec"])
     for free in ("meta", "brief"):
         block = raw.get(free)
         if block is not None and not isinstance(block, dict):
@@ -203,6 +210,40 @@ def _validate_block(section: str, block) -> list[str]:
             # when no numeric set names it: `ExpoLe: .nan` used to pass (P12)
             if not math.isfinite(float(value)):
                 errors.append(f"'{dotted}': must be finite (got {value!r})")
+    return errors
+
+
+def _validate_path_spec(spec) -> list[str]:
+    """A drawn path: legs and arcs, and nothing else (HORN-96).
+
+    Strict on purpose, like the rest of this module: an unknown key inside a part
+    is refused here rather than silently dropped, so a typo cannot build a path
+    that is not the one the owner drew.
+    """
+    if not isinstance(spec, dict):
+        return ["'fold.path_spec': must be a mapping with a 'parts' list"]
+    errors = []
+    unknown = sorted(set(spec) - {"parts", "length_m"})
+    if unknown:
+        errors.append(_unknown("key", f"fold.path_spec.{unknown[0]}",
+                               {"fold.path_spec.parts", "fold.path_spec.length_m"}))
+    parts = spec.get("parts")
+    if not isinstance(parts, list) or not parts:
+        errors.append("'fold.path_spec.parts': must be a non-empty list of legs "
+                      "and arcs")
+        return errors
+    for index, part in enumerate(parts):
+        if not isinstance(part, dict):
+            errors.append(f"'fold.path_spec.parts[{index}]': must be a mapping")
+            continue
+        keys = set(part)
+        if keys == {"leg_m"}:
+            continue
+        if keys in ({"radius_m", "angle_deg"}, {"radius_m", "angle_deg", "plane_deg"}):
+            continue
+        errors.append(f"'fold.path_spec.parts[{index}]': expected {{'leg_m': ...}} "
+                      f"or {{'radius_m': ..., 'angle_deg': ..., 'plane_deg': ...}}, "
+                      f"got {sorted(keys)}")
     return errors
 
 

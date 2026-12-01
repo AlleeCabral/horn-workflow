@@ -306,6 +306,35 @@ class Pipeline:
         self.fold_candidates = []
         for gen in fold.generators():
             self.fold_candidates.extend(gen.generate(self.master, limits))
+        # A saved bend path is one more fold candidate and competes under D3 like
+        # the presets (HORN-96, plan Design call 3).  A path that no longer fits
+        # this brief's length is refused in the log, not by crashing the run.
+        raw = ((getattr(self.params, "raw", None) or {}).get("fold") or {})
+        saved = raw.get("path_spec")
+        if saved is not None:
+            try:
+                spec = fold.PathSpec.from_dict(saved)
+                centreline = spec.to_centreline(self.master.length)
+            except (TypeError, ValueError) as exc:
+                self.log.log(Stage.FOLD_TOPOLOGY_GENERATION.value,
+                             "saved_path_refused", severity="warning",
+                             detail=str(exc))
+            else:
+                cand = fold.build_fold_candidate("path", self.master, centreline,
+                                                 limits)
+                cand.metadata["path_spec"] = spec.to_dict()
+                cand.metadata["source"] = "saved path"
+                self.fold_candidates.append(cand)
+        # Every candidate carries the live numbers, so the state says what each
+        # one costs before anything is chosen (HORN-95, HORN-96).
+        for cand in self.fold_candidates:
+            report = fold.report_from_candidate(cand, limits)
+            cand.metadata["live"] = {
+                "worst_risk": report["worst_risk"],
+                "panel_count": report["panel_count"],
+                "est_mass_kg": report["est_mass_kg"],
+                "fits_depth": report["fits_depth"],
+            }
         self.state.fold_candidates = [c.to_dict() for c in self.fold_candidates]
         return "passed"
 

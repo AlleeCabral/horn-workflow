@@ -966,6 +966,26 @@ def _port(base):
     return urllib.parse.urlparse(base).port
 
 
+def test_the_bend_routes_require_a_run_id_and_a_path(server):
+    """The bend endpoints pass the guard like every other POST (HORN-96)."""
+    base, actions = server
+    code, body = _post(base, "/api/bend/preview", {})
+    assert code == 400 and body["error"]["code"] == "run_id_required"
+    code, body = _post(base, "/api/bend/save", {})
+    assert code == 400 and body["error"]["code"] == "run_id_required"
+
+    run_id = actions.run_dir.name
+    code, body = _post(base, "/api/bend/preview",
+                       {"run_id": run_id, "path_spec": {"parts": []}})
+    assert code == 400 and body["error"]["code"] == "bad_path"
+    code, body = _post(base, "/api/bend/save",
+                       {"run_id": run_id, "path_spec": {"parts": []}})
+    assert code == 400 and body["error"]["code"] == "bad_path"
+
+    code, body = _post(base, "/api/bend/preview", {"run_id": "run_not_this_one"})
+    assert code == 409 and body["error"]["code"] == "run_mismatch"
+
+
 def test_a_foreign_host_header_is_refused_on_every_route(server):
     """The Host header is what DNS rebinding cannot forge; GET included."""
     base, actions = server
@@ -976,6 +996,7 @@ def test_a_foreign_host_header_is_refused_on_every_route(server):
         ("GET", "/viewer/ui/app.js", None),
         ("POST", "/api/brief", b'{"values": {"deployment": "evil.example"}}'),
         ("POST", "/api/select", b'{"run_id": "whatever"}'),
+        ("POST", "/api/bend/preview", b'{"run_id": "whatever"}'),
     )
     for method, path, body in attempts:
         status, payload = _raw(base, method, path, body=body,
