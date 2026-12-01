@@ -409,10 +409,9 @@ def mesh_report(m: SurfaceMesh) -> dict:
                 longest, longest_group = length, name
     boundary = sum(1 for count in undirected.values() if count == 1)
     nonmanifold = sum(1 for count in undirected.values() if count > 2)
-    reversed_faces = 0
-    for (a, b), count in directed.items():
-        if count > 1 and a < b:
-            reversed_faces += count - 1
+    # a consistent closed surface traverses each edge once in each direction;
+    # a repeated direction is a face wound against its neighbour
+    reversed_faces = sum(count - 1 for count in directed.values() if count > 1)
     return {
         "closed": boundary == 0 and nonmanifold == 0,
         "boundary_edges": boundary,
