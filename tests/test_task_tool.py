@@ -446,6 +446,18 @@ def test_land_orders_a_two_deep_stack_bottom_up_and_resumes(tmp_path):
     assert "Open pull requests" in handoff and "Next task" in handoff
 
 
+def test_land_can_remove_the_worktree_it_runs_in(tmp_path):
+    """The batch tip is where the checks run, so land often runs beside its own PR."""
+    repo, first, second = _stack(tmp_path)
+    env = _env(tmp_path, _stubs(tmp_path), _stack_state(tmp_path, {"131": 1, "132": 1}))
+
+    finished = _run(second, ["land", "--batch", "132", "131"], env)
+
+    assert finished.returncode == 0, finished.stdout + finished.stderr
+    assert not first.exists() and not second.exists()
+    assert (repo / "HANDOFF.md").exists(), "the handoff was written in a removed tree"
+
+
 def test_doctor_reports_what_is_missing_without_fix(tmp_path):
     repo = _repo(tmp_path)
     env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path))

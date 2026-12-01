@@ -534,11 +534,13 @@ def drop_worktree(here: Path, branch: str) -> None:
     path = worktree_for(branch)
     if not path:
         return
-    removed = git("worktree", "remove", str(path), cwd=here)
+    # The batch tip is where the checks ran, so this may be the tree we are in.
+    os.chdir(primary_root())
+    removed = git("worktree", "remove", str(path), cwd=primary_root())
     if removed.returncode != 0:
         say(f"land: could not remove {path}: {removed.stderr.strip()[:200]}")
         return
-    git("branch", "-D", branch, cwd=here)
+    git("branch", "-D", branch, cwd=primary_root())
     say(f"land: removed {path}")
 
 
@@ -605,14 +607,14 @@ def cmd_land(args: list[str]) -> int:
                 refuse(f"land: gh pr merge {number} failed: "
                        f"{(armed.stderr or armed.stdout).strip()[:300]}")
             if not wait_merged(number):
-                update_handoff(here)
+                update_handoff(primary_root())
                 say(f"land: PR #{number} is not merged yet; re-run the same command to resume")
                 return 1
         key = key_of(pr)
         if key:
             jira_move(key, "Done")
         drop_worktree(here, pr["headRefName"])
-    update_handoff(here)
+    update_handoff(primary_root())
     return 0
 
 
