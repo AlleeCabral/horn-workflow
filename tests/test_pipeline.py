@@ -447,6 +447,34 @@ def test_the_preference_bonus_is_one_point_on_the_db_scale():
     assert registry.decisive_winner(scores) is None
 
 
+def test_the_run_records_the_fold_choice_and_the_depth_budget(tmp_path):
+    """D3 (HORN-95): the state says which risk band won, whether it tied, and the
+    budget it was judged against."""
+    s = _run(tmp_path, limits={"wall_mm": 18.0, "max_outside_depth_mm": 2000.0})
+    state = json.loads(Path(s["run_dir"], "state.json").read_text())
+
+    assert state["run"]["inputs"]["limits"]["max_outside_depth_mm"] == 2000.0
+    selection = state["validation"]["fold_selection"]
+    assert selection["worst_risk"] in ("low", "medium", "high")
+    assert isinstance(selection["tie"], bool)
+    assert selection["reason"] and selection["considered"]
+
+    best = state["final_recommendations"]["best_folded_horn"]
+    assert best["worst_risk"] == selection["worst_risk"]
+    assert best["fold_tie"] == selection["tie"]
+    assert best["area_law_rms"] == state["validation"]["area_law_rms"]
+    chosen = [row for row in selection["considered"]
+              if row["fold_id"] == best["fold_id"]]
+    assert chosen, selection["considered"]
+    # The row the selection says it chose, not merely a row that matches the id:
+    # until HORN-93's per-geometry ids are in a run can hold two folds with one id.
+    assert selection["chosen"]["worst_risk"] == best["worst_risk"]
+    assert selection["chosen"]["fold_id"] == best["fold_id"]
+    assert selection["chosen"]["fits_depth"] is True
+    # every fold it beat is reported, so a reader can check the call
+    assert selection["beaten"] or len(selection["considered"]) == 1
+
+
 def test_depth_budget_filters_folds_by_outside_depth(tmp_path):
     """A fold whose box is deeper than the budget is never chosen (D6, HORN-41)."""
     s = _run(tmp_path, limits={"wall_mm": 18.0, "max_outside_depth_mm": 900.0})
