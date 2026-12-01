@@ -117,6 +117,28 @@ class AppActions:
             self._base_follows_run(self.run_dir)
 
     # ------------------------------------------------------------------ runs
+    def _project_rel(self, path) -> str | None:
+        """The path under the project, or ``None`` when it is outside it (HORN-88)."""
+        try:
+            return Path(path).resolve().relative_to(self.root).as_posix()
+        except ValueError:
+            return None
+
+    def _outside_project(self) -> str | None:
+        """Why this app cannot answer a view, or ``None`` when everything is inside.
+
+        `relative_to` used to raise for a run root or definitions folder outside the
+        project, which reached the page as a 500. A named refusal says what to pass
+        instead (HORN-88).
+        """
+        if self.run_dir is not None and self._project_rel(self.run_dir) is None:
+            return (f"the run folder {self.run_dir.name!r} is outside the project "
+                    f"{self.root}; start the app with --run-root or --run-dir inside it")
+        if self._project_rel(self.brief.definitions_dir) is None:
+            return (f"the definitions folder {self.brief.definitions_dir.name!r} is "
+                    "outside the project; pass --definitions-dir inside it")
+        return None
+
     def _newest_run(self):
         cands = [p for p in self.run_root.iterdir()
                  if p.is_dir() and (p / "state.json").is_file()]
@@ -132,7 +154,7 @@ class AppActions:
         out = []
         for p in sorted(self.run_root.iterdir(), key=lambda q: q.name, reverse=True):
             if p.is_dir() and (p / "state.json").is_file():
-                out.append({"run_id": p.name, "path": str(p.relative_to(self.root)),
+                out.append({"run_id": p.name, "path": self._project_rel(p),
                             "status": self._run_status(p)})
         return out
 
@@ -227,6 +249,9 @@ class AppActions:
 
     # ------------------------------------------------------------------ view
     def view(self) -> dict:
+        outside = self._outside_project()
+        if outside:
+            raise ApiError("outside_project", outside, status=400)
         draft = self.brief.draft()
         unreadable = None
         try:
@@ -444,7 +469,7 @@ class AppActions:
             "stages_total": total,
             "stages_passed": done,
             "percent": (round(100.0 * done / total) if total else 0),
-            "run_dir": (str(run_dir.relative_to(self.root)) if run_dir else None),
+            "run_dir": self._project_rel(run_dir) if run_dir else None,
         }
 
     def _progress_run_dir(self, live: dict) -> Path | None:

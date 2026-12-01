@@ -232,13 +232,20 @@ class BriefStore:
                 return path.resolve()
         return None
 
+    def _relative(self, path) -> str | None:
+        """The path under the project, or ``None`` when it is outside it (HORN-88)."""
+        try:
+            return str(Path(path).resolve().relative_to(self.root))
+        except ValueError:
+            return None
+
     def definitions(self) -> list:
         """The allow-list of definitions a run may use (names only, never paths)."""
         out = []
         for p in sorted(self.definitions_dir.glob("*.yaml")):
             if p.name == DRAFT_NAME:
                 continue
-            out.append({"name": p.name, "path": str(p.relative_to(self.root))})
+            out.append({"name": p.name, "path": self._relative(p)})
         for p in sorted(self.generated.glob("*.yaml")):
             # A variant's driver copy sits beside it, but it is not a definition
             # a run may start from (review of HORN-56).  Only the copy's own
@@ -246,8 +253,8 @@ class BriefStore:
             # stays listed (HORN-73).
             if p.stem.endswith(".driver"):
                 continue
-            out.append({"name": p.name,
-                        "path": str(p.relative_to(self.root)), "generated": True})
+            out.append({"name": p.name, "path": self._relative(p),
+                        "generated": True})
         return out
 
     # ----------------------------------------------------------------- freeze
