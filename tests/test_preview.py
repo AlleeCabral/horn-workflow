@@ -168,3 +168,34 @@ def test_a_non_mapping_overrides_payload_is_a_400(project, overrides):
     with pytest.raises(ApiError) as exc:
         a.preview(run_id=a.run_dir.name, overrides=overrides)
     assert exc.value.code == "bad_override" and exc.value.status == 400
+
+
+# ---------------------------------------------------------------------------
+#  the mouth readout's unit and its buildable flag (HORN-103)
+# ---------------------------------------------------------------------------
+def test_the_bench_area_is_given_in_m2_and_in_cm2_and_is_buildable(project):
+    a = _actions(project)
+    derived = a.preview(run_id=a.run_dir.name, overrides={})["derived"]
+    assert derived["mouth_area_buildable"] is True
+    assert derived["mouth_area_note"] is None
+    assert derived["mouth_area_m2"] == pytest.approx(derived["mouth_area_cm2"] / 1e4)
+
+
+def test_an_unbuildable_mouth_area_carries_its_reason():
+    """The area of a negative radius is positive, so the flag cannot read area.
+
+    ``rm`` is checked, not ``pi*rm^2``: squaring hides the sign, which is how an
+    unbuildable mouth would have shipped as a number with a confident unit
+    (HORN-103).  The model decides; the readout only prints what it says.
+    """
+    from types import SimpleNamespace
+
+    out = P.design_sizes(SimpleNamespace(rm=-0.1, length=1.5))
+    assert out["mouth_area_buildable"] is False
+    assert out["mouth_area_note"].startswith("unbuildable")
+    assert out["mouth_area_m2"] is None and out["mouth_area_cm2"] is None
+
+    no_length = P.design_sizes(SimpleNamespace(rm=0.4, length=-1.0))
+    assert no_length["mouth_area_buildable"] is False
+    assert "length" in no_length["mouth_area_note"]
+
