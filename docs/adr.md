@@ -297,4 +297,32 @@ tested or screenshotted. `docs/ui/workflow-before-375px.png` and
 `workflow-after-375px.png` stay as the evidence above; `tools/shoot_ui.sh` shoots 1280,
 1440 and 1920 px.
 
-peak travel does not **must** fail.
+## ADR-0017 - Evidence labels derived at view time
+
+**Problem.** Phase 1 promises an evidence label on every number (spec goal 4, ADR-0015).
+The roadmap outline proposed storing `{value, unit, evidence}` for every metric, state
+schema 1.3. That migrates every stored number and every reader, and it freezes a label in
+the file that should change when a stronger source arrives: a measurement replacing a 1-D
+result does not rewrite the run's numbers today.
+
+**Alternatives.** (a) Store a label per metric in `state.json` - a migration of every
+number, and two places to keep in step when a BEM result or a measurement arrives.
+(b) Label the numbers in the browser - the browser would judge evidence, which ADR-0013
+forbids. (c) Derive the label at view time from where the number comes from.
+
+**Decision.** (c). `hornflow/domain/evidence.py` ranks the labels and
+`hornflow/app/curves.py` `labelled()` attaches one while the view is built: a simulation
+run's own fidelity is its label, feasibility and band readouts are `ANALYTICAL_ESTIMATE`, a
+compared BEM export is `BEM_SIMULATION`, a measurement is `MEASURED`. `weakest()` returns
+the lowest rank, so a headline can never claim more than its weakest input. A stored
+per-metric label can follow in Phase 3, when BEM results make two sources for one number
+ordinary.
+
+**Consequences.** No state migration. A number follows its source: when a stronger source
+arrives, the badge changes without rewriting the run. A reader of `state.json` alone sees
+no labels; the view model is where they exist, and every consumer reads it.
+
+**Validation.** `tests/test_evidence.py` (ranking, `weakest`, `labelled`),
+`tests/test_app_view.py` (the headline carries a badge), `tests/test_workflow_ui.py` (the
+page renders the badge the model emitted), `tests/test_pipeline.py`
+(`test_report_claim_never_exceeds_weakest_input`).
