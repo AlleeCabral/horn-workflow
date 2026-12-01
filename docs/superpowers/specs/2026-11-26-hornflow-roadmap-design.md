@@ -76,8 +76,21 @@ D1 to D8, the eight open decisions, are closed. Each answer is recorded in its J
 
 Two separate checks.
 
-- **Solver check:** headless solver against AKABAK on the same model, tight. Target 1 to 2 dB, with the final number set in Phase 3 from the mesh convergence study.
-- **Model check:** 1-D against 3-D with the same radiation condition. Within 3 dB is "consistent"; above it is an explained difference, never hidden.
+- **Solver check (amended by the owner on 2026-12-01): exact cases, not AKABAK.** The headless
+  solver is checked against problems whose answer is known in closed form: the pulsating sphere
+  (done, within 2 percent), the uniform closed-open pipe, whose first resonance must fall inside
+  the physical band between the unflanged (0.613 r) and infinite-flange (0.822 r) end corrections
+  with a 1 percent margin (52.9 to 54.9 Hz on the JBL throat section), and a rigid circular piston
+  in an infinite baffle, whose radiation impedance must match the analytic R1 and X1 within 2 dB
+  at ka 0.2, 0.5 and 1.0.
+- **Model check:** 1-D against 3-D with the same radiation condition, on all 24 reference
+  frequencies. Within 3 dB is "consistent"; above it is an explained difference, never hidden.
+- **Cross-check, not a gate:** AKABAK `Rad1_23Sept26`. It put its throat impedance peak on
+  101 Hz where the 1-D model and the headless solve both put it on 82 Hz, its pressure per unit
+  throat volume velocity was 6 to 9 dB below the 1-D model through 60 to 90 Hz, and the September
+  history had already recorded the same 60 to 90 Hz disagreement. The reference set-up (640-triangle
+  quarter model, xy symmetry, interior/exterior mouth interface) is to be re-run as a full model;
+  that work is tracked as its own issue under the Phase 3 epic.
 
 Raising the tolerance above the default never produces `BEM_VALIDATED`; it produces `BEM_ACCEPTED_WITH_TOLERANCE`. Allowed range 0.5 to 20 dB, default 6 dB. The Phase 0 Task 6 constants stay; the new state name is added in Task 6, the earlier of Task 6 and Task 14.
 

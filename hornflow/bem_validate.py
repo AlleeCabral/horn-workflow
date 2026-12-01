@@ -322,6 +322,82 @@ def pipe_peak_within(frequency: float, *, tolerance: float = 0.03,
             "within": bool(centre > low and centre > high)}
 
 
+PISTON_RADIUS = 0.13            # [m], the JBL throat radius
+PISTON_THICKNESS = 0.006        # [m], thin enough that the rim is not a duct
+PISTON_SEGMENTS = 48
+
+
+def piston_mesh(radius: float = PISTON_RADIUS, thickness: float = PISTON_THICKNESS,
+                segments: int = PISTON_SEGMENTS):
+    """A thin disk whose two faces radiate outward: a piston in a rigid baffle.
+
+    The mid-plane between the faces carries no normal velocity by symmetry, so it
+    is the rigid infinite baffle; the two-sided body in free space is the same
+    problem as one face in the baffle. Both faces carry the ``throat`` tag.
+    """
+    from .mesh import SurfaceMesh
+
+    n = int(segments)
+    angle = np.linspace(0.0, 2.0 * np.pi, n, endpoint=False)
+    ring = np.column_stack([radius * np.cos(angle), radius * np.sin(angle)])
+    nodes = [(float(x), float(y), 0.0) for x, y in ring]
+    nodes += [(float(x), float(y), float(thickness)) for x, y in ring]
+    nodes += [(0.0, 0.0, 0.0), (0.0, 0.0, float(thickness))]
+    front, back, low, high = 0, n, 2 * n, 2 * n + 1
+    tris = []
+    for i in range(n):
+        j = (i + 1) % n
+        tris.append((low, i, j, 1))                      # face at z = 0, outward -z
+        tris.append((high, n + j, n + i, 1))             # face at z = t, outward +z
+        tris.append((i, n + i, n + j, 2))                # rim
+        tris.append((i, n + j, j, 2))
+    m = SurfaceMesh()
+    m.nodes, m.tris = nodes, tris
+    m.physical = {1: "throat", 2: "wall"}
+    m.meta = {"kind": "piston-in-baffle", "radius_m": float(radius),
+              "thickness_m": float(thickness), "segments": n}
+    return m
+
+
+def piston_impedance_analytic(frequency: float, *, radius: float = PISTON_RADIUS,
+                              c: float = C_AIR, rho: float = RHO_AIR) -> complex:
+    """Rayleigh: Z = rho c S (R1 + j X1), with R1 = 1 - 2 J1(x)/x, X1 = 2 H1(x)/x."""
+    from scipy.special import j1, struve
+
+    k = 2.0 * np.pi * float(frequency) / float(c)
+    x = 2.0 * k * float(radius)
+    area = np.pi * float(radius) ** 2
+    resistance = 1.0 - 2.0 * j1(x) / x
+    reactance = 2.0 * struve(1, x) / x
+    return complex(float(rho) * float(c) * area * complex(resistance, reactance))
+
+
+def piston_impedance(frequency: float, *, solve=None) -> complex:
+    """The baffled piston impedance from the two-sided disk (twice the per-face)."""
+    from .physics.solvers import bempp as adapter
+
+    if solve is not None:
+        return complex(solve(float(frequency)))
+    built = piston_mesh()
+    per_face = adapter.exterior_throat_impedance(built, frequency=float(frequency),
+                                                 c=C_AIR, rho=RHO_AIR)
+    return 2.0 * complex(per_face)
+
+
+def piston_check(frequencies=(84.0, 210.0, 420.0), *, solve=None) -> list:
+    """|Z| and phase against the analytic piston, ka 0.2, 0.5 and 1.0."""
+    rows = []
+    for frequency in frequencies:
+        got = piston_impedance(float(frequency), solve=solve)
+        want = piston_impedance_analytic(float(frequency))
+        diff_db = 20.0 * np.log10(abs(got) / abs(want))
+        phase = float(np.degrees(np.angle(got)) - np.degrees(np.angle(want)))
+        rows.append({"frequency": float(frequency), "z_bem": abs(got), "z_analytic": abs(want),
+                     "db": float(diff_db), "phase_deg": phase,
+                     "within": bool(abs(diff_db) <= 2.0 and abs(phase) <= 10.0)})
+    return rows
+
+
 def _one_dimensional(freq) -> tuple:
     """(throat impedance, pressure per throat volume velocity) from Webster.
 
@@ -543,7 +619,7 @@ def main(argv: list[str] | None = None) -> int:
     sides = [int(n) for n in args.sides.split(",") if n.strip()][0]
     if args.pipe_sweep:
         start, stop, step = args.pipe_sweep
-        built = pipe_mesh()
+        built = pipe_mesh(k=sides)
         rows = []
         frequency = float(start)
         while frequency <= float(stop) + 1e-9:

@@ -506,6 +506,29 @@ against St 0.05309, mouth opening 1.59875 m2 against Sm 1.59875, and the bore sl
 outside the inner one at every station (0.018 to 0.083 m at the throat), so the 80 mm
 acoustic wall is added outward and the bore is unchanged.
 
+**The D1 amendment (owner, 2026-12-01).** The solver check no longer asks AKABAK for a
+verdict. It asks three problems whose answers are known in closed form:
+
+1. the pulsating sphere, real and imaginary parts within 2 percent (passes today);
+2. the uniform closed-open pipe, whose first resonance must lie inside the physical band
+   between the unflanged (0.613 r) and infinite-flange (0.822 r) end corrections with a
+   1 percent margin, that is 52.9 to 54.9 Hz on the JBL throat section. No fitted
+   correction: a value that lands in the band is explained by the physics, one that does
+   not is a length error in the headless set-up;
+3. a rigid circular piston in an infinite baffle, radiation impedance against the
+   analytic R1 and X1 within 2 dB at ka 0.2, 0.5 and 1.0. The two-sided thin disk is the
+   same problem as one face in a baffle, because the mid-plane carries no normal velocity.
+
+The model check is unchanged and is now stated on all 24 frequencies: 1-D against 3-D
+with the same radiation condition, within 3 dB.
+
+AKABAK `Rad1_23Sept26` becomes a cross-check, not a gate: its 101.27 Hz peak against
+82.14 Hz for both the 1-D model and the headless solve, and its 5.9 to 8.6 dB deficit
+in pressure per unit throat volume velocity from 60 to 90 Hz, where the September
+history had already recorded the same disagreement. The reference set-up (640-triangle
+quarter model, xy symmetry, interior/exterior mouth interface) is to be re-run as a full
+model; that is issue HORN-140, under the Phase 3 epic.
+
 **Status.** Accepted and implemented; the validation evidence is the next Batch B step.
 The phase does not loosen the 1 to 2 dB D1 target.
 
