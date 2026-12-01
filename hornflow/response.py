@@ -104,15 +104,29 @@ class Result:
         return float(np.max(band) - np.min(band))
 
 
-def simulate(params: Params) -> Result:
-    """Run the Stage 1 simulation described by a validated parameter set."""
+def simulate(params: Params, *, throat_impedance=None, transfer=None) -> Result:
+    """Run the Stage 1 simulation described by a validated parameter set.
+
+    ``throat_impedance`` and ``transfer`` are the radiation seam (audit B9): a
+    3-D solver passes its own ``Z(f)`` and pressure per unit mouth volume
+    velocity, and the driver network, rear chamber and excursion convention stay
+    this one implementation.  Both accept a callable of ``f`` or an array; left
+    ``None``, Webster's finite-horn impedance and baffled-piston transfer are
+    used, with exactly the arithmetic the baseline pinned.
+    """
     sim: Simulation = params.simulation
     driver: Driver = params.driver
     design = theory.solve_design(params.horn, params.target, c=sim.c, rho=sim.rho)
     f = sim.frequencies()
     w = 2.0 * np.pi * f
 
-    zt = theory.finite_throat_impedance(design, f, sim.mouth_termination, sim.segments)
+    if throat_impedance is None:
+        zt = theory.finite_throat_impedance(design, f, sim.mouth_termination,
+                                            sim.segments)
+    else:
+        from .physics.radiation import as_throat_impedance
+
+        zt = as_throat_impedance(throat_impedance, f)
     zt_inf = theory.infinite_throat_impedance(design, f)
     z_rear = rear_impedance(driver, f, sim.c, sim.rho)
 
@@ -134,8 +148,13 @@ def simulate(params: Params) -> Result:
     r_obs = sim.observation_distance
     k = theory.k_of(f, sim.c)
     opening = 2.0 if sim.half_space else 4.0        # baffled piston: pressure doubles
-    p_axis = (1j * w * sim.rho * u_mouth * np.exp(-1j * k * r_obs)
-              / (opening * math.pi * r_obs))
+    if transfer is None:
+        p_axis = (1j * w * sim.rho * u_mouth * np.exp(-1j * k * r_obs)
+                  / (opening * math.pi * r_obs))
+    else:
+        from .physics.radiation import as_transfer
+
+        p_axis = as_transfer(transfer, f) * u_mouth
     spl = 20.0 * np.log10(np.maximum(np.abs(p_axis), 1e-12) / theory.P_REF)
     di = theory.piston_di(k * design.rm, sim.half_space)
 
