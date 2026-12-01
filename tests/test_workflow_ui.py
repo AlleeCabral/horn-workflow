@@ -437,7 +437,7 @@ def test_rendered_dom_shows_required_or_optional_not_unknown_chips(tmp_path):
     assert ">unanswered<" not in dom
     assert "wave A complete" not in dom
     # provenance sits under the value
-    assert "required \u00b7" in dom or "optional \u00b7" in dom
+    assert "required ·" in dom or "optional ·" in dom
 
 
 def test_rendered_dom_disables_freeze_brief_and_says_why(tmp_path):
@@ -705,6 +705,24 @@ def test_results_shows_no_acoustic_winner_verbatim(tmp_path):
     assert "No acoustic winner" in pane
 
 
+def test_a_tile_that_did_not_run_carries_no_unit(tmp_path, pipeline_run):
+    """HORN-104: "Not run yet" sat over a "dB".
+
+    A value that does not exist is not a number, so it gets no unit and no badge;
+    a tile that does have a value keeps both.  The count is the assertion: one
+    `tile-unit` per tile whose value exists.
+    """
+    _skip_without_browser()
+    view = _pipeline_view(pipeline_run)
+    valued = [item for item in view["headline"] if item["value"] is not None]
+    assert len(valued) < len(view["headline"]), "no unperformed check to look at"
+    pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
+
+    assert "Not run yet" in pane
+    assert pane.count('class="tile-unit"') == len(valued)
+    assert 'class="tile-unit">dB<' in pane
+
+
 def test_headline_badges_match_view_evidence(tmp_path, pipeline_run):
     _skip_without_browser()
     view = _pipeline_view(pipeline_run)
@@ -755,7 +773,9 @@ def _preview_body(mean):
         "headline": [{"label": "mean level in the band", "value": mean,
                       "unit": "dB", "badge": "1-D model",
                       "evidence": "ONE_DIMENSIONAL_SIMULATION"}],
-        "derived": {"mouth_area_cm2": 1452.0, "length_mm": 1500.0,
+        "derived": {"mouth_area_cm2": 1452.0, "mouth_area_m2": 0.1452,
+                    "mouth_area_buildable": True, "mouth_area_note": None,
+                    "length_mm": 1500.0,
                     "outside_size_m": None},
         "evidence": "ONE_DIMENSIONAL_SIMULATION",
         "elapsed_ms": 5.0, "overrides": {},
@@ -860,17 +880,36 @@ def test_bench_shows_the_mouth_area_readout(tmp_path, pipeline_run):
 
 
 def test_bench_says_when_the_mouth_area_cannot_be_built(tmp_path, pipeline_run):
-    """HORN-88: the readout vanished without a word when the model could not derive
-    the mouth area from the inputs."""
+    """HORN-88 and HORN-103: the readout vanishes without a word, or the model's
+    own sentence says it cannot be built."""
     _skip_without_browser()
     body = _preview_body(118.0)
-    body["derived"] = {"mouth_area_cm2": None, "length_mm": 1500.0,
-                       "outside_size_m": None}
+    body["derived"] = {"mouth_area_cm2": None, "mouth_area_m2": None,
+                       "mouth_area_buildable": False,
+                       "mouth_area_note": ("unbuildable: these inputs give no "
+                                           "positive mouth radius"),
+                       "length_mm": 1500.0, "outside_size_m": None}
     script = _bench_fetch_script(body, action=DRAG_LENGTH, when=None)
     pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
                                            script, at_end=True), tab="bench"),
                           "pane-bench")
-    assert "Mouth area cannot be built from these inputs." in pane
+    assert ("unbuildable: these inputs give no positive mouth radius") in pane
+
+
+def test_bench_shows_the_mouth_area_in_m2_above_one_square_metre(tmp_path,
+                                                                pipeline_run):
+    """The UI skill: areas read in m2 above 1 m2, cm2 below it (HORN-103)."""
+    _skip_without_browser()
+    body = _preview_body(118.0)
+    body["derived"] = {"mouth_area_cm2": 14520.0, "mouth_area_m2": 1.452,
+                       "mouth_area_buildable": True, "mouth_area_note": None,
+                       "length_mm": 1500.0, "outside_size_m": None}
+    script = _bench_fetch_script(body, action=DRAG_LENGTH, when=None)
+    pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
+                                           script, at_end=True), tab="bench"),
+                          "pane-bench")
+    assert "mouth area 1.45 m2" in pane
+    assert "14520 cm2" not in pane
 
 
 def test_bench_resets_overrides_and_the_preview_on_a_run_change(tmp_path,
@@ -1053,11 +1092,14 @@ def _diary_data():
                     "next_step": "Import the .vips"}}
 
 
-def _diary_script(action, rows=None, when=None):
+def _diary_script(action, rows=None, when=None, overlay=None):
     import json as _json
 
     rows = rows if rows is not None else [{"key": "horn.length", "a": 1499.0,
                                           "b": 1600.0}]
+    overlay = overlay if overlay is not None else {
+        "series": [], "refused": "run run_b is on a different frequency grid; "
+                                 "the curves cannot be shown together"}
     if when is None:
         tail = "  %s\n" % action
     else:
@@ -1067,6 +1109,7 @@ def _diary_script(action, rows=None, when=None):
     return """(function () {
   var data = %s;
   var rows = %s;
+  var overlay = %s;
   window.fetch = function (url, opts) {
     url = String(url);
     if (url.indexOf('/api/diary/note') === 0) {
@@ -1084,8 +1127,7 @@ def _diary_script(action, rows=None, when=None):
     }
     if (url.indexOf('/api/diary/overlay') === 0) {
       return Promise.resolve({ ok: true, status: 200, json: function () {
-        return Promise.resolve({ series: [], refused: 'run run_b is on a '
-          + 'different frequency grid; the curves cannot be shown together' }); } });
+        return Promise.resolve(overlay); } });
     }
     if (url.indexOf('/api/diary') === 0) {
       return Promise.resolve({ ok: true, status: 200, json: function () {
@@ -1094,7 +1136,8 @@ def _diary_script(action, rows=None, when=None):
     return Promise.resolve({ ok: false, status: 404, json: function () {
       return Promise.resolve({}); } });
   };
-%s}());""" % (_json.dumps(_diary_data()), _json.dumps(rows), tail)
+%s}());""" % (_json.dumps(_diary_data()), _json.dumps(rows),
+             _json.dumps(overlay), tail)
 
 
 def _diary_stale_script(action, newer_rows, older_rows):
@@ -1184,6 +1227,39 @@ def test_diary_drops_an_answer_when_a_pick_starts_no_comparison(tmp_path,
                         _diary_late_diff_script(action, rows), at_end=True)
     pane = _rendered_pane(_dom(html, tab="diary", budget=8000), "pane-diary")
     assert "1666" not in pane
+
+
+def _overlay_payload():
+    """What `/api/diary/overlay` answers for two comparable runs (HORN-102)."""
+    return {
+        "title": "Level at 24 V rms, 1 m",
+        "x_label": "Frequency (Hz)", "y_label": "Level (dB)", "refused": None,
+        "series": [
+            {"run_id": "run_a", "label": "u_fold fold, 60-200 Hz", "drive_vrms": 24.0,
+             "distance_m": 1.0, "f_hz": [20.0, 50.0, 100.0],
+             "spl_db": [90.0, 95.0, 100.0], "evidence": "ONE_DIMENSIONAL_SIMULATION"},
+            {"run_id": "run_b", "label": "u_fold fold, 1600 mm", "drive_vrms": 24.0,
+             "distance_m": 1.0, "f_hz": [20.0, 50.0, 100.0],
+             "spl_db": [89.0, 94.0, 99.0], "evidence": "ONE_DIMENSIONAL_SIMULATION"},
+        ],
+    }
+
+
+def test_the_overlay_names_its_axes_its_drive_and_which_curve_is_which(tmp_path,
+                                                                     pipeline_run):
+    """HORN-102: the overlay said "Level, both runs", with no axes and no A/B."""
+    _skip_without_browser()
+    action = ("window.HornflowDiary.load().then(function () {"
+              " window.HornflowDiary.pick('a', 'run_a');"
+              " window.HornflowDiary.pick('b', 'run_b'); });")
+    html = _render_with(tmp_path, _local_view(pipeline_run),
+                        _diary_script(action, overlay=_overlay_payload()), at_end=True)
+    pane = _rendered_pane(_dom(html, tab="diary", budget=15000), "pane-diary")
+
+    assert "Level at 24 V rms, 1 m" in pane
+    assert "Frequency (Hz)" in pane and "Level (dB)" in pane
+    assert "A · u_fold fold, 60-200 Hz" in pane
+    assert "B · u_fold fold, 1600 mm" in pane
 
 
 def test_diary_shows_refusal_text_for_mismatched_grids(tmp_path, pipeline_run):

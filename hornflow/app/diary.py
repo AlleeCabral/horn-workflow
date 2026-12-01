@@ -255,6 +255,32 @@ def _raw_schema(run_dir) -> str:
         return ""
 
 
+def _drive_title(series: list) -> str | None:
+    """The drive and distance the overlay's curves are drawn at, in words.
+
+    The timeline rows report each run at its own simulation level (2.83 V).  The
+    overlay is drawn at the gate voltage the curves were scaled to, so it has to
+    say which one it is, or the two numbers read as a contradiction (HORN-102,
+    whole-phase review item 4).  Two runs at different drives are both named.
+    """
+    if not series:
+        return None
+    seen: list = []
+    for entry in series:
+        volts = entry.get("drive_vrms")
+        distance = entry.get("distance_m")
+        pair = (None if volts is None else round(float(volts), 4),
+                float(distance if distance is not None else 1.0))
+        if pair not in seen:
+            seen.append(pair)
+    parts = [("the simulation level" if volts is None else f"{volts:.4g} V rms")
+             + f", {distance:g} m" for volts, distance in seen]
+    return "Level at " + " and ".join(parts)
+
+
+AXIS_LABELS = {"x_label": "Frequency (Hz)", "y_label": "Level (dB)"}
+
+
 def overlay(run_root, ids: list) -> dict:
     """One SPL series per run, or a refusal when the runs cannot be compared.
 
@@ -263,6 +289,9 @@ def overlay(run_root, ids: list) -> dict:
     equal.  Two runs of different schema versions are refused as well, because
     their stored numbers are not required to mean the same thing (batch A
     verdict, #29; plan Review Focus item 3).
+
+    Every series names the run it is, the drive and the distance its curve is
+    drawn at, so the chart can label both axes and both curves (HORN-102).
     """
     from .actions import safe_under
 
@@ -274,10 +303,12 @@ def overlay(run_root, ids: list) -> dict:
         run_dir = safe_under(root, run_id)
         state = _state(run_dir)
         if state is None:
-            return {"series": [], "refused": f"run {run_id} has no readable state"}
+            return {"series": [], "refused": f"run {run_id} has no readable state",
+                    "title": None, **AXIS_LABELS}
         runs = state.get("simulation_runs") or []
         if not runs:
-            return {"series": [], "refused": f"run {run_id} has no simulation run"}
+            return {"series": [], "refused": f"run {run_id} has no simulation run",
+                    "title": None, **AXIS_LABELS}
         version = _raw_schema(run_dir)
         if schema is None:
             schema = version
@@ -285,7 +316,8 @@ def overlay(run_root, ids: list) -> dict:
             return {"series": [],
                     "refused": (f"run {run_id} uses schema {version or 'unknown'} "
                                 f"and the other run uses {schema or 'unknown'}; "
-                                "their numbers are not comparable")}
+                                "their numbers are not comparable"),
+                    "title": None, **AXIS_LABELS}
         raw = [float(value) for value in (runs[0].get("frequency_hz") or [])]
         if not grid:
             grid = raw
@@ -294,12 +326,17 @@ def overlay(run_root, ids: list) -> dict:
                 for x, y in zip(raw, grid)):
             return {"series": [],
                     "refused": (f"run {run_id} is on a different frequency grid; "
-                                "the curves cannot be shown together")}
+                                "the curves cannot be shown together"),
+                    "title": None, **AXIS_LABELS}
         analysis = (state.get("validation") or {}).get("excursion") or {}
         curve = _curves.curves_from_run(runs[0], None, analysis=analysis)
-        series.append({"run_id": run_id, "f_hz": curve["f_hz"],
-                       "spl_db": curve["spl_db"], "evidence": curve["evidence"]})
-    return {"series": series, "refused": None}
+        series.append({"run_id": run_id, "label": _label(state),
+                       "f_hz": curve["f_hz"], "spl_db": curve["spl_db"],
+                       "drive_vrms": curve["drive_vrms"],
+                       "distance_m": curve["distance_m"],
+                       "evidence": curve["evidence"]})
+    return {"series": series, "refused": None, "title": _drive_title(series),
+            **AXIS_LABELS}
 
 
 def current_card(run_root, only_run_id=None) -> dict:

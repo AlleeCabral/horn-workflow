@@ -151,6 +151,36 @@ def current_values(run_dir, state) -> dict:
     }
 
 
+def design_sizes(design) -> dict:
+    """The sizes the model derives from the geometry it just solved.
+
+    ``mouth_area_buildable`` is the model's answer to "can this be built at all",
+    and it is decided on the mouth *radius* and the path length, not on the area:
+    squaring a negative radius gives a positive area, so an area check would
+    report a confident number for a horn that cannot exist.  The brief has no
+    mouth-area limit (its volume and depth limits bound the box), so nothing
+    stronger is claimed (HORN-103).
+    """
+    radius = float(getattr(design, "rm", 0.0) or 0.0)
+    length = float(getattr(design, "length", 0.0) or 0.0)
+    radius_ok = math.isfinite(radius) and radius > 0.0
+    length_ok = math.isfinite(length) and length > 0.0
+    area_m2 = math.pi * radius ** 2 if radius_ok else None
+    note = None
+    if not radius_ok:
+        note = "unbuildable: these inputs give no positive mouth radius"
+    elif not length_ok:
+        note = "unbuildable: these inputs give no positive path length"
+    return {
+        "mouth_area_cm2": None if area_m2 is None else area_m2 * 1e4,
+        "mouth_area_m2": area_m2,
+        "mouth_area_buildable": bool(radius_ok and length_ok),
+        "mouth_area_note": note,
+        "length_mm": (length * 1e3) if length_ok else None,
+        "outside_size_m": None,
+    }
+
+
 def preview(run_dir, state, overrides) -> dict:
     """Simulate the run's snapshot with ``overrides`` applied, once.
 
@@ -191,11 +221,7 @@ def preview(run_dir, state, overrides) -> dict:
 
     design = theory.solve_design(params.horn, params.target,
                                  c=params.simulation.c, rho=params.simulation.rho)
-    derived = {
-        "mouth_area_cm2": float(math.pi * design.rm ** 2 * 1e4),
-        "length_mm": float(design.length * 1e3),
-        "outside_size_m": None,
-    }
+    derived = design_sizes(design)
     elapsed_ms = round((time.perf_counter() - start) * 1e3, 1)
     return {"curves": curves, "headline": head, "derived": derived,
             "evidence": run.fidelity, "elapsed_ms": elapsed_ms,
