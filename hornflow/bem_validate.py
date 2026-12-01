@@ -7,6 +7,11 @@ like for like: the same geometry, the same frequency, the same mouth termination
     python3 -m hornflow.bem_validate --convergence
     python3 -m hornflow.bem_validate --convergence --frequency 200
     python3 -m hornflow.bem_validate --wall-sensitivity
+    python3 -m hornflow.bem_validate --solver-check
+
+`--solver-check` is the D1 solver check: the 3-D solve against the 24 exact
+`Rad1_23Sept26` frequencies on three channels (throat impedance, on-axis SPL at
+the mic and excursion), plus the two negative controls, which must be rejected.
 
 Nothing here decides the D1 verdict. The target (1 to 2 dB) is the ADR's; this
 module only measures and prints, and a person writes the number down.
@@ -24,9 +29,21 @@ from pathlib import Path
 import numpy as np
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "params" / "horn_jbl_1200b.yaml"
+REFERENCE_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "bem_export"
 LIMITS = {"f_passband_max": 200.0, "wall_mm": 18.0, "min_bend_radius_m": 0.0}
 WALLS_MM = (80.0, 120.0)
 D1_LOW_DB, D1_HIGH_DB = 1.0, 2.0
+D1_SOLVER_DB = 2.0
+REFERENCE = "Rad1_23Sept26"
+CONTROLS = ("Jbl1200B_horn_19Sept26", "Rad1_22Sept26")
+# which AKABAK curve each channel is read from; a design without the curve is not
+# compared on that channel (Rad1_22Sept26 exports no radiation impedance and no mic)
+CHANNEL_CURVE = {"z_db": "RadImp1", "spl_db": "Mic1", "excursion_db": "LE1"}
+CHANNELS = tuple(CHANNEL_CURVE)
+DESIGN_CURVES = {"Rad1_23Sept26": ("RadImp1", "Mic1", "LE1"),
+                 "Jbl1200B_horn_19Sept26": ("RadImp1", "Mic1", "LE1"),
+                 "Rad1_22Sept26": ("LE1",)}
+
 
 
 def decibels(value: float) -> float:
@@ -83,22 +100,6 @@ def _measure(frequency: float, sides: int, wall_mm: float):
     return len(mesh.tris), time.perf_counter() - started, complex(z)
 
 
-def _field(frequency: float, sides: int, wall_mm: float) -> complex:
-    """The on-axis pressure one metre past the mouth, per unit throat velocity."""
-    from .physics.solvers import bempp as adapter
-
-    params, candidate = _straight_candidate()
-    mesh = _mesh(sides, wall_mm)
-    end = np.asarray(candidate.centreline.points[-1], dtype=float)
-    direction = end - np.asarray(candidate.centreline.points[-2], dtype=float)
-    direction = direction / np.linalg.norm(direction)
-    point = end + direction * 1.0
-    p = adapter.exterior_field(mesh, frequency=float(frequency),
-                               c=params.simulation.c, rho=params.simulation.rho,
-                               points=np.array([point]))
-    return complex(p[0])
-
-
 def convergence(frequency: float, sides, *, wall_mm: float = WALLS_MM[0],
                 measure=None, reference=None) -> list[dict]:
     """One row per mesh: sides, elements, seconds, |Z|/|Z_1D| and its decibels."""
@@ -115,21 +116,127 @@ def convergence(frequency: float, sides, *, wall_mm: float = WALLS_MM[0],
 
 
 def wall_sensitivity(frequencies, *, walls=WALLS_MM, sides: int = 8,
-                     measure=None, field=None) -> list[dict]:
+                     pair=None) -> list[dict]:
     """The 80 against 120 mm difference in throat impedance and in on-axis SPL."""
-    measure = measure or _measure
-    field = field or _field
+    pair = pair or _measure_pair
     thin, thick = float(walls[0]), float(walls[1])
     rows = []
     for frequency in frequencies:
-        z_thin = measure(float(frequency), int(sides), thin)[2]
-        z_thick = measure(float(frequency), int(sides), thick)[2]
-        p_thin = field(float(frequency), int(sides), thin)
-        p_thick = field(float(frequency), int(sides), thick)
+        z_thin, p_thin = pair(float(frequency), int(sides), thin)[2:]
+        z_thick, p_thick = pair(float(frequency), int(sides), thick)[2:]
         rows.append({"frequency": float(frequency),
                      "impedance_db": decibels(ratio(z_thick, z_thin)),
                      "spl_db": decibels(ratio(p_thick, p_thin))})
     return rows
+
+
+def reference(design: str, curve: str, folder=None) -> tuple:
+    """``(frequency, values)`` of one AKABAK export; pressure curves are dB SPL."""
+    from . import bem
+
+    folder = Path(folder or REFERENCE_DIR)
+    path = folder / f"Akabak-{design}-{curve}.vips"
+    parsed = bem.parse_any(path.read_text(encoding="utf-8", errors="replace"))
+    labels = list(parsed["curves"])
+    wanted = next((name for name in labels if name.startswith(curve)), labels[0])
+    return (np.asarray(parsed["freq"], dtype=float),
+            np.asarray(parsed["curves"][wanted], dtype=float))
+
+
+def _mic_point() -> np.ndarray:
+    """The AKABAK Mic1 point: one observation distance on axis past the mouth."""
+    params, candidate = _straight_candidate()
+    end = np.asarray(candidate.centreline.points[-1], dtype=float)
+    out = end - np.asarray(candidate.centreline.points[-2], dtype=float)
+    out = out / np.linalg.norm(out)
+    return end + out * float(params.simulation.observation_distance)
+
+
+def _measure_pair(frequency: float, sides: int, wall_mm: float):
+    """(elements, seconds, throat impedance, pressure at the mic) from ONE solve."""
+    from .physics.solvers import bempp as adapter
+
+    params, _candidate = _straight_candidate()
+    mesh = _mesh(sides, wall_mm)
+    started = time.perf_counter()
+    z, p = adapter.exterior_response(mesh, frequency=float(frequency),
+                                     c=params.simulation.c, rho=params.simulation.rho,
+                                     points=_mic_point())
+    return len(mesh.tris), time.perf_counter() - started, complex(z), complex(p[0])
+
+
+def _finish(z, p_per_volume_velocity):
+    """Load the 1-D driver network with the 3-D throat impedance: SPL and excursion."""
+    from . import response, theory
+
+    params, _candidate = _straight_candidate()
+    coupled = response.simulate(params, throat_impedance=np.asarray(z, dtype=complex))
+    volume_velocity = coupled.velocity * params.driver.Sd
+    p_obs = np.asarray(p_per_volume_velocity, dtype=complex) * volume_velocity
+    spl = 20.0 * np.log10(np.maximum(np.abs(p_obs), 1e-12) / theory.P_REF)
+    return {"spl_db": spl, "excursion": np.abs(coupled.excursion)}
+
+
+def channels(freq, data: dict, design: str, folder=None) -> dict:
+    """The per-frequency difference on every channel this design exports."""
+    freq = np.asarray(freq, dtype=float)
+    out: dict = {}
+    for name, curve in CHANNEL_CURVE.items():
+        if curve not in DESIGN_CURVES.get(design, ()):
+            continue
+        ref_freq, ref_values = reference(design, curve, folder)
+        want = np.interp(freq, ref_freq, ref_values)
+        if name == "z_db":
+            values = 20.0 * np.log10(np.abs(np.asarray(data["z"], dtype=complex)) / want)
+        elif name == "spl_db":
+            values = np.asarray(data["spl_db"], dtype=float) - want
+        else:
+            values = 20.0 * np.log10(np.abs(np.asarray(data["excursion"])) / want)
+        out[name] = [[float(f), float(v)] for f, v in zip(freq, values)]
+    return out
+
+
+def worst_of(rows: dict) -> dict:
+    """The largest ``|dB|`` of each channel, the number the band is read against."""
+    return {name: max(abs(value) for _f, value in values) for name, values in rows.items()}
+
+
+def solver_verdict(worst: dict) -> dict:
+    """The D1 solver check: every channel within 2 dB of AKABAK on the 24 frequencies."""
+    channels_pass = {name: abs(float(value)) <= D1_SOLVER_DB for name, value in worst.items()}
+    return {"band_db": D1_SOLVER_DB, "channels": channels_pass,
+            "passed": bool(channels_pass) and all(channels_pass.values())}
+
+
+def control_verdict(design: str, worst: dict) -> dict:
+    """A negative control passes when the check REJECTS it: some channel over the band."""
+    over = {name: abs(float(value)) > D1_SOLVER_DB for name, value in worst.items()}
+    return {"design": design, "over_band": over, "failed": any(over.values())}
+
+
+def solver_check(*, sides: int = 4, wall_mm: float = WALLS_MM[0], measure=None,
+                 finish=None, folder=None) -> dict:
+    """The D1 solver check: 3-D BEM against ``Rad1_23Sept26`` on its 24 frequencies.
+
+    One solve per frequency gives both the throat impedance and the mic pressure,
+    so the three channels (impedance, SPL, excursion) come from the same dataset.
+    """
+    measure = measure or _measure_pair
+    finish = finish or _finish
+    freq, _spl = reference(REFERENCE, "Mic1", folder)
+    measured = [measure(float(f)) for f in freq]
+    data = {"z": np.array([row[2] for row in measured], dtype=complex),
+            "spl_db": None, "excursion": None}
+    done = finish(data["z"], np.array([row[3] for row in measured], dtype=complex))
+    data["spl_db"], data["excursion"] = done["spl_db"], done["excursion"]
+    rows = channels(freq, data, REFERENCE, folder)
+    worst = worst_of(rows)
+    return {"frequency": np.asarray(freq, dtype=float), "data": data, "rows": rows,
+            "worst": worst, "elements": [row[0] for row in measured],
+            "seconds": [row[1] for row in measured],
+            "verdict": solver_verdict(worst),
+            "controls": {design: control_verdict(design, worst_of(
+                channels(freq, data, design, folder))) for design in CONTROLS}}
 
 
 def verdict(rows: list[dict]) -> str:
@@ -168,6 +275,8 @@ def main(argv: list[str] | None = None) -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--convergence", action="store_true",
                         help="graded meshes at one frequency")
+    parser.add_argument("--solver-check", action="store_true",
+                        help="3-D BEM against Rad1_23Sept26 on its 24 frequencies")
     parser.add_argument("--wall-sensitivity", action="store_true",
                         help="80 against 120 mm at the sweep frequencies")
     parser.add_argument("--frequency", type=float, default=60.0)
@@ -176,8 +285,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--frequencies", default="60,120,200")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
-    if not (args.convergence or args.wall_sensitivity):
-        parser.error("choose --convergence or --wall-sensitivity")
+    if not (args.convergence or args.wall_sensitivity or args.solver_check):
+        parser.error("choose --convergence, --wall-sensitivity or --solver-check")
 
     if args.convergence:
         levels = [int(n) for n in args.sides.split(",") if n.strip()]
@@ -202,6 +311,36 @@ def main(argv: list[str] | None = None) -> int:
             print("wall sensitivity, "
                   + " against ".join(f"{w:g}" for w in WALLS_MM) + " mm")
             print(_table(rows, ["frequency", "impedance_db", "spl_db"]))
+    def report(frequency: float):
+        """One line per frequency: a 25 minute run must show it is moving."""
+        measured = _measure_pair(frequency, sides, WALLS_MM[0])
+        print(f"  {frequency:6.1f} Hz  |Z| {abs(measured[2]):8.1f}  {measured[1]:5.1f} s",
+              flush=True)
+        return measured
+
+    sides = [int(n) for n in args.sides.split(",") if n.strip()][0]
+    if args.solver_check:
+        result = solver_check(sides=sides, measure=None if args.json else report)
+        rows = [{"frequency": float(f),
+                 "z_db": result["rows"]["z_db"][i][1],
+                 "spl_db": result["rows"]["spl_db"][i][1],
+                 "excursion_db": result["rows"]["excursion_db"][i][1]}
+                for i, f in enumerate(result["frequency"])]
+        if args.json:
+            print(json.dumps({"rows": rows, "worst": result["worst"],
+                              "controls": result["controls"]}, indent=2))
+        else:
+            print(f"solver check against {REFERENCE}: {len(rows)} frequencies, "
+                  f"{result['elements'][0]} elements, {sides} sides per ring")
+            print(_table(rows, ["frequency", "z_db", "spl_db", "excursion_db"]))
+            print("worst |dB|: " + ", ".join(
+                f"{name} {value:.2f}" for name, value in result["worst"].items()))
+            print(f"D1 solver check: {'inside' if result['verdict']['passed'] else 'outside'}"
+                  f" the {D1_SOLVER_DB:g} dB band")
+            for design, control in result["controls"].items():
+                print(f"negative control {design}: "
+                      + ("rejected, as it must be" if control["failed"]
+                         else "ACCEPTED, which voids the check"))
     return 0
 
 

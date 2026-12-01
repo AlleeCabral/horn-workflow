@@ -137,6 +137,26 @@ def _exterior_drive(mesh, frequency: float, rho: float, volume_velocity: float,
     return _tag_values(mesh, values)
 
 
+def exterior_response(mesh, *, frequency: float, c: float, rho: float,
+                      points, volume_velocity: float = 1.0,
+                      throat: str = THROAT) -> tuple:
+    """Throat impedance and pressure at ``points`` from the SAME boundary solve.
+
+    The validation harness needs both at every frequency; solving twice would
+    double hours of compute for identical numbers.
+    """
+    k = 2.0 * math.pi * float(frequency) / float(c)
+    g = _exterior_drive(mesh, frequency, rho, volume_velocity, throat)
+    _api_, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
+    ids, _area = _throat_patch(mesh, throat)
+    nodes = np.asarray(mesh.nodes, dtype=float)
+    p_throat = _potential(space, sigma, nodes[ids], k)
+    p_points = _potential(space, sigma, np.asarray(points, dtype=float).reshape(-1, 3), k)
+    z = complex(np.conjugate(np.mean(p_throat))) / float(volume_velocity)
+    return z, np.conjugate(p_points) / float(volume_velocity)
+
+
+
 def exterior_throat_impedance(mesh, *, frequency: float, c: float, rho: float,
                               volume_velocity: float = 1.0,
                               throat: str = THROAT) -> complex:
@@ -145,23 +165,19 @@ def exterior_throat_impedance(mesh, *, frequency: float, c: float, rho: float,
     The bore is part of the exterior domain; the throat disk is the driven
     Neumann patch and the mouth is open.  Returned in HornFlow's convention.
     """
-    k = 2.0 * math.pi * float(frequency) / float(c)
-    g = _exterior_drive(mesh, frequency, rho, volume_velocity, throat)
-    api, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
     ids, _area = _throat_patch(mesh, throat)
     nodes = np.asarray(mesh.nodes, dtype=float)
-    p = _potential(space, sigma, nodes[ids], k)
-    return complex(np.conjugate(np.mean(p)) / float(volume_velocity))
+    z, _p = exterior_response(mesh, frequency=frequency, c=c, rho=rho, points=nodes[ids],
+                              volume_velocity=volume_velocity, throat=throat)
+    return z
 
 
 def exterior_field(mesh, *, frequency: float, c: float, rho: float,
                    volume_velocity: float = 1.0, points, throat: str = THROAT) -> np.ndarray:
     """Pressure per unit throat volume velocity at ``points`` (HornFlow)."""
-    k = 2.0 * math.pi * float(frequency) / float(c)
-    g = _exterior_drive(mesh, frequency, rho, volume_velocity, throat)
-    _api_, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
-    p = _potential(space, sigma, np.asarray(points, dtype=float), k)
-    return np.conjugate(p) / float(volume_velocity)
+    _z, p = exterior_response(mesh, frequency=frequency, c=c, rho=rho, points=points,
+                              volume_velocity=volume_velocity, throat=throat)
+    return p
 
 
 def interior_throat_impedance(mesh, *, frequency: float, c: float, rho: float,
