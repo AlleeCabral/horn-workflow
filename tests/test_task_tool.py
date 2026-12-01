@@ -190,6 +190,10 @@ def _repo(tmp_path: Path) -> Path:
     _git(repo, "remote", "add", "origin", str(bare))
     _git(repo, "push", "-q", "origin", "main")
     _git(repo, "config", "core.hooksPath", ".githooks")
+    # A rebase run by the tool uses this identity, not the machine's global one.
+    _git(repo, "config", "user.email", "tool@example.com")
+    _git(repo, "config", "user.name", "tool")
+    _git(repo, "config", "commit.gpgsign", "false")
     return repo
 
 
