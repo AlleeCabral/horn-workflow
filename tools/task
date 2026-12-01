@@ -257,6 +257,19 @@ def browser() -> str:
     return ""
 
 
+def required_checks(ruleset: dict | None) -> set:
+    """The check contexts a ruleset requires."""
+    return {check.get("context") for rule in (ruleset or {}).get("rules", [])
+            if rule.get("type") == "required_status_checks"
+            for check in rule.get("parameters", {}).get("required_status_checks", [])}
+
+
+def wanted_checks(here: Path) -> set:
+    """The check contexts docs/github-ruleset.json asks for."""
+    data = json.loads((here / RULESET).read_text(encoding="utf-8"))
+    return required_checks(data)
+
+
 def fix_doctor(here: Path) -> None:
     if git("config", "--get", "core.hooksPath").stdout.strip() != ".githooks":
         git("config", "core.hooksPath", ".githooks")
@@ -265,8 +278,13 @@ def fix_doctor(here: Path) -> None:
     if not (settings.get("allow_auto_merge") and settings.get("delete_branch_on_merge")):
         api("-X", "PATCH", f"repos/{owner}",
             "-F", "allow_auto_merge=true", "-F", "delete_branch_on_merge=true")
-    if ci_ruleset(owner) is None:
+    rule = ci_ruleset(owner)
+    if rule is None:
         api("-X", "POST", f"repos/{owner}/rulesets", "--input", str(here / RULESET))
+    elif required_checks(rule) != wanted_checks(here):
+        # the file added a check: the live ruleset follows it
+        api("-X", "PUT", f"repos/{owner}/rulesets/{rule['id']}",
+            "--input", str(here / RULESET))
     for entry in merged_worktrees(here):
         path = entry["worktree"]
         if git("worktree", "remove", path).returncode == 0:
@@ -292,9 +310,13 @@ def report(here: Path) -> int:
     line(bool(settings.get("allow_auto_merge")), "github: allow_auto_merge")
     line(bool(settings.get("delete_branch_on_merge")), "github: delete_branch_on_merge")
     rule = ci_ruleset(owner)
-    line(rule is not None,
+    missing = wanted_checks(here) - required_checks(rule)
+    line(rule is not None and not missing,
          f'ruleset: the check "{CHECK}" is required on the default branch'
-         if rule is None else f'ruleset: {rule.get("name", "(unnamed)")} requires "{CHECK}"')
+         if rule is None else
+         (f'ruleset: {rule.get("name", "(unnamed)")} requires "{CHECK}"'
+          if not missing else
+          f'ruleset: {rule.get("name", "(unnamed)")} is missing {", ".join(sorted(missing))}'))
 
     waiting = open_prs()
     line(len(waiting) <= MAX_OPEN_PRS,
@@ -376,8 +398,8 @@ def pr_body(here: Path, key: str, branch: str, subject: str, evidence: str) -> s
     filled = filled.replace(
         '<!-- the honest trade-off: what got slower, larger, more complex, or less certain.\n'
         '     Write "nothing" only if that is actually true. -->',
-        "See the commit body. `tools/task land` runs the full check and "
-        "`tools/revert_proof.py` once on the batch tip before arming the merge.")
+        "See the commit body. `tools/task land` runs `tools/check.sh` once on the "
+        "batch tip before arming the merge; the revert proof is the `proof` check in CI.")
     task = f" ({plan})" if plan else ""
     return filled.rstrip() + f"\n\nFixes {jira_browse(key)}{task}.\n"
 
@@ -595,12 +617,11 @@ def cmd_land(args: list[str]) -> int:
     if pending and not unarmed:
         say("land: the batch is armed already; resuming without the checks")
     if unarmed:
-        for script in ("tools/check.sh", "tools/revert_proof.py"):
-            done = _run([str(here / script)], cwd=here, env=check_env(here))
-            if done.returncode != 0:
-                say((done.stdout + done.stderr).strip()[-600:])
-                refuse(f"land: {script} is red on the batch tip")
-            say(f"land: {script} green")
+        done = _run([str(here / "tools/check.sh")], cwd=here, env=check_env(here))
+        if done.returncode != 0:
+            say((done.stdout + done.stderr).strip()[-600:])
+            refuse("land: tools/check.sh is red on the batch tip")
+        say("land: tools/check.sh green")
     for pr in bottom_up(prs):
         number = str(pr["number"])
         if pr.get("state") != "MERGED":

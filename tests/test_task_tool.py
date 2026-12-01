@@ -109,6 +109,10 @@ if args[0] == "api":
         wanted = int(path.rsplit("/", 1)[1])
         for ruleset in state["rulesets"]:
             if ruleset["id"] == wanted:
+                if method == "PUT":
+                    ruleset.update(json.load(open(rest[rest.index("--input") + 1],
+                                                  encoding="utf-8")))
+                    save()
                 out(ruleset)
         stop("HTTP 404: Not Found (fake)")
     if method == "PATCH":
@@ -426,7 +430,7 @@ def test_land_orders_a_two_deep_stack_bottom_up_and_resumes(tmp_path):
     done = json.loads((tmp_path / "jira_state.json").read_text(encoding="utf-8"))["done"]
     assert done == ["HORN-131"]
     checks = (tmp_path / "checks.log").read_text(encoding="utf-8").splitlines()
-    assert checks.count("revert_proof") == 1
+    assert checks.count("revert_proof") == 0, "the proof moved to CI (the proof check)"
     assert len([line for line in checks if line.startswith("check.sh")]) == 1
 
     state = json.loads((tmp_path / "gh_state.json").read_text(encoding="utf-8"))
@@ -519,6 +523,43 @@ def test_a_github_refusal_is_shown_and_not_swallowed(tmp_path):
     assert "admin" in (result.stdout + result.stderr)
 
 
+def test_doctor_fix_adds_a_new_required_check_to_the_live_ruleset(tmp_path):
+    """The file gained `proof`: the live ruleset must follow, not stay at `test`."""
+    repo = _repo(tmp_path)
+    state = _state(tmp_path)
+    data = json.loads(state.read_text(encoding="utf-8"))
+    data["rulesets"] = [{"id": 1, "name": "main: CI must pass", "target": "branch",
+                         "enforcement": "active",
+                         "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"],
+                                                     "exclude": []}},
+                         "rules": [{"type": "required_status_checks",
+                                    "parameters": {"strict_required_status_checks_policy": False,
+                                                   "required_status_checks": [
+                                                       {"context": "test"}]}}]}]
+    state.write_text(json.dumps(data), encoding="utf-8")
+    env = _env(tmp_path, _stubs(tmp_path), state)
+
+    stale = _run(repo, ["doctor"], env)
+    assert stale.returncode == 1
+    assert "is missing proof" in stale.stdout
+
+    fixed = _run(repo, ["doctor", "--fix"], env)
+
+    assert fixed.returncode == 0, fixed.stdout + fixed.stderr
+    calls = _calls(tmp_path / "gh.log")
+    puts = [call for call in calls if "-X" in call and "PUT" in call]
+    assert len(puts) == 1, "the live ruleset was not updated"
+    after = json.loads(state.read_text(encoding="utf-8"))["rulesets"][0]
+    contexts = {check["context"] for rule in after["rules"]
+                for check in rule["parameters"]["required_status_checks"]}
+    assert contexts == {"test", "proof"}
+
+    second = _run(repo, ["doctor", "--fix"], env)
+    assert second.returncode == 0
+    assert len([call for call in _calls(tmp_path / "gh.log")
+                if "-X" in call and "PUT" in call]) == 1, "a second fix pushed again"
+
+
 def test_the_ruleset_file_records_the_owner_choices():
     body = json.loads((ROOT / "docs" / "github-ruleset.json").read_text(encoding="utf-8"))
 
@@ -528,7 +569,8 @@ def test_the_ruleset_file_records_the_owner_choices():
     rule = body["rules"][0]
     assert rule["type"] == "required_status_checks"
     assert rule["parameters"]["strict_required_status_checks_policy"] is False
-    assert rule["parameters"]["required_status_checks"] == [{"context": "test"}]
+    assert rule["parameters"]["required_status_checks"] == [{"context": "test"},
+                                                            {"context": "proof"}]
     assert body["bypass_actors"] == [{"actor_id": 5, "actor_type": "RepositoryRole",
                                       "bypass_mode": "always"}]
 

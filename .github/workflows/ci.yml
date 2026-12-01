@@ -50,3 +50,30 @@ jobs:
 
       - name: The legacy CLI must still work
         run: python3 run_workflow.py params/horn_jbl_1200b.yaml --out /tmp/ci-legacy
+
+  # The revert proof and the preflight run here, on every pull request, so the
+  # agent spends its session writing code instead of proving that its new tests
+  # fail.  This is the required check `proof` in docs/github-ruleset.json.
+  proof:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # the proof needs the merge base with main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt -r requirements-optional.txt
+
+      - name: Preflight
+        run: python3 tools/preflight.py
+
+      - name: Revert proof
+        run: python3 tools/revert_proof.py --base origin/main
