@@ -107,6 +107,9 @@ def bend_preview(run_dir, state, path_spec) -> dict:
         glb = gltf.write_glb(viz_export.build_scene_parts(candidate),
                              Path(tmp) / "preview.glb")
         scene = base64.b64encode(glb.read_bytes()).decode("ascii")
+    from ..fold.side_view import side_view as _side_view
+
     return {"report": report, "glb_base64": scene,
             "path_spec": spec.to_dict(), **editor,
+            "side_view": _side_view(candidate),
             "elapsed_ms": round((time.perf_counter() - start) * 1e3, 1)}

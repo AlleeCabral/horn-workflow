@@ -66,7 +66,8 @@
     seq: 0,          // the ask whose answer is allowed on screen
     timer: null,
     scene: null,     // the GLB mounted for the current preview
-    handles: []
+    handles: [],
+    side: true       // the 2-D side view is the main view; 3-D is one click away
   };
 
   // ---------------------------------------------------------------- the path
@@ -99,6 +100,79 @@
   // ---------------------------------------------------------------- the panels
   function pane() { return document.getElementById('pane-viewer'); }
 
+  // ------------------------------------------------------------- the side view
+  // A 2-D picture of the path the model already measured (mockup 02, task 0.5):
+  // the duct outline, the centreline, the selected bend's handle and the outside
+  // box.  The browser scales points into the SVG; it works out no dimension.
+  function svgEl(tag, attrs) {
+    var node = document.createElementNS('http://www.w3.org/2000/svg', tag), key;
+    for (key in (attrs || {})) {
+      if (Object.prototype.hasOwnProperty.call(attrs, key)) {
+        node.setAttribute(key, attrs[key]);
+      }
+    }
+    return node;
+  }
+
+  function sideView(model) {
+    if (!model || !model.outline || !model.outline.length) { return null; }
+    var box = model.box_m || [1, 1], origin = model.box_origin || [0, 0];
+    var pad = Math.max(box[0], box[1]) * 0.08;
+    var w = box[0] + 2 * pad, h = box[1] + 2 * pad;
+    var minX = origin[0] - pad, minY = origin[1] - pad;
+    function X(x) { return x - minX; }
+    function Y(y) { return h - (y - minY); }          // the drawing grows upward
+    function points(list) {
+      return list.map(function (p) { return X(p[0]) + ',' + Y(p[1]); }).join(' ');
+    }
+    var svg = svgEl('svg', { class: 'bend-side', 'data-side-view': model.plane,
+                             viewBox: '0 0 ' + w + ' ' + h,
+                             preserveAspectRatio: 'xMidYMid meet',
+                             role: 'img',
+                             'aria-label': 'Side view of the path and its outside box' });
+    svg.appendChild(svgEl('rect', {
+      class: 'bend-side-box', x: X(origin[0]), y: Y(origin[1] + box[1]),
+      width: box[0], height: box[1]
+    }));
+    svg.appendChild(svgEl('polygon', { class: 'bend-side-outline',
+                                       points: points(model.outline) }));
+    svg.appendChild(svgEl('polyline', { class: 'bend-side-centre',
+                                        points: points(model.centreline) }));
+    if (model.handle) {
+      svg.appendChild(svgEl('circle', { class: 'bend-side-handle',
+                                        cx: X(model.handle[0]),
+                                        cy: Y(model.handle[1]), r: 0.035 }));
+    }
+    (model.labels || []).forEach(function (label) {
+      var text = svgEl('text', { class: 'bend-side-label', x: X(label.at[0]),
+                                 y: Y(label.at[1]),
+                                 dy: label.text === 'driver' ? '0.09' : '-0.02' });
+      text.textContent = label.text;
+      svg.appendChild(text);
+    });
+    var dims = svgEl('text', { class: 'bend-side-dims',
+                               x: X(origin[0]) + 0.02,
+                               y: Y(origin[1] + box[1]) - 0.035 });
+    dims.textContent = box[0].toFixed(2) + ' x ' + box[1].toFixed(2) +
+                       ' m outside';
+    svg.appendChild(dims);
+    return svg;
+  }
+
+  function paintSide() {
+    var host = document.getElementById('view');
+    if (!host) { return; }
+    var old = host.querySelector('.bend-side-wrap');
+    if (old) { old.parentNode.removeChild(old); }
+    var model = ((state.view || {}).bend || {}).side_view;
+    var wrap = el('div', { class: 'bend-side-wrap' }, []);
+    var svg = sideView(model);
+    if (svg) { wrap.appendChild(svg); }
+    host.appendChild(wrap);
+    host.classList.toggle('bend-side-on',
+                          state.side === true && svg !== null);
+  }
+
   function toolbar() {
     var bar = el('div', { class: 'bend-toolbar', role: 'toolbar',
                           'aria-label': 'View tools' }, []);
@@ -111,6 +185,15 @@
       paint();
     });
     bar.appendChild(edit);
+    var viewBtn = el('button', { class: 'btn', type: 'button', text: '3-D view',
+                                 'aria-pressed': 'false', id: 'bend-3d' });
+    viewBtn.addEventListener('click', function () {
+      state.side = !state.side;
+      viewBtn.setAttribute('aria-pressed', state.side ? 'false' : 'true');
+      viewBtn.textContent = state.side ? '3-D view' : 'Side view';
+      paint();
+    });
+    bar.appendChild(viewBtn);
     bar.appendChild(el('span', { class: 'bend-sep' }));
     bar.appendChild(el('span', { class: 'muted', text: 'Start from' }));
     [['Straight', 'straight'], ['J', 'j'], ['U', 'u'], ['S', 's']].forEach(
@@ -267,6 +350,7 @@
     }
     panel.appendChild(el('div', { class: 'bend-actions' }, [save]));
     if (wrap) { wrap.appendChild(panel); }
+    paintSide();
     markPainted();
     drawHandles();
   }
@@ -333,6 +417,10 @@
           var keep = state.selected;
           if (out.bends) { applyRows(out.bends, out.tail_m, out.length_m); }
           state.selected = Math.min(keep, Math.max(0, state.bends.length - 1));
+          if (out.side_view) {
+            state.view.bend = state.view.bend || {};
+            state.view.bend.side_view = out.side_view;
+          }
           // An impossible path comes back with no scene: the last geometry the
           // model could draw stays on screen and its failed check is painted.
           mountScene(out.glb_base64);
