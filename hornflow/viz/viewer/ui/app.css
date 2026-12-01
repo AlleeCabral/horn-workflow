@@ -379,7 +379,7 @@ details.tb summary { cursor: pointer; color: var(--muted); }
 .wf-band, .acc, .tile, .chart-box, .diary-card, .diary-row, .placeholder {
   border-radius: var(--radius-card);
 }
-.btn, .diary-text, select, input[type="text"], input[type="number"] {
+.btn, .diary-text, input[type="text"], input[type="number"] {
   border-radius: var(--radius-control);
 }
 .btn.primary {
@@ -389,6 +389,17 @@ details.tb summary { cursor: pointer; color: var(--muted); }
 }
 .btn.primary[disabled] { opacity: .45; }
 input[type="range"] { accent-color: var(--accent); }
+/* A select is a control, not a browser default: the same surface, ink, border,
+ * radius, height and focus ring as a button, so the Tune selects read as part of
+ * the application rather than as a white box beside it (HORN-105, UI skill 2). */
+select {
+  min-height: var(--btn-height); padding: 0 10px;
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  font: inherit;
+}
+select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .bench-value, .tile-value, .headline-value {
   font-family: "Space Grotesk", "Inter", sans-serif;
 }
