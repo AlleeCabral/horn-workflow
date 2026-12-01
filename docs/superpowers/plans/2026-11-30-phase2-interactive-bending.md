@@ -9,8 +9,8 @@ update live, and save the bend as a fold candidate that starts a real run.
 
 **Architecture:**
 - **One path description:** `hornflow/fold/path_spec.py` defines `PathSpec` (legs and arcs)
-  and turns it into the centreline the whole pipeline already uses. The J, U and serpentine
-  generators become presets of it, so there is no second geometry path.
+  and turns it into the centreline the whole pipeline already uses. The straight, J, U and
+  serpentine generators become presets of it, so there is no second geometry path.
 - **The model owns the checks:** `hornflow/fold/live.py` answers a `LiveReport` (box,
   clearances, self-intersection, per-bend risk, panel count, estimated mass) in Python, from
   the realised geometry, not from the target area law.
@@ -46,15 +46,19 @@ Three.js r128; pytest; the existing Chrome DOM tests run in CI.
 - **Excursion conversions** stay in `hornflow/domain/excursion.py`.
 - **Evidence labels** come from the view model; the 1-D curve is labelled "unchanged by
   bending (1-D model)" until Phase 3 has `BEM_HEADLESS`.
-- **D6:** `transport.max_depth_mm` limits the outside size of the finished horn (box depth
-  when folded). `bbox_m` is compared with it directly; the centreline length is reported
-  beside it, never substituted for it.
+- **D6 and the existing limits:** `limits.max_outside_depth_mm` is the outside size of the
+  finished horn (box depth when folded); `bbox_m` is compared with it directly, and the
+  centreline length is reported beside it, never substituted for it.
+  `limits.min_bend_radius_m` is the bend limit, and it already exists: `fold/generators.py`
+  line 40, `fold/evaluate.py` line 57, and the CLI's `--min-bend-radius-m`. The plan uses
+  those two keys and introduces no `transport.*` key.
 - **D12:** desktop only, 1280, 1440 and 1920 px. No phone or tablet layout, test or
   screenshot.
 - **No absolute paths** in code or generated files. **No em dashes or en dashes.**
 - **Tests and checks:** `tools/check.sh --fast` in the loop, `tools/check.sh` and
-  `tools/revert_proof.py` before each push. Chrome DOM tests skip locally without Chrome and
-  run in CI.
+  `tools/revert_proof.py` before each push. `tools/check.sh` puts the browser on `PATH` and
+  fails without one: a DOM test that skips is not a pass, and `revert_proof` learns the same
+  rule in batch 0 (HORN-100).
 - **UI work:** read `.cline/skills/hornflow-ui/SKILL.md` first; section 9 (visual check) and
   section 10 (checklist) are part of every UI pull request.
 
@@ -64,8 +68,8 @@ Three.js r128; pytest; the existing Chrome DOM tests run in CI.
 1. **`PathSpec` replaces the generators' private path building.** `Leg(length_m)` and
    `Arc(radius_m, angle_deg, plane_deg)` describe a path; `to_centreline(total_length_m)`
    builds it and the last leg absorbs the difference, so the total length is exact
-   (ADR-0007). The J, U and serpentine generators call it with their own presets, and their
-   output is unchanged (the baseline test proves it).
+   (ADR-0007). The straight, J, U and serpentine generators call it with their own presets,
+   and their output is unchanged (the baseline test proves it).
    Cost if wrong: a generator that needs a shape `PathSpec` cannot express has to grow a new
    primitive.
 2. **The live checks measure the realised geometry.** `realised_area` samples the generated
@@ -106,21 +110,109 @@ Three.js r128; pytest; the existing Chrome DOM tests run in CI.
 
 | Batch | Tasks | Branching |
 |---|---|---|
+| 0 | 0.1, 0.2, 0.3, 0.4, 0.5 | Phase 1 polish; one PR each, all from main, merged before batch A starts |
 | A | 2.1, 2.2, 2.3 | all from main; each touches a different module |
-| B | 2.4, 2.5, 2.6 | 2.4 from main; 2.5 stacks on 2.3 and 2.4; 2.6 stacks on 2.5 |
+| B | 2.4, 2.5, 2.6 | 2.4 from main; 2.5 stacks on 2.4 (2.3 is on main after batch A); 2.6 stacks on 2.5 |
 | C | 2.7 | from main, after B is merged |
 
 | Task | Jira | One line |
 |---|---|---|
+| 0.1 | HORN-100 | `revert_proof` fails a run in which a target test skipped |
+| 0.2 | HORN-102 | the diary overlay names its axes, its A and B, and its drive |
+| 0.3 | HORN-103 | the bench mouth area reads in m2 above 1 m2, with the unbuildable note |
+| 0.4 | HORN-104 | no unit under "Not run yet" |
+| 0.5 | HORN-105 | the Tune selects use the design tokens |
 | 2.1 | HORN-92 | the area law is measured from the walls, not restated |
-| 2.2 | HORN-93 | a fold id names the radius and angle that made it |
+| 2.2 | HORN-93 | a fold id names the geometry that made it, and reads |
 | 2.3 | HORN-94 | one `PathSpec` for every generator and every bend |
-| 2.4 | HORN-95 | live checks in 50 ms, selection by bend risk (D3, D6) |
-| 2.5 | HORN-96 | the bend preview endpoint (report and GLB) |
+| 2.4 | HORN-95 | live checks inside 250 ms, selection by bend risk (D3, D6) |
+| 2.5 | HORN-96 | the bend preview endpoint (report and GLB), and the saved path |
 | 2.6 | HORN-97 | the bend editor on the Viewer tab |
 | 2.7 | HORN-98 | a bent curve says it is a 1-D result |
 
 ---
+
+## Batch 0: Phase 1 polish
+
+Five small pull requests, one issue each, all merged before task 2.1 starts. They close what
+the review of this plan found in Phase 1's screens. None of them changes a computed number.
+
+### Task 0.1: `revert_proof` fails when a target test skips HORN-100
+
+**Files:** `tools/revert_proof.py`, `tests/test_revert_proof.py`
+
+**Interfaces:** each candidate runs with `-rs`; a node that reports `SKIPPED` is printed as
+`revert_proof: test X did not run without the change` and the tool exits 1. A skip is not
+evidence that the change was unnecessary.
+
+- [ ] **Step 1:** A failing test that builds a test file whose test skips (`pytest.skip` when
+  a marker is absent) and asserts the tool reports it as not run, not as passed.
+- [ ] **Step 2:** Run it; expect the tool to call it a pass.
+- [ ] **Step 3:** Parse the skip lines and fail the run.
+- [ ] **Step 4:** `tools/check.sh`.
+- [ ] **Step 5:** Commit `HORN-100 fix(tools): a skipped target test fails the revert proof`.
+
+### Task 0.2: the diary overlay names its axes, its A and B, and its drive HORN-102
+
+**Files:** `hornflow/app/diary.py`, `hornflow/viz/viewer/ui/diary.js`,
+`tests/test_diary.py`, `tests/test_workflow_ui.py`
+
+**Interfaces:** `overlay()` returns `title`, `x_label: "Frequency (Hz)"`,
+`y_label: "Level (dB)"`, and per series `label` (the run's label), `drive_vrms` and
+`distance_m`. The title says the drive and the distance the curves were solved at, for
+example "Level at 24 V rms, 1 m"; the rows keep their own 2.83 V and say so.
+
+- [ ] **Step 1:** Failing tests: the payload names the drive and the distance; a DOM test
+  reads the title, both axis labels and an A/B legend in the pane.
+- [ ] **Step 2:** Run; expect no such keys.
+- [ ] **Step 3:** Implement in the model and the renderer.
+- [ ] **Step 4:** `tools/check.sh`.
+- [ ] **Step 5:** Commit `HORN-102 fix(diary): the overlay says what it plots and at what drive`.
+
+### Task 0.3: the bench mouth area in m2, and the unbuildable note HORN-103
+
+**Files:** `hornflow/app/preview.py`, `hornflow/viz/viewer/ui/bench.js`,
+`tests/test_preview.py`, `tests/test_workflow_ui.py`
+
+**Interfaces:** `derived.mouth_area_buildable: bool`, decided by the model (a positive mouth
+area inside the limits); the readout prints m2 above 1 m2 and cm2 below it, as the UI skill
+says, and a false flag prints "unbuildable" with the reason.
+
+- [ ] **Step 1:** Failing tests: the unit switches at 1 m2; a false flag prints the note.
+- [ ] **Step 2:** Run; expect cm2 at every size and no note.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** `tools/check.sh`.
+- [ ] **Step 5:** Commit `HORN-103 fix(bench): the mouth area in m2, and a word when it cannot be built`.
+
+### Task 0.4: no unit under "Not run yet" HORN-104
+
+**Files:** `hornflow/viz/viewer/ui/results.js`, `tests/test_workflow_ui.py`
+
+**Interfaces:** a missing value renders `item.text` and no `tile-unit` line; a value keeps
+its unit; the badge stays absent.
+
+- [ ] **Step 1:** Failing test: the 3-D tile has "Not run yet", no `tile-unit` and no chip;
+  the mean-level tile keeps its "dB".
+- [ ] **Step 2:** Run; expect the unit under the text.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** `tools/check.sh`.
+- [ ] **Step 5:** Commit `HORN-104 fix(ui): a value that does not exist carries no unit`.
+
+### Task 0.5: the Tune selects use the tokens HORN-105
+
+**Files:** `hornflow/viz/viewer/ui/app.css`, `tests/test_ui_tokens.py`
+
+**Interfaces:** `select` reads `--bg`, `--text`, `--border`, `--radius-control`, the control
+height and a `--focus` ring; no colour literal.
+
+- [ ] **Step 1:** Failing static test: the CSS carries the select rule with those tokens.
+- [ ] **Step 2:** Run; expect no rule.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** `tools/check.sh`.
+- [ ] **Step 5:** Commit `HORN-105 fix(ui): the Tune selects are controls, not browser defaults`.
+
+---
+
 
 ### Task 2.1: Non-circular fold validation (audit P2) HORN-92
 
@@ -157,18 +249,24 @@ Three.js r128; pytest; the existing Chrome DOM tests run in CI.
 - Test: `tests/test_fold_evaluate.py`
 
 **Interfaces:**
-- **Produces:** `fold_id(candidate) -> str`: a hash of the generator name, the wall, every
-  bend (radius, angle, plane, position) and the packaging limits, sorted, so two candidates
-  that differ only in bend radius differ in id.
+- **Produces:** `fold_id(candidate) -> str`: the geometry only, readable plus a short hash:
+  `<family>-r<radius>-<angle>-<hash>`, for example `u_fold-r0.10-180-ab12`. It names the
+  family, the wall and every bend (radius, angle, plane, position), and nothing else: two
+  candidates that differ only in bend radius differ in id, and two identical geometries get
+  the same id whatever limits produced them.
 - Old ids stay readable; the migration note says why the id changed and that no number moved.
 
-- [ ] **Step 1: Write the failing test**
+- [ ] **Step 1: Write the failing tests**
   - `test_fold_ids_differ_when_only_the_bend_radius_changes`: radii 0.05, 0.10, 0.20 and
-    0.33 give four ids.
-- [ ] **Step 2:** Run it. Expected: one id for all four.
-- [ ] **Step 3:** Implement the hash and the migration note.
+    0.33 give four ids;
+  - `test_a_fold_id_reads_as_its_geometry`: the shape above, with the family, the first bend
+    radius and angle legible;
+  - `test_a_fold_id_ignores_the_limits_that_made_it`: the same candidate under two limit
+    sets has one id.
+- [ ] **Step 2:** Run them. Expected: one id for the four radii, no readable shape.
+- [ ] **Step 3:** Implement the readable id and the migration note.
 - [ ] **Step 4:** Run `tests/test_fold_evaluate.py`, then `tools/check.sh`.
-- [ ] **Step 5:** Commit `HORN-93 fix(fold): an id names every parameter that made it`.
+- [ ] **Step 5:** Commit `HORN-93 fix(fold): a fold id names its geometry and reads like it`.
 
 ### Task 2.3: One path specification for every bend HORN-94
 
@@ -183,10 +281,12 @@ Three.js r128; pytest; the existing Chrome DOM tests run in CI.
   - `PathSpec.to_centreline(total_length_m) -> Centreline`: the last leg absorbs the
     length difference, so the arc length is exactly `total_length_m` (ADR-0007).
   - `PathSpec.to_dict()` / `PathSpec.from_dict()` for the API and the brief.
-  - Presets `PathSpec.u_fold(...)`, `PathSpec.j_fold(...)`, `PathSpec.serpentine(...)`.
-  - `bounds_ok(spec, limits) -> list[str]`: arc radii against
-    `transport.min_bend_radius_mm` (new, default five wall thicknesses) and the box against
-    `transport.max_depth_mm` (D6), each message naming both numbers.
+  - Presets `PathSpec.straight(...)`, `PathSpec.u_fold(...)`, `PathSpec.j_fold(...)`,
+    `PathSpec.serpentine(...)`.
+  - `bounds_ok(spec, limits) -> list[str]`: arc radii against `limits.min_bend_radius_m`
+    (already in `fold/generators.py` and `fold/evaluate.py`) and the box against
+    `limits.max_outside_depth_mm` (D6, written by Phase 1 Task 10), each message naming both
+    numbers. No `transport.*` key.
 - [ ] **Step 1: Write the failing tests**
   - `test_the_centreline_length_is_exact_for_any_radius_and_angle`;
   - `test_the_u_fold_preset_matches_the_generator_it_replaces` (stations to 1e-9);
@@ -211,23 +311,33 @@ Three.js r128; pytest; the existing Chrome DOM tests run in CI.
 - **Produces:**
   - `check_path(spec, master, limits) -> LiveReport` with `bbox_m`, `clearance_ok`,
     `self_intersection`, `bends[i] = {index, angle_deg, radius_m, risk, radius_ratio}`,
-    `min_radius_ok`, `panel_count`, `est_mass_kg`, `centreline_length_m`, `depth_limit_mm`,
-    `fits_depth`, `evidence: "ANALYTICAL_ESTIMATE"`.
+    `min_radius_ok`, `panel_count`, `est_mass_kg`, `centreline_length_m`, `depth_limit_mm`
+    (from `limits.max_outside_depth_mm`), `fits_depth`, `evidence: "ANALYTICAL_ESTIMATE"`.
   - `risk` is one of `low`, `medium`, `high`, from `radius / hydraulic_radius`, with the
     thresholds as module constants.
   - `choose_fold(candidates, limits) -> dict`: D3, the lowest worst-bend risk among the folds
-    that fit the size limits (`fits_depth` and `bounds_ok`), compactness only breaking a tie,
-    and `tie: True` when the top two are equal within `RISK_TIE_EPSILON`.
+    that fit the size limits (`fits_depth` from `limits.max_outside_depth_mm`, and
+    `bounds_ok` against `limits.min_bend_radius_m`), compactness only breaking a tie, and
+    `tie: True` when the top two are equal within `RISK_TIE_EPSILON`.
   - The orchestrator records `run.inputs.limits.max_outside_depth_mm` and the chosen
     candidate's `area_law_rms`, `worst_risk` and `tie` in `state.json`.
+- **D3 moves the JBL baseline.** The JBL example's fold choice changes: today it is the most
+  compact package, and with D3 it is the fold with the lowest worst-bend risk among those
+  that fit. The test asserts the new choice and the reason (the risk numbers and the fits),
+  and `docs/migration-notes.md` records that the JBL baseline's chosen fold changed and why.
 - [ ] **Step 1: Write the failing tests**
   - `test_a_pinched_path_is_refused_by_the_live_check`;
-  - `test_the_jbl_u_fold_answers_within_50_ms` (median of 5 after one warm-up);
+  - `test_the_jbl_u_fold_answers_within_250_ms`: median of 5 calls after one warm-up, the
+    median printed; the assertion is 250 ms, and 50 ms is the target the pull request
+    reports;
   - `test_two_folds_with_equal_risk_are_reported_as_a_tie`;
-  - `test_selection_names_the_depth_budget_when_no_fold_fits`.
+  - `test_selection_names_the_depth_budget_when_no_fold_fits`;
+  - `test_d3_changes_the_jbl_fold_choice`: the chosen id, its worst risk and the folds it
+    beat, with the reason in the assertion message.
 - [ ] **Step 2:** Run. Expected: ImportError, then failures.
 - [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the four, `tests/test_pipeline.py`, then `tools/check.sh`.
+- [ ] **Step 4:** Run the five, `tests/test_pipeline.py`, then `tools/check.sh`; the baseline
+  change is stated in the pull request with its numbers.
 - [ ] **Step 5:** Commit `HORN-95 feat(fold): live checks, and bend risk picks the fold`.
 
 
@@ -235,13 +345,18 @@ Three.js r128; pytest; the existing Chrome DOM tests run in CI.
 
 **Files:**
 - Create: `hornflow/app/bend.py`
-- Modify: `hornflow/app/actions.py` (`bend_preview`), `hornflow/app/server.py`
-  (`POST /api/bend/preview`), `hornflow/app/view.py` (`view["bend"]` with the run's path
-  spec and limits)
-- Test: `tests/test_bend.py`, `tests/test_app_api.py`
+- Modify: `hornflow/app/actions.py` (`bend_preview`, and `save_bend` through the brief
+  store), `hornflow/app/server.py` (`POST /api/bend/preview`, and the folder the save
+  writes), `hornflow/app/view.py` (`view["bend"]` with the run's path spec and limits),
+  `hornflow/config_schema.py` (`fold.path_spec`), `hornflow/workflow/orchestrator.py` (build
+  the saved path as a fold candidate)
+- Test: `tests/test_bend.py`, `tests/test_app_api.py`, `tests/test_pipeline.py`
+- **Stacks on task 2.4 only.** Task 2.3 is on `main` after batch A; this branch takes `main`
+  and 2.4.
 
 **Interfaces:**
-- **Consumes:** `check_path`, `PathSpec.from_dict`, the existing GLB writer, the run lock.
+- **Consumes:** `check_path`, `PathSpec.from_dict`, the existing GLB writer, the run lock,
+  `BriefStore.write_variant`.
 - **Produces:**
   - `bend_preview(run_dir, state, path_spec) -> dict`: `{"report", "glb_base64",
     "path_spec", "elapsed_ms"}`, from the run's own definition through `run_input_path` /
@@ -250,14 +365,26 @@ Three.js r128; pytest; the existing Chrome DOM tests run in CI.
     `run_in_progress` and 409 `state_unreadable`.
   - The route requires `run_id` and passes the guard like every other POST.
   - It writes nothing: the test hashes the run folder before and after.
+  - **A definition may carry the saved path.** `fold.path_spec` is a strict config key:
+    `config.load` accepts it as a `PathSpec` mapping (`{"parts": [{"leg_m": ...} |
+    {"radius_m": ..., "angle_deg": ..., "plane_deg": ...}]}`), refuses an unknown key inside
+    it, and `config_schema.KNOWN_KEYS` lists it. "Save as fold candidate" writes it through
+    `BriefStore.write_variant`, so the variant is a normal definition with a `fold` block.
+  - **The orchestrator builds the saved path** as a fold candidate beside the generator
+    presets, and it competes under D3 like them; the run's `state.fold_candidates` carries it
+    with its id and its live-check numbers, and the chosen fold is the saved path when it
+    wins.
 - [ ] **Step 1: Write the failing tests**
   - `test_bend_preview_returns_the_report_and_a_glb_and_writes_nothing`;
   - `test_bend_preview_refuses_a_run_in_progress`;
-  - `test_bend_preview_rejects_an_unknown_key_in_the_path`.
-- [ ] **Step 2:** Run. Expected: 404 and errors.
+  - `test_bend_preview_rejects_an_unknown_key_in_the_path`;
+  - `test_a_definition_with_fold_path_spec_loads_and_an_unknown_key_is_refused`;
+  - `test_a_saved_path_spec_produces_a_run_whose_chosen_fold_has_that_path`.
+- [ ] **Step 2:** Run. Expected: 404 and errors, then the config refusal missing.
 - [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run `tests/test_bend.py`, `tests/test_app_api.py`, then `tools/check.sh`.
-- [ ] **Step 5:** Commit `HORN-96 feat(app): a bend preview that computes in the model`.
+- [ ] **Step 4:** Run `tests/test_bend.py`, `tests/test_app_api.py`, `tests/test_pipeline.py`,
+  then `tools/check.sh`.
+- [ ] **Step 5:** Commit `HORN-96 feat(app): a bend preview, and a saved path a run can start from`.
 
 ### Task 2.6: The bend editor on the Viewer tab HORN-97
 
@@ -325,16 +452,17 @@ Three.js r128; pytest; the existing Chrome DOM tests run in CI.
 
 Give the session this section and the plan; it needs nothing else.
 
-1. **Batches of three or four tasks.** Batch A is 2.1, 2.2, 2.3; batch B is 2.4, 2.5, 2.6;
-   batch C is 2.7. One Jira issue, one branch `<type>/HORN-<n>-<slug>` from the latest `main`
+1. **Batches of three or four tasks.** Batch 0 is the five Phase 1 polish tasks (0.1 to
+   0.5); batch A is 2.1, 2.2, 2.3; batch B is 2.4, 2.5, 2.6; batch C is 2.7. Batch 0 is merged
+   before any Phase 2 code starts. One Jira issue, one branch `<type>/HORN-<n>-<slug>` from the latest `main`
    (or from the branch it stacks on), and one pull request per task, titled with the key.
 2. **After each batch, a self-review in a NEW Cline task.** Hand that task only the diff
    (`git diff <base>...<branch>`), the plan tasks a batch covers and the spec section; use
    the `new_task` tool. Fix every real finding, then run `tools/check.sh` and
    `tools/revert_proof.py` on the batch's last branch, and merge each pull request when its
    CI is green. No code merge before its batch review is answered. Run
-   `tools/revert_proof.py` with the browser on `PATH`: a skipped DOM test reads as a pass
-   (HORN-100).
+   `tools/revert_proof.py` with the browser on `PATH`; after batch 0 a skipped target test
+   fails the proof instead of passing it (HORN-100).
 3. **UI tasks follow the `hornflow-ui` skill.** Task 2.6 is a UI task: read
    `.cline/skills/hornflow-ui/SKILL.md` first; section 9 (screenshots from the live app, one
    line per region next to the mockup) and section 10 (the reviewer's checklist) are part of
