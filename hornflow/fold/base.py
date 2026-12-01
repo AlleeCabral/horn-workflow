@@ -57,6 +57,7 @@ class FoldCandidate:
     fits_depth: bool = True                          # inside the D6 depth budget
     warnings: list = field(default_factory=list)
     metadata: dict = field(default_factory=dict)
+    area_law_max_rel: float = 0.0                    # worst station off the law
 
     def to_dict(self) -> dict:
         return {
@@ -70,6 +71,7 @@ class FoldCandidate:
             "packaging": self.packaging,
             "valid": self.valid,
             "fits_depth": self.fits_depth,
+            "area_law_max_rel": float(self.area_law_max_rel),
             "warnings": list(self.warnings),
             "metadata": self.metadata,
             "centreline_length_m": float(self.centreline.length),
