@@ -279,8 +279,8 @@ def choose_fold(candidates, limits: dict | None = None) -> dict:
     tie = False
     if len(eligible) > 1:
         second, second_report = eligible[1]
-        # A tie is the same risk word, compared as a risk score: the epsilon this
-        # used to use was compared with eta_pack, which is a different quantity
+        # A tie is the same risk word, compared as a risk score; eta_pack is a
+        # different quantity and only decides which of the tied folds is built
         # (plan task 0.7).
         tie = bool(RISK_ORDER.get(report["worst_risk"], 2)
                    == RISK_ORDER.get(second_report["worst_risk"], 2))

@@ -2,6 +2,9 @@
 # needs them and after explicit approval. Never required to run the workflow.
 #
 # milestones that would introduce each (see docs/migration-notes.md):
+#   bempp-cl  -> headless 3-D BEM solver (Phase 3, ADR-0018); pure-Python wheel on
+#                the numba backend, imported lazily, and the install line is
+#                printed when it is missing
 #   pyarrow   -> Parquet simulation datasets (needs: columnar tabular store)
 #   trimesh   -> robust mesh validation / boolean / conversion
 #   meshio    -> mesh format conversion (MSH/VTU/STL interop)
@@ -9,5 +12,6 @@
 #   pyvista   -> scientific field visualisation
 #   vtk       -> low-level field/mesh IO and slicing
 #   cadquery  -> real parametric B-rep STEP export
+bempp-cl==0.4.2
 #
 # none installed as of Milestone 0.

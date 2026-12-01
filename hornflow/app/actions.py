@@ -553,7 +553,7 @@ class AppActions:
                            status=409) from None
         if str((state.run or {}).get("status") or "") == "running":
             raise ApiError("run_in_progress",
-                           f"this run is still being written; {what} when it ends",
+                           f"this run is still being written; {what}",
                            status=409)
         return run_dir, state
 
@@ -584,7 +584,8 @@ class AppActions:
         """Simulate the run's snapshot with slider overrides; write nothing."""
         from .preview import preview as _preview
 
-        run_dir, state = self._finished_state(run_id, what="the preview waits")
+        run_dir, state = self._finished_state(
+            run_id, what="the preview waits for it to end")
         return _preview(run_dir, state, overrides or {})
 
     # ---------------------------------------------------------------- variant
@@ -598,7 +599,7 @@ class AppActions:
         """
         from .preview import check_overrides
 
-        run_dir, state = self._finished_state(run_id, what="save the variant")
+        run_dir, state = self._finished_state(run_id, what="save the variant when it ends")
         return self._save_definition(run_dir, state, check_overrides(overrides))
 
     def _remove_variant(self, path: Path) -> None:
@@ -615,7 +616,8 @@ class AppActions:
         """The live checks for a drawn path; write nothing, start nothing."""
         from .bend import bend_preview as _bend_preview
 
-        run_dir, state = self._finished_state(run_id, what="the preview waits")
+        run_dir, state = self._finished_state(
+            run_id, what="the preview waits for it to end")
         return _bend_preview(run_dir, state, path_spec)
 
     def save_bend(self, *, run_id, path_spec) -> dict:
@@ -627,7 +629,7 @@ class AppActions:
         """
         from .bend import parse_path
 
-        run_dir, state = self._finished_state(run_id, what="save the bend")
+        run_dir, state = self._finished_state(run_id, what="save the bend when it ends")
         spec = parse_path(path_spec)
         return self._save_definition(run_dir, state,
                                      {"fold.path_spec": spec.to_dict()})

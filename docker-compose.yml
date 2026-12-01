@@ -1,0 +1,22 @@
+# Two services, one image: the app for the owner, and the checks for a colleague.
+# The app binds 127.0.0.1 only (D11): nothing on the network can reach it.
+services:
+  app:
+    build: .
+    image: hornflow:local
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - ./runs:/app/runs
+
+  check:
+    build: .
+    image: hornflow:local
+    # The check runs on the repository itself (git ls-files, the hooks) with the
+    # image's interpreter, so a colleague needs no Python of their own.
+    working_dir: /src
+    volumes:
+      - .:/src
+    environment:
+      HORNFLOW_PYTHON: /app/.venv/bin/python3
+    command: ["tools/check.sh"]

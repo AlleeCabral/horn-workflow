@@ -1,0 +1,10 @@
+# The repository's history travels with the image: tools/preflight.py reads
+# `git ls-files`, and an image that cannot run it would fail its own check.
+# Everything generated or local stays out.
+.venv
+.cline
+.superpowers
+runs
+__pycache__
+*.pyc
+HANDOFF.md
