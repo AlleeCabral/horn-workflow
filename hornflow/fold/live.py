@@ -85,9 +85,40 @@ def report_from_candidate(candidate: FoldCandidate, limits: dict | None = None) 
     if not candidate.valid and not reasons:
         reasons.extend(candidate.warnings[:2] or ["the fold is not valid"])
 
+    panel_count = int(packaging.get("unique_panel_count", 0))
+    mass_kg = float(packaging.get("mass_kg", 0.0))
+    # Every verdict on screen comes from here: the browser prints these rows and
+    # compares nothing itself (plan task 0.3, ADR-0013).
+    checks = [
+        {"key": "area_law", "label": "Area law along path",
+         "text": f"within {float(candidate.area_law_max_rel) * 100.0:.0f} %",
+         "verdict": ("ok" if float(candidate.area_law_max_rel) <= 0.05 else "bad")},
+        {"key": "clearance", "label": "Wall clearance",
+         "text": "ok" if not (self_intersection or degenerate) else "blocked",
+         "verdict": "ok" if not (self_intersection or degenerate) else "bad"},
+        {"key": "self_intersection", "label": "Self-intersection",
+         "text": "yes" if self_intersection else "none",
+         "verdict": "bad" if self_intersection else "ok"},
+        {"key": "risk", "label": "Bend risk",
+         "text": (f"{worst} ({RISK_TIGHT_RATIO:g} to {RISK_GENTLE_RATIO:g} is the "
+                  "band)"),
+         "verdict": "ok" if worst == "low" else "warn"},
+        {"key": "outside_size", "label": "Outside size",
+         "text": f"{box[0]:.2f} x {box[1]:.2f} x {box[2]:.2f} m", "verdict": "ok"},
+        {"key": "panels", "label": "Plywood panels",
+         "text": f"{panel_count} - about {mass_kg:.0f} kg", "verdict": "ok"},
+    ]
+    if depth_limit is not None:
+        checks.append({"key": "depth_budget", "label": "Depth budget",
+                       "text": (f"fits {float(depth_limit):.0f} mm" if fits_depth
+                                else f"over {float(depth_limit):.0f} mm"),
+                       "verdict": "ok" if fits_depth else "bad"})
+
     return {
         "ok": not reasons,
         "reasons": reasons,
+        "fits_length": True,
+        "checks": checks,
         "bbox_m": box,
         "clearance_ok": not (self_intersection or degenerate),
         "self_intersection": self_intersection,
@@ -97,8 +128,8 @@ def report_from_candidate(candidate: FoldCandidate, limits: dict | None = None) 
                        "medium_above": RISK_TIGHT_RATIO,
                        "over": "bend radius / duct hydraulic radius"},
         "min_radius_ok": min_radius_ok,
-        "panel_count": int(packaging.get("unique_panel_count", 0)),
-        "est_mass_kg": float(packaging.get("mass_kg", 0.0)),
+        "panel_count": panel_count,
+        "est_mass_kg": mass_kg,
         "centreline_length_m": float(candidate.centreline.length),
         "area_law_rms": float(candidate.area_report.rms if candidate.area_report
                               else 0.0),
@@ -108,6 +139,41 @@ def report_from_candidate(candidate: FoldCandidate, limits: dict | None = None) 
         "fits_depth": bool(fits_depth),
         "fold_id": candidate.fold_id,
         "family": candidate.family,
+        "evidence": EVALUATED,
+    }
+
+
+def impossible_report(message: str) -> dict:
+    """The report for a well-formed path that cannot be built.
+
+    A path whose bends and legs need more than the run's length is the owner's
+    mistake in the editor, not a broken request: the editor gets the check with a
+    reason and keeps the last geometry it could draw (plan task 0.3).
+    """
+    return {
+        "ok": False,
+        "reasons": [message],
+        "fits_length": False,
+        "checks": [{"key": "fits_length", "label": "Fits the path length",
+                    "text": message, "verdict": "bad"}],
+        "bbox_m": [0.0, 0.0, 0.0],
+        "clearance_ok": False,
+        "self_intersection": False,
+        "bends": [],
+        "worst_risk": None,
+        "risk_bands": {"low_above": RISK_GENTLE_RATIO,
+                       "medium_above": RISK_TIGHT_RATIO,
+                       "over": "bend radius / duct hydraulic radius"},
+        "min_radius_ok": False,
+        "panel_count": 0,
+        "est_mass_kg": 0.0,
+        "centreline_length_m": 0.0,
+        "area_law_rms": 0.0,
+        "area_law_max_rel": 0.0,
+        "depth_limit_mm": None,
+        "fits_depth": False,
+        "fold_id": None,
+        "family": None,
         "evidence": EVALUATED,
     }
 

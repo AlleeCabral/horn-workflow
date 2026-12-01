@@ -18,9 +18,14 @@ class StraightFold:
 
     def generate(self, master, limits: dict | None = None, n: int = 80, **kw):
         spec = PathSpec.straight(master.length)
-        return [build_fold_candidate(
+        cand = build_fold_candidate(
             self.family, master, spec.to_centreline(master.length, stations=n),
-            limits)]
+            limits)
+        # The path the fold was built from travels with it, so the editor opens
+        # on the run's own spec instead of rebuilding one from measured bends
+        # (plan task 0.3).
+        cand.metadata["path_spec"] = spec.to_dict()
+        return [cand]
 
 
 def _radius_scan(L: float, theta: float, r_min: float, r_max_frac: float = 0.95):
@@ -45,6 +50,7 @@ class JFold:
             cl = spec.to_centreline(master.length)
             cand = build_fold_candidate(self.family, master, cl, limits)
             cand.metadata["requested_R_m"] = float(R)
+            cand.metadata["path_spec"] = spec.to_dict()
             out.append(cand)
         return out
 
@@ -61,6 +67,7 @@ class UFold:
             cl = spec.to_centreline(master.length)
             cand = build_fold_candidate(self.family, master, cl, limits)
             cand.metadata["requested_R_m"] = float(R)
+            cand.metadata["path_spec"] = spec.to_dict()
             out.append(cand)
         return out
 

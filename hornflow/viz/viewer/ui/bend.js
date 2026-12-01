@@ -58,7 +58,8 @@
     view: null,
     runId: null,
     length: 0,
-    bends: [],
+    tail: 0,         // the straight run after the last bend, in metres
+    bends: [],       // {angle, radius, plane, leg_before}: the model's own rows
     selected: 0,
     report: null,
     error: null,
@@ -69,32 +70,28 @@
   };
 
   // ---------------------------------------------------------------- the path
-  function editable(spec) {
-    var parts = (spec && spec.parts) || [];
-    var bends = [], pos = 0, seen = false;
-    for (var i = 0; i < parts.length; i += 1) {
-      var part = parts[i];
-      if (part.leg_m !== undefined) {
-        pos += num(part.leg_m, 0);
-      } else if (part.radius_m !== undefined) {
-        seen = true;
-        bends.push({angle: num(part.angle_deg, 90), radius: num(part.radius_m, 0.3),
-                    plane: num(part.plane_deg, 0), position: pos});
-      }
-    }
-    return {bends: bends,
-            length: num(spec && spec.length_m, seen ? pos + 1.0 : pos)};
+  // The rows are the server's (`view.bend.bends`, `/api/bend/preview`): a leg
+  // before each bend, the signed angle, the radius and the plane.  Nothing here
+  // works out a radius or an angle; a drag edits one of these numbers.
+  function applyRows(rows, tail, length) {
+    state.bends = (rows || []).map(function (row) {
+      return {angle: num(row.angle_deg, 0),
+              radius: num(row.radius_m, 0.3),
+              plane: num(row.plane_deg, 0),
+              leg_before: num(row.leg_before_m, 0)};
+    });
+    state.tail = num(tail, 0);
+    state.length = num(length, state.length);
+    state.selected = 0;
   }
 
   function toSpec() {
     var parts = [];
-    if (!state.bends.length) {
-      parts.push({leg_m: state.length});
-    }
     state.bends.forEach(function (b) {
-      parts.push({leg_m: Math.max(0, b.position)});
+      parts.push({leg_m: Math.max(0, b.leg_before)});
       parts.push({radius_m: b.radius, angle_deg: b.angle, plane_deg: b.plane});
     });
+    parts.push({leg_m: Math.max(0, state.tail)});
     return {parts: parts, length_m: state.length};
   }
 
@@ -105,12 +102,6 @@
   function toolbar() {
     var bar = el('div', { class: 'bend-toolbar', role: 'toolbar',
                           'aria-label': 'View tools' }, []);
-    ['Orbit', 'Cutaway', 'Dimensions'].forEach(function (name) {
-      var btn = el('button', { class: 'btn', type: 'button', text: name,
-                               'data-tool': name.toLowerCase() });
-      btn.addEventListener('click', function () { tool(name.toLowerCase()); });
-      bar.appendChild(btn);
-    });
     var edit = el('button', { class: 'btn', type: 'button', text: 'Edit bends',
                               'aria-pressed': 'true', id: 'bend-edit' });
     edit.addEventListener('click', function () {
@@ -132,27 +123,11 @@
     return bar;
   }
 
-  function tool(name) {
-    var s3d = window.HornflowScene3D;
-    if (!s3d || name !== 'cutaway') { return; }
-    s3d.scene.traverse(function (o) {
-      if (o.isMesh && o.material) { o.material.clippingPlanes = null; }
-    });
-  }
-
   function preset(which) {
-    var r = Math.min(0.33, Math.max(0.05, state.length / 6));
-    if (which === 'straight') {
-      state.bends = [];
-    } else if (which === 'u') {
-      state.bends = [{angle: 180, radius: r, plane: 0, position: 0}];
-    } else if (which === 'j') {
-      state.bends = [{angle: 90, radius: r, plane: 0, position: 0}];
-    } else {
-      state.bends = [{angle: 90, radius: r, plane: 0, position: 0},
-                     {angle: -90, radius: r, plane: 0, position: r}];
-    }
-    state.selected = 0;
+    var presets = ((state.view || {}).bend || {}).presets || {};
+    var chosen = presets[which];
+    if (!chosen || !chosen.bends) { return; }
+    applyRows(chosen.bends, chosen.tail_m, chosen.length_m);
     ask(true);
   }
 
@@ -177,15 +152,15 @@
   function bendBlock(bend, index) {
     return el('div', { class: 'bend-block', 'data-bend': String(index + 1) }, [
       el('h2', { text: 'Bend ' + (index + 1) }),
-      slider('Angle', bend.angle, 0, 180, 1, 'deg', function (v) {
+      slider('Angle', bend.angle, -180, 180, 1, 'deg', function (v) {
         bend.angle = v; ask();
       }),
       slider('Radius', bend.radius, 0.05, 1.0, 0.01, 'm', function (v) {
         bend.radius = v; ask();
       }),
-      slider('Position along path', bend.position, 0,
+      slider('Leg before', bend.leg_before, 0,
              Math.max(0.1, state.length), 0.01, 'm', function (v) {
-               bend.position = v; ask();
+               bend.leg_before = v; ask();
              })
     ]);
   }
@@ -200,37 +175,19 @@
         text: 'Move a bend and the checks answer here.' }));
       return box;
     }
-    function row(label, text, tone) {
-      box.appendChild(el('div', { class: 'bend-check' }, [
-        el('span', { text: label }),
-        el('span', { class: 'bend-check-value' + (tone ? ' ' + tone : ''),
-                     text: text })
+    // The label, the number and the verdict are the model's (`report.checks`):
+    // this file prints them and compares nothing (plan task 0.3, ADR-0013).
+    (report.checks || []).forEach(function (check) {
+      box.appendChild(el('div', { class: 'bend-check',
+                                  'data-check': check.key }, [
+        el('span', { text: check.label }),
+        el('span', { class: 'bend-check-value' + (check.verdict ? ' ' + check.verdict : ''),
+                     text: check.text })
       ]));
-    }
-    row('Area law along path',
-        'within ' + fmt(report.area_law_max_rel * 100, 0) + ' %',
-        report.area_law_max_rel <= 0.05 ? 'ok' : 'bad');
+    });
     if (report.area_law_source) {
       box.appendChild(el('div', { class: 'muted',
                                   text: report.area_law_source }));
-    }
-    row('Wall clearance', report.clearance_ok ? 'ok' : 'blocked',
-        report.clearance_ok ? 'ok' : 'bad');
-    row('Self-intersection', report.self_intersection ? 'yes' : 'none',
-        report.self_intersection ? 'bad' : 'ok');
-    row('Bend risk',
-        report.worst_risk + ' (' + fmt(report.risk_bands.medium_above, 1) +
-        ' to ' + fmt(report.risk_bands.low_above, 1) + ' is the band)',
-        report.worst_risk === 'low' ? 'ok' : 'warn');
-    row('Outside size', fmt(report.bbox_m[0], 2) + ' x ' +
-        fmt(report.bbox_m[1], 2) + ' x ' + fmt(report.bbox_m[2], 2) + ' m');
-    row('Plywood panels', report.panel_count + ' - about ' +
-        fmt(report.est_mass_kg, 0) + ' kg');
-    if (report.depth_limit_mm !== null) {
-      row('Depth budget', report.fits_depth
-          ? 'fits ' + fmt(report.depth_limit_mm, 0) + ' mm'
-          : 'over ' + fmt(report.depth_limit_mm, 0) + ' mm',
-          report.fits_depth ? 'ok' : 'bad');
     }
     (report.reasons || []).forEach(function (text) {
       box.appendChild(el('div', { class: 'bend-reason', text: text }));
@@ -239,16 +196,14 @@
   }
 
   function note(report) {
-    // The wording is the model's (`view.acoustics`): the editor only prints it
-    // and adds the live risk band when the model has not spoken (HORN-98).
+    // The wording is the model's (`view.acoustics`): the editor prints it.
     var a = (state.view || {}).acoustics || {};
-    var needs = (a.needs_3d === true) || (!report || report.worst_risk !== 'low');
-    var title = a.needs_3d === false ? a.label
-                : (needs ? 'Sound: needs a 3-D check' : (a.label || 'Sound'));
+    var needs = a.needs_3d === true;
+    var title = needs ? (a.title || 'Sound: needs a 3-D check')
+                      : (a.label || 'Sound');
     return el('div', { class: 'bend-note' + (needs ? ' warn' : '') }, [
-      el('span', { class: 'bend-note-title', text: title || 'Sound' }),
-      el('span', { text: a.reason || ('The 1-D model cannot see bends, so its ' +
-                                     'curve is unchanged.') })
+      el('span', { class: 'bend-note-title', text: title }),
+      el('span', { text: a.reason || (a.label || '') })
     ]);
   }
 
@@ -278,7 +233,13 @@
     var add = el('button', { class: 'btn bend-add', type: 'button',
                              text: '+ Add a bend' });
     add.addEventListener('click', function () {
-      state.bends.push({angle: 90, radius: 0.33, plane: 0, position: 0});
+      // The new bend is the model's suggested J bend, not a radius worked out
+      // here (plan task 0.3).
+      var presets = ((state.view || {}).bend || {}).presets || {};
+      var suggested = (presets.j && presets.j.bends && presets.j.bends[0]) || null;
+      if (!suggested) { return; }
+      state.bends.push({angle: suggested.angle_deg, radius: suggested.radius_m,
+                        plane: suggested.plane_deg, leg_before: 0});
       state.selected = state.bends.length - 1;
       ask(true);
     });
@@ -360,12 +321,18 @@
           // the report's own reasons are rendered by liveChecks; this
           // field is for a refusal the model did not answer with
           state.error = null;
+          var keep = state.selected;
+          if (out.bends) { applyRows(out.bends, out.tail_m, out.length_m); }
+          state.selected = Math.min(keep, Math.max(0, state.bends.length - 1));
+          // An impossible path comes back with no scene: the last geometry the
+          // model could draw stays on screen and its failed check is painted.
           mountScene(out.glb_base64);
           paint();
         })
         .catch(function (err) {
           if (mine !== state.seq) { return; }
-          state.report = null;
+          // A refusal keeps the last report and the last scene: the editor is
+          // not left blank because one post was refused (plan task 0.3).
           state.error = err.message;
           paint();
         });
@@ -401,10 +368,7 @@
     var runChanged = runId !== state.runId;
     state.runId = runId;
     if (runChanged && bend.path_spec) {
-      var editablePath = editable(bend.path_spec);
-      state.bends = editablePath.bends;
-      state.length = editablePath.length;
-      state.selected = 0;
+      applyRows(bend.bends, bend.tail_m, bend.length_m);
       state.report = null;
       state.error = null;
     }

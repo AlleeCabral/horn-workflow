@@ -1160,11 +1160,13 @@ def _acoustics(state: dict) -> dict:
 def _bend_block(state: dict, *, host: str = "static") -> dict:
     """The bend editor's starting point: the run's path, and the limits it is judged by.
 
-    A run that carries a saved path (``fold.path_spec``) offers that one back; a
-    run built from a preset offers the chosen fold, rebuilt from its measured
-    bends, so the editor always opens on something real (HORN-96).
+    Every candidate carries the spec it was built from, so the editor opens on
+    that path (plan task 0.3); a candidate saved from the editor is the one the
+    run built, and the block says so.  The four preset specs are built here too,
+    so the browser never does bend arithmetic.
     """
-    from ..fold.path_spec import spec_from_bends
+    from ..fold.path_spec import editor_bends, spec_from_bends
+    from .bend import presets as _presets
 
     folds = state.get("fold_candidates") or []
     chosen_id = (state.get("validation") or {}).get("fold_id")
@@ -1172,17 +1174,28 @@ def _bend_block(state: dict, *, host: str = "static") -> dict:
     if chosen is None and folds:
         chosen = next((f for f in folds if f.get("valid")), folds[0])
     limits = ((state.get("run") or {}).get("inputs") or {}).get("limits") or {}
-    saved = next(((f.get("metadata") or {}).get("path_spec") for f in folds
-                  if (f.get("metadata") or {}).get("path_spec")), None)
-    spec = saved
-    if spec is None and chosen is not None:
+    chosen = chosen or {}
+    metadata = chosen.get("metadata") or {}
+    spec = metadata.get("path_spec")
+    if spec is None and chosen:
         bends = [_BendShim(b) for b in chosen.get("bends") or []]
         spec = spec_from_bends(bends, float(chosen.get("length_m") or 0.0)).to_dict()
-    return {"path_spec": spec, "saved": saved is not None,
-            "fold_id": (chosen or {}).get("fold_id"),
-            "family": (chosen or {}).get("family"),
+    length = float(chosen.get("length_m") or 0.0)
+    rows, tail = ([], length)
+    if spec is not None and length > 0.0:
+        from ..fold import PathSpec
+
+        rows, tail = editor_bends(PathSpec.from_dict(spec))
+    return {"path_spec": spec,
+            "bends": rows,
+            "tail_m": tail,
+            "length_m": length,
+            "presets": _presets(length) if length > 0.0 else {},
+            "saved": metadata.get("source") == "saved path",
+            "fold_id": chosen.get("fold_id"),
+            "family": chosen.get("family"),
             "limits": dict(limits),
-            "can_preview": bool(spec) and host != "static"}
+            "can_preview": spec is not None and host != "static"}
 
 
 class _BendShim:
