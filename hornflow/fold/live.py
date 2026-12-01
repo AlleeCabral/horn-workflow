@@ -132,7 +132,7 @@ def report_from_candidate(candidate: FoldCandidate, limits: dict | None = None) 
         "centreline_length_m": float(candidate.centreline.length),
         "area_law_rms": float(candidate.area_report.rms if candidate.area_report
                               else 0.0),
-        "area_law_source": "measured from target sections (restated)",
+        "area_law_source": "measured from the body mesh",
         "area_law_max_rel": float(candidate.area_law_max_rel),
         "depth_limit_mm": (None if depth_limit is None else float(depth_limit)),
         "fits_depth": bool(fits_depth),

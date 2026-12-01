@@ -66,27 +66,26 @@ def test_the_test_hook_is_not_in_production():
     assert "contraction" not in parameters, sorted(parameters)
 
 
-def test_the_area_law_rms_says_it_is_restated():
-    """Until the mesh slices land, the rms is labelled as the restatement it is.
+def test_the_area_law_rms_says_it_is_measured_from_the_mesh():
+    """The rms is the body-mesh slice, and the view and report say so.
 
-    The area law is measured from corners the fold built out of the target
-    sections, so the check cannot disagree with the law it restates (audit P2).
-    Task 3.2b replaces the measurement; until then the view and the report say
-    what the number really is, and keep the label an ANALYTICAL_ESTIMATE.
+    The label is the audit's P2 record: a reader must be able to tell that the
+    number came from the mesh the fold built, not from the sections the law was
+    written into.
     """
     _, master = _master()
     centreline = _u_fold_centreline(master)
     candidate = fold.build_fold_candidate("u_fold", master, centreline, LIMITS)
     report = fold.report_from_candidate(candidate, LIMITS)
 
-    assert report["area_law_source"] == "measured from target sections (restated)"
+    assert report["area_law_source"] == "measured from the body mesh"
     assert report["evidence"] == "ANALYTICAL_ESTIMATE"
 
     from hornflow.reporting import markdown
 
     text = markdown._render_sections({"best_folded": candidate, "master": master})
     section = text.split("## 6. Best folded-horn result", 1)[1].split("\n## ", 1)[0]
-    assert "measured from target sections (restated)" in section, section
+    assert "measured from the body mesh" in section, section
 
 
 def test_a_clean_fold_reports_a_small_realised_rms():

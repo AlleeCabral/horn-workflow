@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -10,8 +11,8 @@ from ..domain.ids import short_hash
 from ..domain.geometry import AcousticMaster, Centreline
 from .base import FoldCandidate, sections_along
 from .bends import analyze_bends
-from .packaging import duct_corners, package_report
-from .realised import AREA_LAW_TOLERANCE, area_law_check, realised_area
+from .packaging import package_report
+from .realised import AREA_LAW_TOLERANCE, area_law_check, slice_area
 
 
 def _geometry(candidate) -> dict:
@@ -66,10 +67,8 @@ def build_fold_candidate(family: str, master: AcousticMaster, centreline: Centre
                          limits: dict | None = None) -> FoldCandidate:
     """Evaluate a centreline against the master area law.
 
-    The area law is measured from the generated walls, not from the sections the
-    fold wrote the law into.  Until the body mesh provides the slice (task 3.2b),
-    those walls are built from the target sections, so the check restates much of
-    its own input; the view and the report say so beside the number.
+    The area law is measured by slicing the body mesh the fold's walls build, not
+    by comparing the sections the law was written into with the law again.
     """
     limits = dict(limits or {})
     f_max = float(limits.get("f_passband_max", 200.0))
@@ -80,7 +79,11 @@ def build_fold_candidate(family: str, master: AcousticMaster, centreline: Centre
 
     s, S, sections = sections_along(centreline, master)
 
-    realised = realised_area(centreline, duct_corners(centreline, sections))
+    # measure the cross-section the walls actually write, not the sections the
+    # law was written into: the slice comes from the body mesh (audit P2)
+    from ..manufacturing.meshbuild import body_mesh
+    body = body_mesh(SimpleNamespace(centreline=centreline, sections=sections), k=2)
+    realised = slice_area(body, centreline, s)
     area = area_law_check(master, s, realised)
     area_report = area["report"]
     area_law_max_rel = area["max_rel"]
