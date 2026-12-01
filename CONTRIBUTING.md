@@ -6,6 +6,9 @@
 a short-lived branch and lands through a pull request. `main` must always be green,
 which is what `tools/check.sh` answers: the physics checks and then the test suite.
 
+HornFlow runs on Python 3.12, and only on 3.12 (decision D13); use the project's own
+interpreter, `.venv/bin/python3`, and not the system one.
+
 A local `pre-commit` hook enforces this (`.githooks/pre-commit`). It refuses to
 commit while `HEAD` is `main`. Enable it once per clone:
 

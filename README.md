@@ -69,7 +69,7 @@ Status updated 2026-11-30.
 
 ## Quick start
 
-You need Linux or WSL, Python 3.10 to 3.12, and git.
+You need Linux or WSL, Python 3.12, and git (decision D13).
 
 ```bash
 git clone https://github.com/AlleeCabral/horn-workflow.git

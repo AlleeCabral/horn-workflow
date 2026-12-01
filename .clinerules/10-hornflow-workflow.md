@@ -24,7 +24,7 @@
 - `tools/check.sh` once before the push: theory, preflight, the whole suite. Run
   `tools/revert_proof.py` too; it reverts the production diff and names any new test that
   still passes.
-- `.venv/bin/python3`, never the system interpreter. A command that runs over 30 s goes in
+- Python 3.12 only (decision D13): `.venv/bin/python3`, never the system interpreter. A command that runs over 30 s goes in
   the background (`nohup ... > /tmp/x.log &`) and you read the log back; short commands are
   read from the command itself. Never wait for CI: push, open the pull request, read CI at
   the batch boundary. Reports are at most 10 lines.

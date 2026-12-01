@@ -46,7 +46,7 @@ The goal is a tool the owner enjoys using. It should:
 
 ## Constraints
 
-- Python 3.10, 3.11 and 3.12 (the CI matrix). Production dependencies stay `numpy`, `scipy`, `PyYAML`, `matplotlib`.
+- Python 3.12 only (decision D13): one CI job, no matrix. Production dependencies stay `numpy`, `scipy`, `PyYAML`, `matplotlib`.
 - New dependencies are optional extras in `requirements-optional.txt`, imported lazily, with a clear message when missing: `bempp-cl` (Phase 3), and possibly `gmsh` (Phase 3). This follows ADR-0010.
 - The viewer stays offline with no build step: Three.js r128 is vendored. Any added Three.js module comes from the same r128 release and is vendored too.
 - `main` is protected (CONTRIBUTING.md). Every change goes through a `feat/`, `fix/` or `docs/` branch and a pull request, and CI must be green.
@@ -194,6 +194,15 @@ tablet layout. The two 375 px Workflow images stay in `docs/ui/` as the evidence
 ADR-0013 rests on; every other narrow screenshot is removed.
 
 Applied in: the Phase 1 close (HORN-101), and every later UI task.
+
+### D13. Python 3.12 only (HORN-107)
+
+HornFlow runs on Python 3.12, and only on 3.12. The CI runs one job on 3.12 instead of
+a 3.10, 3.11 and 3.12 matrix, and README, CONTRIBUTING, the rules and this spec say
+"Python 3.12" instead of "3.10 to 3.12". No production code is refactored for 3.12
+features now: this decision drops a promise, it does not add a capability.
+
+Applied in: Phase 2 (HORN-107), and every later phase.
 
 ## What is left to the builder
 
