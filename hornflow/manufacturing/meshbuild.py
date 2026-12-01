@@ -7,9 +7,11 @@ so it reuses the validated MSH-2.2 and STL writers.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
-from ..mesh import SurfaceMesh
+from ..mesh import MESH_STEP_FRACTION, SurfaceMesh
 
 
 def ring_local(sec, k: int = 4, wall: float = 0.0) -> list:
@@ -39,7 +41,7 @@ def _add_ring_quads(verts, tris, r0, r1, k, tag, flip=False):
         a = r0[j]; b = r0[(j + 1) % k]
         c = r1[(j + 1) % k]; d = r1[j]
         if flip:
-            tris.append((a, c, d, tag)); tris.append((a, b, c, tag))
+            tris.append((a, c, b, tag)); tris.append((a, d, c, tag))
         else:
             tris.append((a, b, c, tag)); tris.append((a, c, d, tag))
 
@@ -106,6 +108,88 @@ def shell_mesh(candidate, wall_mm: float = 18.0, k: int = 4) -> SurfaceMesh:
     m.tris = tris
     m.physical = {1: "wall_inner", 2: "wall_outer", 3: "rim"}
     m.meta = {"kind": "shell"}
+    return m
+
+
+def _cap3d(verts, tris, ring, centre, tag: int, n_rings: int, flip: bool = False) -> None:
+    """Close one end of the duct with concentric rings and a centre fan.
+
+    A flat fan over the mouth would carry a half-diagonal edge far above the
+    element budget, and the boundary has to stay watertight against the wall.
+    """
+    c = np.asarray(centre, dtype=float)
+    prev = list(ring)
+
+    def emit(tri):
+        tris.append(tri + (tag,) if not flip else (tri[2], tri[1], tri[0], tag))
+
+    for r in range(1, int(n_rings) + 1):
+        s = 1.0 - r / (n_rings + 1.0)
+        cur = [_add_vertex(verts, c + s * (np.asarray(verts[i]) - c)) for i in ring]
+        for j in range(len(prev)):
+            j2 = (j + 1) % len(prev)
+            emit((prev[j], prev[j2], cur[j2]))
+            emit((prev[j], cur[j2], cur[j]))
+        prev = cur
+    centre_index = _add_vertex(verts, c)
+    for j in range(len(prev)):
+        emit((centre_index, prev[j], prev[(j + 1) % len(prev)]))
+
+
+def body_mesh(candidate, wall_mm: float = 18.0, k: int = 4,
+              with_mouth_interface: bool = True, max_edge_m: float = None) -> SurfaceMesh:
+    """The closed acoustic boundary of a fold: throat disk, inner wall, mouth disk.
+
+    This is the air volume's surface, which is what BEM solves and what the
+    realised-area slice reads.  It is the inner face of the thick wall the same
+    rings build; ``wall_mm`` travels in the metadata and ``shell_mesh`` is the
+    solid used for the printable body and the GLB.
+
+    ``k`` is the points per side of the rectangular section.  With
+    ``max_edge_m`` it is raised so a side segment resolves that edge, and the
+    caps are ringed to the same budget.
+    """
+    cl = candidate.centreline
+    sections = candidate.sections
+    if len(sections) != len(cl.points):
+        raise ValueError(f"{len(sections)} sections for {len(cl.points)} stations")
+    if not sections:
+        raise ValueError("a body mesh needs at least one section")
+    widest = max(max(float(s.width), float(s.height)) for s in sections)
+    if max_edge_m:
+        step = float(max_edge_m) * MESH_STEP_FRACTION
+        k = max(int(k), int(math.ceil(widest / step)))
+    else:
+        step = 2.0 * widest / (4.0 * int(k))
+    n_ring = 4 * int(k)
+
+    verts: list = []
+    tris: list = []
+    rings = []
+    for i, sec in enumerate(sections):
+        rings.append([_add_vertex(verts, p) for p in _ring3d(cl, i, sec, int(k))])
+    for i in range(len(rings) - 1):
+        # flipped: the wall's outward normal leaves the air, not the wall
+        _add_ring_quads(verts, tris, rings[i], rings[i + 1], n_ring, 2, flip=True)
+
+    def cap(ring, station: int, tag: int, flip: bool):
+        points = np.asarray([verts[i] for i in ring], dtype=float)
+        reach = float(np.max(np.linalg.norm(points - cl.points[station], axis=1)))
+        _cap3d(verts, tris, ring, cl.points[station], tag,
+               max(1, int(math.ceil(reach / step))), flip=flip)
+
+    cap(rings[0], 0, 1, flip=False)                       # throat, normal -t
+    if with_mouth_interface:
+        cap(rings[-1], len(rings) - 1, 3, flip=True)      # mouth, normal +t
+
+    m = SurfaceMesh()
+    m.nodes = verts
+    m.tris = tris
+    m.physical = {1: "throat", 2: "wall"}
+    if with_mouth_interface:
+        m.physical[3] = "mouth"
+    m.meta = {"kind": "body", "wall_mm": float(wall_mm), "sides_per_ring": int(k),
+              "stations": len(sections), "mesh_edge_m": float(max_edge_m or step)}
     return m
 
 
