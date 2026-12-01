@@ -177,6 +177,21 @@ def impossible_report(message: str) -> dict:
     }
 
 
+def evaluate_path(spec, master, limits: dict | None = None, *, family: str = "path",
+                  stations: int | None = None):
+    """The one path-to-candidate function: the editor, the preview and the run.
+
+    A ``PathSpec`` becomes a centreline and then a candidate here, so no caller
+    can build the same path a different way (plan task 0.6).  ``stations`` is the
+    straight path's sample count and is ignored when the path has an arc.
+    """
+    if stations is None:
+        centreline = spec.to_centreline(master.length)
+    else:
+        centreline = spec.to_centreline(master.length, stations=stations)
+    return build_fold_candidate(family, master, centreline, limits)
+
+
 def check_path(spec, master, limits: dict | None = None) -> dict:
     """Evaluate a path from the bend editor: the live checks, nothing written.
 
@@ -184,9 +199,7 @@ def check_path(spec, master, limits: dict | None = None) -> dict:
     cannot disagree about a bend; it persists nothing.
     """
     limits = dict(limits or {})
-    centreline = spec.to_centreline(master.length)
-    candidate = build_fold_candidate("path", master, centreline, limits)
-    return report_from_candidate(candidate, limits)
+    return report_from_candidate(evaluate_path(spec, master, limits), limits)
 
 
 

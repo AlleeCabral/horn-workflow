@@ -11,48 +11,16 @@
 
   var DEBOUNCE_MS = 150;
 
-  function el(tag, attrs, kids) {
-    var node = document.createElement(tag), key, i;
-    for (key in (attrs || {})) {
-      if (Object.prototype.hasOwnProperty.call(attrs, key)) {
-        if (key === 'text') { node.textContent = attrs[key]; }
-        else { node.setAttribute(key, attrs[key]); }
-      }
-    }
-    for (i = 0; i < (kids || []).length; i += 1) {
-      if (kids[i]) { node.appendChild(kids[i]); }
-    }
-    return node;
-  }
+  var el = window.HornflowDom.el;
 
-  function fmt(v, digits) {
-    if (v === null || v === undefined || v !== v) { return 'n/a'; }
-    return Number(v).toFixed(digits === undefined ? 1 : digits);
-  }
+  var fmt = window.HornflowDom.fmt;
 
   function num(v, fallback) {
     var n = Number(v);
     return (v === null || v === undefined || v !== v || !isFinite(n)) ? fallback : n;
   }
 
-  function post(url, body) {
-    return fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body || {})
-    }).then(function (r) {
-      return r.json().then(function (j) {
-        if (!r.ok) {
-          var err = (j && j.error) || {};
-          var e = new Error(err.message || ('HTTP ' + r.status));
-          e.code = err.code || null;
-          e.field = err.field || null;
-          throw e;
-        }
-        return j;
-      });
-    });
-  }
+  var post = window.HornflowDom.post;
 
   var state = {
     view: null,

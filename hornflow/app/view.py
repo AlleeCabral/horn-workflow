@@ -26,6 +26,7 @@ from ..io.artifacts import atomic_write, sha256_file
 from ..io.run_paths import project_rel
 from ..workflow.stages import (OPTIONAL_STAGES, STAGE_ORDER, Stage,
                                prerequisites)
+from .bend import acoustics_view, bend_view
 
 VIEW_SCHEMA = "1.3"
 
@@ -38,9 +39,9 @@ BEM_STATES = (
 )
 BEM_OPEN = ("GUI_REQUIRED", "MANUAL_SOLVE_PENDING", "MANUAL_SOLVE_COMPLETED")
 
-# The chip class the page gives each BEM state (HORN-67).  The page used to
-# special-case one state and render every other state unstyled; the class is a
-# model decision now, and a state with no entry is a bug, not a blank chip.
+# The chip class the page gives each BEM state (HORN-67).  The class is a model
+# decision: special-casing one state in the page would render every other state
+# unstyled, so a state with no entry is a bug, not a blank chip.
 CHIP_CLASS = {
     "INPUTS_GENERATED": "warn",
     "GUI_REQUIRED": "warn",
@@ -1050,14 +1051,12 @@ def _next_action(mode: str, gates: list, questions: list, bem_state: str,
 def annotations_for(state, *, units: str = "m") -> dict:
     """Dimension figures for the viewer overlay. Default unit is metres."""
     import math
+    from .bend import chosen_fold
+
     s = _as_dict(state)
     ref = (s.get("reference_profiles") or [{}])[0] or {}
-    folds = s.get("fold_candidates") or []
-    fold_id = (s.get("validation") or {}).get("fold_id")
-    chosen = next((f for f in folds if f.get("fold_id") == fold_id), None)
-    if chosen is None and folds:
-        chosen = next((f for f in folds if f.get("valid")), folds[0])
-    pack = (chosen or {}).get("packaging") or {}
+    chosen = chosen_fold(s)
+    pack = chosen.get("packaging") or {}
 
     throat_a = ref.get("throat_area_m2")
     mouth_a = ref.get("mouth_area_m2")
@@ -1108,127 +1107,6 @@ def _rerun(gates: list) -> dict:
 
 
 
-# ---------------------------------------------------------------------------
-def _acoustics(state: dict) -> dict:
-    """What a bent design's curve is worth, in the model's words (HORN-98).
-
-    The 1-D model cannot see a bend, so its curve is unchanged by one; saying so,
-    and saying when only a 3-D check can price the bend, is the honest label.
-    ``needs_3d`` stays true until the run has a measured 3-D difference.
-    """
-    from ..fold.bends import RISK_ORDER
-
-    folds = state.get("fold_candidates") or []
-    chosen_id = (state.get("validation") or {}).get("fold_id")
-    chosen = next((f for f in folds if f.get("fold_id") == chosen_id), None)
-    if chosen is None and folds:
-        chosen = next((f for f in folds if f.get("valid")), folds[0])
-    chosen = chosen or {}
-    bends = chosen.get("bends") or []
-    bent = bool(bends)
-    # One word per bend, and the view reads that word and nothing else: the
-    # radius ratio, the phase skew and the transverse mode are already merged
-    # into it by the model (plan task 0.1).
-    worst = None
-    for bend in bends:
-        name = bend.get("risk")
-        if name not in RISK_ORDER:
-            # A stored bend from before the model carried one word is treated as
-            # medium, never as low: the run cannot show a risk it never measured.
-            worst = "medium"
-            break
-        if worst is None or RISK_ORDER[name] > RISK_ORDER[worst]:
-            worst = name
-    measured = ((((state.get("validation") or {}).get("bem_manual") or {})
-                 .get("metrics") or {}).get("worst_diff_db"))
-    needs_3d = bool(bent and RISK_ORDER.get(worst, 2) >= 1 and measured is None)
-    reason = None
-    if needs_3d:
-        first = bends[0]
-        why = next((r.get("text") for r in (first.get("risk_reasons") or [])
-                    if r.get("band") == worst), None)
-        reason = (f"bend 1 is {worst} risk ({why}); only a 3-D check can say what "
-                  "it costs" if why else
-                  f"bend 1 is {worst} risk; only a 3-D check can say what it costs")
-    return {"bent": bent,
-            "label": "unchanged by bending (1-D model)" if bent else None,
-            "needs_3d": needs_3d,
-            "reason": reason,
-            "evidence": "ANALYTICAL_ESTIMATE"}
-
-
-def _bend_block(state: dict, *, host: str = "static") -> dict:
-    """The bend editor's starting point: the run's path, and the limits it is judged by.
-
-    Every candidate carries the spec it was built from, so the editor opens on
-    that path (plan task 0.3); a candidate saved from the editor is the one the
-    run built, and the block says so.  The four preset specs are built here too,
-    so the browser never does bend arithmetic.
-    """
-    from ..fold.path_spec import editor_bends, spec_from_bends
-    from .bend import presets as _presets
-
-    folds = state.get("fold_candidates") or []
-    chosen_id = (state.get("validation") or {}).get("fold_id")
-    chosen = next((f for f in folds if f.get("fold_id") == chosen_id), None)
-    if chosen is None and folds:
-        chosen = next((f for f in folds if f.get("valid")), folds[0])
-    limits = ((state.get("run") or {}).get("inputs") or {}).get("limits") or {}
-    chosen = chosen or {}
-    metadata = chosen.get("metadata") or {}
-    spec = metadata.get("path_spec")
-    if spec is None and chosen:
-        bends = [_BendShim(b) for b in chosen.get("bends") or []]
-        spec = spec_from_bends(bends, float(chosen.get("length_m") or 0.0)).to_dict()
-    length = float(chosen.get("length_m") or 0.0)
-    rows, tail = ([], length)
-    if spec is not None and length > 0.0:
-        from ..fold import PathSpec
-
-        rows, tail = editor_bends(PathSpec.from_dict(spec))
-    return {"path_spec": spec,
-            "bends": rows,
-            "tail_m": tail,
-            "length_m": length,
-            "presets": _presets(length) if length > 0.0 else {},
-            "side_view": metadata.get("side_view") or {},
-            "saved": metadata.get("source") == "saved path",
-            "saved_note": _saved_note(state, chosen, metadata),
-            "fold_id": chosen.get("fold_id"),
-            "family": chosen.get("family"),
-            "limits": dict(limits),
-            "can_preview": spec is not None and host != "static"}
-
-
-def _saved_note(state: dict, chosen: dict, metadata: dict) -> dict | None:
-    """The sentence about the owner's saved path, or ``None`` (task 0.4).
-
-    The run records what happened to the saved path; the Viewer prints this
-    sentence, which is the same fact in the same words.
-    """
-    record = (((state.get("validation") or {}).get("fold_selection") or {})
-              .get("saved_path") or {})
-    if not record.get("present"):
-        return None
-    if record.get("used"):
-        return {"used": True, "text": "Your saved bend was built.", "reason": ""}
-    check = record.get("check") or "a check"
-    used = chosen.get("family") or metadata.get("family") or "another fold"
-    return {"used": False,
-            "text": f"Your saved bend failed {check}: the run used {used}.",
-            "reason": record.get("reason") or ""}
-
-
-class _BendShim:
-    """A stored bend dict with the four attributes a path spec needs."""
-
-    def __init__(self, bend: dict) -> None:
-        bend = bend or {}
-        self.s0 = bend.get("s0")
-        self.s1 = bend.get("s1")
-        self.radius_m = bend.get("radius_m")
-        self.angle_rad = bend.get("angle_rad")
-
 
 
 #  public API
@@ -1248,7 +1126,7 @@ def _diary_block(run_dir, run_rec) -> dict:
     root = Path(run_dir).parent
     want = run_rec["run_id"]
     # One row for one run, and the card only when this run is the newest
-    # completed one (HORN-72: every view used to read every run's state).
+    # completed one (HORN-72: a view reads one run's state, not every run's).
     rows = [_diary.row(run_dir)]
     card = _diary.current_card(root, only_run_id=want)
     return {"timeline": rows,
@@ -1265,9 +1143,9 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
     run_rec = s.get("run") or {}
     validation = s.get("validation") or {}
     bem = validation.get("bem_manual") or {}
-    # The warning belongs to the decision in force.  It used to read a
-    # validation flag that nothing ever cleared, so it stayed true after the
-    # decision was superseded or replaced by a validated acceptance (#22).
+    # The warning belongs to the decision in force.  Reading a validation flag
+    # that nothing clears would leave it true after the decision was superseded or
+    # replaced by a validated acceptance (#22).
     current_decision = _decisions.last_decision(s)
     accepted_unvalidated = bool(current_decision
                                 and current_decision.get("kind") == "accept_unvalidated")
@@ -1353,8 +1231,8 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "curves": curves,
         "headline": headline,
         "bench": bench,
-        "bend": _bend_block(s, host=host),
-        "acoustics": _acoustics(s),
+        "bend": bend_view(s, host=host),
+        "acoustics": acoustics_view(s),
         "diary": diary,
         "tables": _tables(s),
         "artifacts": _artifacts(run_dir),

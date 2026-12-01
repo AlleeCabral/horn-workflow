@@ -1,8 +1,8 @@
 """The one decision model: which verdicts are legal, and which one was taken.
 
-The browser used to derive the verdict strip from its own copy of the rules and
-to build the buttons by hand, so two code paths could disagree about what a run's
-BEM state allows (audit S8, S9).  The allowed set, the wording and the
+Deriving the verdict strip in the browser from its own copy of the rules, and
+building the buttons by hand, lets two code paths disagree about what a run's BEM
+state allows (audit S8, S9).  The allowed set, the wording and the
 "already decided" question are answered here, in the model, and the view carries
 the answers (S10).
 """
@@ -42,8 +42,8 @@ def last_decision(container):
     """The decision in force, or ``None``.
 
     ``container`` may be a whole state (``decision_log``) or a validation block
-    (``decisions``): the report used to read the second with its own copy of this
-    loop, so the two could disagree (review of #22).
+    (``decisions``): reading the second with a second copy of this loop would let
+    the two disagree (#22).
 
     Two shapes count as a decision.  Task 14 writes ``event: "decision"`` with a
     ``kind``; the runs decided under `main` wrote the kind itself as the event
@@ -74,8 +74,8 @@ def _decision_entries(container) -> list:
 def import_notice(stored_state, *, attempt_passed: bool = True) -> dict:
     """The wording and tone of the import toast, owned by the model (HORN-67).
 
-    The page used to compose this sentence from the raw state, so the same
-    outcome could be worded two ways.  One table, one wording.
+    Composing this sentence in the page from the raw state would word one outcome
+    two ways.  One table, one wording.
     """
     state = str(stored_state or "")
     if not attempt_passed:

@@ -230,8 +230,8 @@ def _skips_from_junit(report: Path, nodes: list[str]) -> set[str]:
     """The candidates whose outcome was SKIPPED, by node id.
 
     A skip is not evidence that the change was unnecessary: the target never ran
-    without it.  The tool used to read only FAILED lines, so a skip in a file
-    that also failed was counted as a pass (HORN-100).  The report is pytest's
+    without it.  Reading only FAILED lines would count a skip in a file that also
+    failed as a pass (HORN-100).  The report is pytest's
     own, so a name that merely looks like a test cannot be mistaken for one.
     """
     wanted = {}

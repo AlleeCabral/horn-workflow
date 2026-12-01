@@ -142,9 +142,9 @@ class BriefStore:
         if not cands:
             raise FileNotFoundError(
                 f"no definition file (*.yaml) under {self.definitions_dir}")
-        # Two definitions and no run on screen: do not guess by file name.  The
-        # app used to build from the alphabetically first one whatever the page
-        # showed, so the brief built a different horn (audit U1).
+        # Two definitions and no run on screen: do not guess by file name.  Building
+        # from the alphabetically first one whatever the page showed would make the
+        # brief a different horn (audit U1).
         self.base_definition = cands[0] if len(cands) == 1 else None
 
     def definition_choices(self) -> list:

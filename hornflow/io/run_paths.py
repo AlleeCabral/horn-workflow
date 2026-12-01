@@ -24,9 +24,9 @@ def project_rel(path, start) -> str | None:
     """``path`` as it reads from ``start``, the project root a command is run at.
 
     ``start`` is required and is the project root (the folder that holds ``runs/``
-    and ``params/``), never the process folder: a run started from another folder
-    used to record a path climbing out to the caller's home folder, because the
-    default was ``Path.cwd()`` (HORN-90).  The result is relative (``..`` is allowed
+    and ``params/``), never the process folder: with ``Path.cwd()`` as a default
+    (HORN-90), a run started from another folder records a path climbing out to the
+    caller's home folder.  The result is relative (``..`` is allowed
     and honest), never absolute, so it carries no machine's home directory.
     """
     if path is None:

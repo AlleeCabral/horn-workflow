@@ -42,7 +42,7 @@ def _complete_highpass(path, applied: dict, snapshot: bool) -> dict:
     """Fill the missing half of a high-pass override, so the loader accepts it.
 
     The shipped definitions have no ``simulation.highpass`` block, so overriding
-    one high-pass slider used to make the strict loader refuse the definition
+    one high-pass slider must not make the strict loader refuse the definition
     ("simulation.highpass is missing order, type").  The missing value comes from
     the run's own configured corner when it has one, else from the recommendation
     at the gate voltage (batch A verdict, #30).
@@ -86,14 +86,14 @@ def check_overrides(overrides) -> dict:
 
     A key that is not a slider and a value outside its range are both refused
     with the field named: the preview is not the place to discover that a typo
-    silently did nothing (plan Review Focus item 4).
+    silently did nothing.
     """
     from .actions import ApiError
 
     if overrides is None:
         overrides = {}
     if not isinstance(overrides, dict):
-        # A list, a string or a number used to reach dict() and answer 500.
+        # A list, a string or a number reaching dict() answers 500.
         raise ApiError("bad_override",
                        "overrides must be a mapping of slider name to value")
     out: dict = {}

@@ -89,8 +89,8 @@ def _route(current: str, target: str):
 def _path_to(current: str, target: str) -> list[str]:
     """The shortest legal route, refusing an unknown state or an unreachable target.
 
-    ``target`` unreachable used to be answered with ``current``, which made a
-    rejected verdict and a silent no-op look identical (audit B2).
+    Answering an unreachable ``target`` with ``current`` would make a rejected
+    verdict and a silent no-op look identical (audit B2).
     """
     route = _route(current, target)
     if route is None:

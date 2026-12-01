@@ -124,6 +124,22 @@ def rule_absolute(files: list[str]) -> list[str]:
                  lambda row: bool(ABS_PATH.search(row)), "an absolute path")
 
 
+REVIEW_HISTORY = re.compile(r"(review item|Review Focus item|used to)")  # preflight:ignore
+
+
+def rule_history(files: list[str]) -> list[str]:
+    """A comment that retells the review teaches nothing at the call site.
+
+    A one-line why, in the present tense, is what the next reader needs; the
+    review itself is in the ledger and the pull request (plan task 0.6).
+    """
+    return _scan(files,
+                 lambda p: p.endswith(".py")
+                 and p.startswith(("hornflow/", "tools/")),
+                 lambda row: bool(REVIEW_HISTORY.search(row)),
+                 "a comment that retells review history")
+
+
 def rule_plotting(files: list[str]) -> list[str]:
     layers = ("hornflow/app/", "hornflow/domain/", "hornflow/io/",
               "hornflow/workflow/")
@@ -157,6 +173,7 @@ def main() -> int:
     files = tracked_files()
     checks = (("paths", rule_paths), ("counts", rule_counts),
               ("dashes", rule_dashes), ("absolute", rule_absolute),
+              ("history", rule_history),
               ("plotting", rule_plotting), ("colours", rule_colours))
     failed = 0
     for name, check in checks:

@@ -20,8 +20,8 @@ from .limits import LimitImpact
 SCHEMA_VERSION = "1.2"
 
 # The run lifecycle.  ``run.status`` is what tells a completed run from one that
-# was interrupted or died mid-stage, which is exactly what used to be missing
-# (audit S6): a crashed run left no state at all, so it looked like no run.
+# was interrupted or died mid-stage, which a crashed run must not hide
+# (audit S6): without it a crashed run looks like no run at all.
 RUN_STATUSES = ("running", "completed", "failed", "interrupted")
 
 

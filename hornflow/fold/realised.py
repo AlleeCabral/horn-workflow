@@ -15,6 +15,39 @@ from __future__ import annotations
 import numpy as np
 
 
+# A worst station more than this far from the law is a geometry failure: the law
+# is what the 1-D model assumes, so a fold that does not keep it is not the horn
+# that was designed (HORN-92).
+AREA_LAW_TOLERANCE = 0.05
+
+
+def area_law_check(master, s, realised) -> dict:
+    """The area law against what the walls measure, and any GEOMETRY failure.
+
+    The comparison, its wording and its failure record live here so ``evaluate``
+    only assembles the candidate (plan task 0.6).
+    """
+    report = master.area_law.error_vs(s, realised)
+    max_rel = max(report.max_expansion, report.max_contraction)
+    failure = None
+    warning = None
+    if max_rel > AREA_LAW_TOLERANCE:
+        target = master.area_law.evaluate(s)
+        worst = int(np.argmax(np.abs((realised - target) / target)))
+        failure = {"category": "GEOMETRY",
+                   "worst_rel": float(max_rel),
+                   "station_m": float(s[worst]),
+                   "realised_area_m2": float(realised[worst]),
+                   "law_area_m2": float(target[worst])}
+        warning = (f"area_law_rms {report.rms:.3f}: at "
+                   f"s={s[worst]:.3f} m the realised area "
+                   f"{realised[worst]:.4f} m2 is "
+                   f"{max_rel * 100.0:.1f} percent off the law "
+                   f"{target[worst]:.4f} m2")
+    return {"report": report, "max_rel": float(max_rel), "failure": failure,
+            "warning": warning}
+
+
 def polygon_area(points) -> float:
     """The area of one planar polygon, from its corners (Newell's method).
 
