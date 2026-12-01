@@ -143,9 +143,9 @@ class Pipeline:
             "run_id": self.run_id,
             # Relative to the project root, never this machine's folder: the field
             # reaches state.json, app_view.json and viewer.html (whole-phase review,
-            # item 3).  A run's own snapshot is what every reader uses; this is the
-            # 1.1 fallback and a human breadcrumb.
-            "input_path": project_rel(self.param_path),
+            # item 3).  The project root is the folder above the run root, not the
+            # folder the command happened to be typed in (HORN-90).
+            "input_path": project_rel(self.param_path, self.run_dir.parent.parent),
             "python": __import__("platform").python_version(),
             "git_commit": None,
             "inputs": self._snapshot_inputs(),

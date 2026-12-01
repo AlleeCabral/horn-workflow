@@ -28,6 +28,7 @@
   the background (`nohup ... > /tmp/x.log &`) and you read the log back; short commands are
   read from the command itself. Never wait for CI: push, open the pull request, read CI at
   the batch boundary. Reports are at most 10 lines.
+- A long command: poll it with `timeout 28 bash -c 'until grep -q "^check:" /tmp/x.log; do sleep 2; done'`, one numbered echo per call, never the same fixed sleep twice.
 - A fresh Cline task starts each batch; `HANDOFF.md` and Jira carry the state.
 
 ## Logins
