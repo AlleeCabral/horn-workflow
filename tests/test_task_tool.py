@@ -79,7 +79,8 @@ if args[0] == "pr":
         save()
         sys.exit(0)
     if verb == "edit":
-        pr["baseRefName"] = args[args.index("--base") + 1]
+        if "--base" in args:
+            pr["baseRefName"] = args[args.index("--base") + 1]
         save()
         sys.exit(0)
     stop("fake gh: pr " + verb)
@@ -332,6 +333,39 @@ def test_ship_checks_with_the_primary_interpreter(tmp_path):
     assert len(created) == 1, "the pull request was not opened"
     done = json.loads((tmp_path / "jira_state.json").read_text(encoding="utf-8"))
     assert done["done"] == []
+
+
+def test_ship_updates_the_open_pull_request_instead_of_failing(tmp_path):
+    """A second ship after a fix must update the PR, not open a second one."""
+    repo, worktree = _task_worktree(tmp_path, "HORN-131", "HORN-131 feat: the change")
+    prs = {"7": {"number": 7, "state": "OPEN", "baseRefName": "main",
+                 "headRefName": "feat/HORN-131-example", "auto": False, "polls": 0,
+                 "url": "https://github.com/example/horn-workflow/pull/7"}}
+    env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path, prs=prs))
+
+    result = _run(worktree, ["ship"], env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = _calls(tmp_path / "gh.log")
+    assert not [call for call in calls if call[:2] == ["pr", "create"]]
+    edited = [call for call in calls if call[:2] == ["pr", "edit"]]
+    assert edited and edited[0][2] == "7"
+    assert "pull/7" in result.stdout
+
+
+def test_the_jira_helper_is_found_in_the_primary_worktree(tmp_path):
+    """`.superpowers/` is local scratch and lives beside the task worktree."""
+    repo, worktree = _task_worktree(tmp_path, "HORN-131", "HORN-131 feat: the change")
+    _write(repo / ".superpowers" / "sdd" / "phase0" / "jira.py", JIRA)
+    stubs = _stubs(tmp_path)
+    env = _env(tmp_path, stubs, _state(tmp_path))
+    (stubs / "jira").unlink()
+
+    result = _run(worktree, ["ship"], env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    moves = [call for call in _calls(tmp_path / "jira.log") if call[:2] == ["move", "HORN-131"]]
+    assert moves == [["move", "HORN-131", "In Review"]], "the board did not move"
 
 
 def _stack(tmp_path: Path) -> tuple[Path, Path, Path]:

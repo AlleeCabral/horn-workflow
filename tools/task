@@ -104,7 +104,8 @@ def api(*args: str):
 
 
 def open_prs() -> list[dict]:
-    return gh_json("pr", "list", "--state", "open", "--json", "number,headRefName") or []
+    return gh_json("pr", "list", "--state", "open", "--json",
+                   "number,headRefName,url") or []
 
 
 def pr_info(number: str) -> dict:
@@ -138,9 +139,11 @@ def jira_helper() -> list[str]:
     found = shutil.which("jira")
     if found:
         return [found]
-    local = Path(__file__).resolve().parents[1] / ".superpowers/sdd/phase0/jira.py"
-    if local.exists():
-        return [sys.executable, str(local)]
+    # `.superpowers/` is local scratch: it is beside the task worktree, not inside it.
+    for root in (Path(__file__).resolve().parents[1], primary_root()):
+        local = root / ".superpowers/sdd/phase0/jira.py"
+        if local.exists():
+            return [sys.executable, str(local)]
     refuse("no Jira helper: set HORNFLOW_JIRA, put jira on PATH, or keep "
            ".superpowers/sdd/phase0/jira.py")
 
@@ -439,15 +442,21 @@ def cmd_ship(_args: list[str]) -> int:
                                      encoding="utf-8") as handle:
         handle.write(pr_body(here, key, branch, subject, evidence))
         body = handle.name
+    existing = [pr for pr in open_prs() if pr.get("headRefName") == branch]
     try:
-        created = gh("pr", "create", "--base", "main", "--head", branch,
-                     "--title", subject, "--body-file", body)
+        if existing:
+            number = str(existing[0]["number"])
+            opened = gh("pr", "edit", number, "--title", subject, "--body-file", body)
+            url = existing[0].get("url") or f"https://github.com/{slug()}/pull/{number}"
+        else:
+            opened = gh("pr", "create", "--base", "main", "--head", branch,
+                        "--title", subject, "--body-file", body)
+            url = opened.stdout.strip().splitlines()[-1] if opened.stdout.strip() else ""
     finally:
         os.unlink(body)
-    if created.returncode != 0:
-        refuse(f"ship: gh pr create failed: "
-               f"{(created.stderr or created.stdout).strip()[:400]}")
-    url = created.stdout.strip().splitlines()[-1]
+    if opened.returncode != 0:
+        refuse(f"ship: gh pr failed: "
+               f"{(opened.stderr or opened.stdout).strip()[:400]}")
     jira_move(key, "In Review")
     say(url)
     return 0
