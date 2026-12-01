@@ -166,15 +166,28 @@ def _measure_pair(frequency: float, sides: int, wall_mm: float):
 
 
 def _finish(z, p_per_volume_velocity):
-    """Load the 1-D driver network with the 3-D throat impedance: SPL and excursion."""
+    """Load the 1-D driver network with the 3-D throat impedance: SPL and excursion.
+
+    ``response.simulate`` holds the driver two-port on its own frequency grid, so
+    the 24 measured impedances are interpolated onto that grid (real and
+    imaginary parts separately), the network is solved once, and the outputs are
+    read back at the measured frequencies.  The grid is dense (400 points), so
+    the interpolation only fills the gaps between two measured points.
+    """
     from . import response, theory
 
     params, _candidate = _straight_candidate()
-    coupled = response.simulate(params, throat_impedance=np.asarray(z, dtype=complex))
-    volume_velocity = coupled.velocity * params.driver.Sd
+    grid = np.asarray(params.simulation.frequencies(), dtype=float)
+    z = np.asarray(z, dtype=complex)
+    measured = reference(REFERENCE, "Mic1")[0]
+    on_grid = np.interp(grid, measured, z.real) + 1j * np.interp(grid, measured, z.imag)
+    coupled = response.simulate(params, throat_impedance=on_grid)
+    volume_velocity = np.interp(measured, grid, (coupled.velocity * params.driver.Sd).real) \
+        + 1j * np.interp(measured, grid, (coupled.velocity * params.driver.Sd).imag)
     p_obs = np.asarray(p_per_volume_velocity, dtype=complex) * volume_velocity
     spl = 20.0 * np.log10(np.maximum(np.abs(p_obs), 1e-12) / theory.P_REF)
-    return {"spl_db": spl, "excursion": np.abs(coupled.excursion)}
+    excursion = np.interp(measured, grid, np.abs(coupled.excursion))
+    return {"spl_db": spl, "excursion": excursion}
 
 
 def channels(freq, data: dict, design: str, folder=None) -> dict:

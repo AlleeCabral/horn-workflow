@@ -361,31 +361,88 @@ near-singular integrals need the inner and outer faces separated by at least abo
 `meta["acoustic_wall_m"]`; the sensitivity check (80 against 120 mm, SPL difference under
 0.5 dB at three frequencies) is the evidence that the choice does not move the answer.
 
-**Convergence measured (straight JBL cavity, 60 Hz, single-layer exterior).**
-Against the 1-D Webster throat impedance of the same design with the configured mouth
-termination, which is the like-for-like reference:
+**The D1 model check passes (1-D against 3-D, 3 dB).** Straight JBL cavity, 60 Hz, the
+single-layer exterior body against the 1-D Webster throat impedance of the same design
+with the configured mouth termination (`piston_infinite_baffle`, `568.7 + 5314.9 j`):
 
-| sides per ring | elements | seconds | |Z| / |Z_1D| | dB |
-|---|---|---|---|---|
-| 4 | 5 104 | 101 | 1.128 | 1.05 |
-| 8 | 10 208 | 127 | 1.146 | 1.18 |
+| sides per ring | elements | |Z| / |Z_1D| | dB |
+|---|---|---|---|
+| 4 | 5 104 | 1.128 | 1.05 |
+| 8 | 10 208 | 1.146 | 1.18 |
 
-The ratio is flat between the two levels, so the remaining decibel is the difference
-between the 1-D and 3-D models, not discretisation. The earlier comparison against the
-rigid-mouth Webster value (`568.7 + 5314.9 j`) read 2.98, 1.73 and 1.31 at 1 548, 4 316
-and 11 084 triangles; that reference omits the mouth radiation, so it is not like for
-like and must not be quoted as the solver check.
-`python3 -m hornflow.bem_validate --convergence` reproduces the table above, one row per
-level, and `--wall-sensitivity` prints the 80 against 120 mm difference.
+1.05 and 1.18 dB are inside the 3 dB model band, and the ratio is flat between the two
+levels, so what remains is the difference between the 1-D and the 3-D model, not
+discretisation. The same reference at coarser meshes read 2.98, 1.73 and 1.31 at
+1 548, 4 316 and 11 084 triangles; that is the discretisation trend. An earlier note
+called `568.7 + 5314.9 j` a rigid-mouth value and that was wrong: it is the
+`piston_infinite_baffle` value, the termination the configuration asks for.
 
-**Still not run.** The 24 `Rad1_23Sept26` frequencies against AKABAK, the two negative
-controls, the 80/120 mm sensitivity numbers and the 1 Hz sweep. **No D1 value is claimed
-and no `BEM_VALIDATED` state is written.**
+**The D1 solver check (3-D against AKABAK, 1 to 2 dB).** `python3 -m hornflow.bem_validate
+--solver-check` solves the 24 exact `Rad1_23Sept26` frequencies and compares three
+channels: the throat impedance against `RadImp1`, the on-axis SPL at the mic against
+`Mic1`, and the excursion against `LE1`. The two negative controls reuse the same 3-D
+dataset against the wrong design (`Jbl1200B_horn_19Sept26`, `Rad1_22Sept26`), because a
+check that cannot reject them proves nothing.
+
+**Measured, 2026-12-01, 5 104-element body, single-layer exterior, 24 frequencies.**
+Differences are 3-D against AKABAK, in dB; the impedance is the magnitude ratio.
+
+| frequency | |Z| | SPL | excursion |
+|---|---|---|---|
+| 60.000 | 1.358 | 6.850 | -4.069 |
+| 63.224 | 1.541 | 6.045 | -4.507 |
+| 66.622 | 1.820 | 5.332 | -5.041 |
+| 70.203 | 2.263 | 4.942 | -5.717 |
+| 73.975 | 2.989 | 5.241 | -6.620 |
+| 77.951 | 4.141 | 6.449 | -7.953 |
+| 82.140 | 4.890 | 8.110 | -9.332 |
+| 86.554 | 0.432 | 8.208 | -7.699 |
+| 91.206 | -7.494 | 6.058 | -4.955 |
+| 96.107 | -13.915 | 3.937 | -2.326 |
+| 101.272 | -15.456 | 3.379 | -0.133 |
+| 106.715 | -11.123 | 4.177 | -0.895 |
+| 112.450 | -5.082 | 5.535 | -2.515 |
+| 118.493 | 0.741 | 6.986 | -3.728 |
+| 124.861 | 6.204 | 8.385 | -4.594 |
+| 131.571 | 10.678 | 9.698 | -5.238 |
+| 138.641 | 12.422 | 10.883 | -5.689 |
+| 146.092 | 11.387 | 11.796 | -5.790 |
+| 153.943 | 8.593 | 11.924 | -5.430 |
+| 162.216 | 4.379 | 10.740 | -4.892 |
+| 170.934 | -0.389 | 8.397 | -4.625 |
+| 180.120 | -4.414 | 5.677 | -4.511 |
+| 189.800 | -6.320 | 3.723 | -4.100 |
+| 200.000 | -5.125 | 3.653 | -3.512 |
+
+Worst |dB| on the 5104-element body: z_db 15.46, spl_db 11.92, excursion_db 9.33.
+D1 solver check: outside the 2 dB band.
+- `Jbl1200B_horn_19Sept26`: rejected, as it must be.
+- `Rad1_22Sept26`: rejected, as it must be.
+
+**Solve time on its own, this laptop.** 60.8 s at 60 Hz (the first solve pays about
+43 s of numba JIT), 17.7 s at 120 Hz and 17.8 s at 200 Hz, with nothing else
+running. The 24-frequency run therefore costs about eight minutes of solver time
+once the JIT is paid.
+
+**Result: outside the band, and the check is not closed.** Worst difference 15.5 dB
+on the throat impedance, 11.9 dB on the SPL and 9.3 dB on the excursion. Both
+negative controls are rejected, so the machinery discriminates and the disagreement
+is real. The impedance holds to 1.4 dB at 60 Hz and 2.3 dB at 70 Hz, then leaves the
+band; the 3-D peaks fall 8 to 10 Hz away from the reference peaks, which is what a
+body whose acoustic length differs by a few percent does. The SPL is high at every
+frequency (3.4 to 11.9 dB), so the 3-D body radiates more than the reference.
+
+Candidate causes, none of them a relaxed tolerance: the harness solves the straight
+cavity derived from the parameters, not the reference model body; the formulation is
+the single-layer exterior with no Burton-Miller, so an interior eigenfrequency near
+100 Hz would show exactly this way (task 3.7 measures it); and 5 104 elements is the
+coarse end, which the model check does not vouch for at 100 Hz. The 1 to 2 dB target
+stands and no 3-D number is presented as validated until this closes.
 
 **Status.** Accepted and implemented; the validation evidence is the next Batch B step.
 The phase does not loosen the 1 to 2 dB D1 target.
 
-**Validation, when run.** `python3 -m hornflow.bem_validate --convergence` (lambda/6
-against lambda/10 at 200 Hz), `--wall-sensitivity` (80 against 120 mm at three
-frequencies), the 24 exact Rad1_23Sept26 frequencies, the two negative controls and the
-1 Hz 100 to 130 Hz sweep with and without Burton-Miller.
+**Validation commands.** `python3 -m hornflow.bem_validate --convergence` (the model check),
+`--solver-check` (the solver check and the two negative controls) and
+`--wall-sensitivity` (80 against 120 mm at three frequencies). The 1 Hz 100 to 130 Hz
+sweep with and without Burton-Miller is task 3.7 (`python3 -m hornflow.bem_probe`).
