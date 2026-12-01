@@ -361,6 +361,36 @@ near-singular integrals need the inner and outer faces separated by at least abo
 `meta["acoustic_wall_m"]`; the sensitivity check (80 against 120 mm, SPL difference under
 0.5 dB at three frequencies) is the evidence that the choice does not move the answer.
 
+**Like for like: what `Rad1_23Sept26` sets against what the harness sets.** Read from
+`docs/archive/history.md` (the model table) and the `.vips` headers. The right-hand
+column is the harness after the fixes listed under the table.
+
+| item | AKABAK `Rad1_23Sept26` | headless harness | same |
+|---|---|---|---|
+| body mesh | `bem_quarter.msh`, 640 triangles, quarter model | `exterior_body_mesh`, 5 104 triangles, whole body | different |
+| symmetry | xy, quarter model mirrored | none, the whole body is meshed | different method, same geometry |
+| throat | `Throat` surface, Driven | throat patch driven, unit volume velocity | same |
+| walls | `Hornwall`, rigid | every inner and outer wall face rigid | same |
+| mouth | `Mouth` interface Interior/Exterior, `baffle` unused | mouth open, one exterior domain | different |
+| radiation | free-standing 4 pi (the history verdict) | exterior free space, 4 pi | same |
+| 1-D SPL model | not used for the reference | `half_space` defaults to true, 2 pi | different, forced off in the harness |
+| frequencies | 60 to 200 Hz, logarithmic, N = 24 | the same 24 | same |
+| drive level | 2.83 V, `Is rms` checked (Vpk 4.0) | `simulation.voltage` 2.83 V rms | same |
+| Mic1 | (0, 0, 2.499 m), 1.0 m in front of the mouth at z = 1.499 m | mouth + 1.0 m on axis = (0, 0, 2.499) | same |
+| SPL reference | rms-referenced dB SPL, 20 uPa | rms, 20 uPa | same |
+| rear enclosure | `Encl` Vb = 0.028 m3 | `driver.rear_volume` 28 000 cm3 = 0.028 m3 | same |
+| diaphragm | `Diaph front` = `Diaph rear` = 259.43 mm, not referenced | Sd 528.60 cm2, dD 259.4 mm | same |
+| excursion | `LE1`, labelled Peak | rms, `velocity / (j w)` | different, sqrt(2) applied once in the comparison |
+| throat impedance | `RadImp1`, Pa s/m3, amplitude | mean throat pressure over volume velocity, amplitude | same |
+| volume velocity | `LE4` q_u, Peak, m3/s | unit volume velocity, amplitude | same |
+
+Fixed in the harness before the Stage A run: the mic point is asserted to be the
+AKABAK point (0, 0, 2.499 m); the coupled solve runs free-standing (`half_space` off);
+and the excursion comparison converts HornFlow's rms to AKABAK's peak with one sqrt(2).
+Not fixable in the harness, and the subject of the next measurement: the 640-triangle
+quarter model against the 5 104-triangle whole body, and the interior/exterior mouth
+interface against an open mouth in one exterior domain.
+
 **The D1 model check passes (1-D against 3-D, 3 dB).** Straight JBL cavity, 60 Hz, the
 single-layer exterior body against the 1-D Webster throat impedance of the same design
 with the configured mouth termination (`piston_infinite_baffle`, `568.7 + 5314.9 j`):

@@ -90,6 +90,39 @@ def test_a_wrong_reference_must_fail_the_negative_controls():
         "Jbl1200B_horn_19Sept26", {"spl_db": 0.3, "excursion_db": 0.2})["failed"]
 
 
+def test_the_mic_point_is_the_akabak_point():
+    """Rad1_23Sept26 puts Mic1 at (0, 0, 2.499 m); the mouth end is at 1.499 m."""
+    point = bem_validate._mic_point()
+
+    assert point[0] == pytest.approx(0.0, abs=1e-9)
+    assert point[1] == pytest.approx(0.0, abs=1e-9)
+    assert point[2] == pytest.approx(2.499, abs=1e-3)
+
+
+def test_stage_a_is_the_two_driver_free_channels():
+    def measure(frequency):
+        return 5104, 1.0, 5000.0 + 0.0j, 51.6 + 0.0j
+
+    result = bem_validate.stage_a([60.0], measure=measure)
+    row = result["rows"][0]
+
+    # AKABAK at 60 Hz: |RadImp1| = 5157 and p/q = 20 uPa * 10^(87.73/20) * sqrt(2) / 0.0133
+    assert row["z_ref"] == pytest.approx(5157.4, rel=1e-3)
+    assert row["pq_ref"] == pytest.approx(51.6, rel=2e-2)
+    assert row["z_db"] == pytest.approx(20.0 * math.log10(5000.0 / 5157.4), abs=1e-3)
+    assert set(result["worst"]) == {"z_db", "pq_db"}
+
+
+def test_the_excursion_channel_converts_rms_to_akabak_peak():
+    freq = np.array([60.0])
+    data = {"z": np.array([5000.0 + 0.0j]), "spl_db": np.array([87.73]),
+            "excursion": np.array([0.000669 / math.sqrt(2.0)])}
+
+    rows = bem_validate.channels(freq, data, bem_validate.REFERENCE)
+
+    assert rows["excursion_db"][0][1] == pytest.approx(0.0, abs=0.02)
+
+
 def test_wall_sensitivity_reports_both_differences():
     def pair(frequency, sides, wall):
         return 100, 0.0, complex(wall, 0.0), 1.0 + 0.0j   # |Z| follows the wall
