@@ -748,6 +748,9 @@ the open end; that is the first thing to test.
 
 **Geometry sanity of the headless body, 5 104 elements.** Throat patch 0.053093 m2
 against St 0.05309, mouth opening 1.59875 m2 against Sm 1.59875, and the bore sliced at
+0, 25, 50, 75 and 100 percent within 2.1 percent of the area law. The outer ring sits
+outside the inner one at every station (0.018 to 0.083 m at the throat), so the 80 mm
+acoustic wall is added outward and the bore is unchanged.
 
 **The validation matrix, 2026-12-03 (HORN-142).** The 120-minute GitHub limit that stopped the
 2026-12-02 runs is a job setting now, not a property of the measurement: `bem.yml` prints a case
@@ -785,10 +788,86 @@ refines toward it rather than away.
 
 Both pipe levels are inside the 3 percent band on one commit, each number from its own run.
 
+The **D1 model check** is the other half of the gate: the 3-D throat impedance against the 1-D
+value of the same design, free-standing, on the 24 reference frequencies, within 3 dB at every one.
+It ran as run 46970203804 on `734232a`, 5 152 elements (the harness's `sides=4`, the level
+ADR-0018's model check is stated on), 5 152 DP0 unknowns, dense LU:
 
-0, 25, 50, 75 and 100 percent within 2.1 percent of the area law. The outer ring sits
-outside the inner one at every station (0.018 to 0.083 m at the throat), so the 80 mm
-acoustic wall is added outward and the bore is unchanged.
+| frequency | 3-D against 1-D | source | commit |
+|---|---|---|---|
+| 60.000 | -0.72 dB | run 46970203804 | 734232a |
+| 63.224 | -0.46 dB | run 46970203804 | 734232a |
+| 66.622 | -0.06 dB | run 46970203804 | 734232a |
+| 70.203 | +0.59 dB | run 46970203804 | 734232a |
+| 73.975 | +1.58 dB | run 46970203804 | 734232a |
+| 77.951 | +2.35 dB | run 46970203804 | 734232a |
+| 82.140 | +0.60 dB | run 46970203804 | 734232a |
+| 86.554 | -2.98 dB | run 46970203804 | 734232a |
+| 91.206 | **-5.59 dB** | run 46970203804 | 734232a |
+| 96.107 | **-6.36 dB** | run 46970203804 | 734232a |
+| 101.272 | **-5.54 dB** | run 46970203804 | 734232a |
+| 106.715 | **-4.22 dB** | run 46970203804 | 734232a |
+| 112.450 | **-3.02 dB** | run 46970203804 | 734232a |
+| 118.493 | -2.05 dB | run 46970203804 | 734232a |
+| 124.861 | -1.19 dB | run 46970203804 | 734232a |
+| 131.571 | -0.36 dB | run 46970203804 | 734232a |
+| 138.641 | +0.36 dB | run 46970203804 | 734232a |
+| 146.092 | +0.64 dB | run 46970203804 | 734232a |
+| 153.943 | +0.22 dB | run 46970203804 | 734232a |
+| 162.216 | -0.64 dB | run 46970203804 | 734232a |
+| 170.934 | -1.58 dB | run 46970203804 | 734232a |
+| 180.120 | -2.33 dB | run 46970203804 | 734232a |
+| 189.800 | -2.73 dB | run 46970203804 | 734232a |
+| 200.000 | -2.78 dB | run 46970203804 | 734232a |
+
+19 of the 24 frequencies are inside the 3 dB band and **five are not**: 91.206, 96.107, 101.272,
+106.715 and 112.450 Hz, worst -6.36 dB at 96.1 Hz. The 60 Hz row is -0.72 dB, the same number the
+separate convergence run 46935240873 read on the same 5 152-element level, so the two jobs agree on
+the mesh they share. **The D1 model check fails, and the badge does not move.**
+
+Two candidate causes are already on this record and neither is decided here: the convergence trend
+measured on 2026-12-02 (-0.72, -0.59, -0.28 dB at 5 152, 10 304 and 20 608 elements) says the
+mesh is a candidate, and the interior-eigenvalue behaviour ADR-0018 named for the single-layer
+formulation near 100 Hz is the other, which is why the five failures sit in that band. The 3 dB
+tolerance is unchanged, no frequency is set aside, and HORN-142 stays open, parked, with every 3-D
+number on the badge "3-D BEM, not validated".
+
+The **acoustic wall** is a modelling assumption, not a gate: the 3-D body is built with an 80 mm
+wall and the check asks what the SPL and the throat impedance do when it is thicker. Run
+46971628549 on `734232a` measured 80 against 120 mm on the 24 reference frequencies (two solves
+per frequency, 5 152 unknowns, dense LU): +0.29 dB mean on |Z| (worst 0.83 dB) and +0.30 dB mean
+on the SPL (worst 0.84 dB). Run 46973309230 on `734232a` repeated it at 160 mm: +0.45 dB mean on
+|Z| (worst 1.49 dB) and +0.52 dB mean on the SPL (worst 1.54 dB). The 0.5 dB envelope ADR-0018
+assumed at three frequencies does not hold at 24 frequencies, so both cases report fail at their
+worst point. They check a modelling assumption and are not a D1 gate, so they enter no badge
+verdict; what they say is that 80 mm is a real choice with a level effect of about half a decibel
+at the thick end.
+
+
+**The ground case (3.8), run 46975068245 on `734232a`.** The JBL U fold in its playing pose, one
+1 440-triangle body and its image (2 880 elements), the mic at the configured distance, 24
+frequencies, dense LU, ground and free from the same body in one job per frequency. **Ground
+against free-standing: +4.04 dB mean and +8.94 dB worst at the mic**, and **the 3-D ground case
+reads +2.71 dB mean above the configured 1-D model, worst +15.21 dB**. Those are the same numbers
+run 46935242310 measured on `bb6e2ca` with the whole stage in one job, to the last digit, so the
+per-frequency matrix and the single-job stage agree.
+
+The worst point, +15.21 dB, is at **60.0 Hz, the first frequency of the grid**: 2 Hz below the
+design's 62 Hz cut-off and 22 Hz below the 1-D throat impedance peak at 82.14 Hz (the triangulation
+table above). It therefore does not sit on the bend's impedance resonance; it sits at the band edge,
+where the horn is barely radiating and the 1-D model's radiation loading is least like the 3-D
+field. That is the recorded reading and it is not explained away: the 15.21 dB is the measured
+number, at the frequency named, and it stays on the badge "3-D BEM, not validated".
+
+**Verdict, 2026-12-03 (HORN-142).** The pipe gate passes at both levels (+1.35 and -0.77 percent
+against 53.96 Hz) and the D1 model check fails at five of the 24 reference frequencies (worst
+-6.36 dB at 96.1 Hz). The plan's rule needs both, so one condition is false and **every 3-D number
+keeps the badge "3-D BEM, not validated"**. HORN-142 is parked with this record, no tolerance moved,
+and the success branch (a badge of "3-D BEM" and a rerun of the field map and the event figures) is
+not taken. The 3.8 conclusion is the measured number above, whatever it is: +2.71 dB mean and
++15.21 dB worst against the configured 1-D model, at 60.0 Hz. The full matrix, six cases and six
+run ids, is on this page; the plan it executed is
+`docs/superpowers/plans/2026-12-03-bem-validation-unblock.md`.
 
 **The D1 amendment (owner, 2026-12-01).** The solver check no longer asks AKABAK for a
 verdict. It asks three problems whose answers are known in closed form:
