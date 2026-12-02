@@ -113,6 +113,65 @@ def acoustics_view(state: dict) -> dict:
             "evidence": "ANALYTICAL_ESTIMATE"}
 
 
+def ground_view(state: dict) -> dict:
+    """The 3.8 ground comparison in the model's words (decision D7).
+
+    The two solves are the run's own and share one body mesh, so the page only
+    prints them: the difference, the band, the D1 model-check verdict on the
+    -8.6 dB question, and the badge every 3-D number carries until HORN-142
+    closes.  No number here is derived in the browser.
+    """
+    from ..domain.evidence import EvidenceLabel
+
+    three_d = ((state.get("validation") or {}).get("three_d") or {})
+    comparison = three_d.get("comparison") or {}
+    if not comparison:
+        return {"available": False, "label": None, "badge": None,
+                "badge_class": None, "difference": None, "verdict": None,
+                "cases": []}
+    band = comparison.get("band_hz") or [0.0, 0.0]
+    check = comparison.get("model_check") or {}
+    difference = (
+        f"Ground reads {comparison['mean_spl_diff_db']:+.1f} dB at the mic against "
+        f"free-standing over {band[0]:.0f} to {band[1]:.0f} Hz (worst "
+        f"{comparison['worst_spl_diff_db']:.1f} dB), and the throat impedance moves "
+        f"{comparison['mean_z_diff_db']:+.1f} dB. Both cases share one mesh.")
+    if check.get("verdict") == "closed":
+        verdict = (f"Closed: the -8.6 dB offset was the free-standing comparison. The "
+                   f"ground case is within {check['tolerance_db']:.0f} dB of the 1-D "
+                   f"half-space model on all {comparison['n_frequencies']} frequencies "
+                   f"(worst {check['worst_db']:.1f} dB).")
+    elif check.get("verdict") == "kept":
+        verdict = (f"Open: the image moves the mic level by only "
+                   f"{comparison['mean_spl_diff_db']:+.1f} dB mean, so the offset is not "
+                   f"a placement effect; the ground case is still up to "
+                   f"{check['worst_db']:.1f} dB from the 1-D half-space model "
+                   f"(mean {check['mean_db']:+.1f} dB).")
+    else:
+        verdict = "Not checked: this run has no 1-D fold result to compare against."
+    cases = []
+    for name, what in (("ground", "stands on the ground"),
+                       ("free", "free-standing")):
+        run = (three_d.get("cases") or {}).get(name)
+        if run:
+            ratio = run.get("max_edge_over_lambda")
+            mesh = (f"{int(run.get('n_elements') or 0)} elements" if run.get("n_elements")
+                    else "mesh n/a")
+            if ratio:
+                mesh += f", longest edge lambda/{1.0 / float(ratio):.1f}"
+            cases.append({"key": name, "what": what, "mesh": mesh,
+                          "radiation_condition": run.get("radiation_condition")})
+    return {"available": True,
+            "label": "Ground against free-standing (3-D BEM)",
+            "badge": comparison.get("badge") or three_d.get("badge"),
+            "badge_class": "attention",
+            "evidence": EvidenceLabel.BEM_SIMULATION.value,
+            "difference": difference,
+            "verdict": {"question": "-8.6 dB offset",
+                        "state": check.get("verdict"), "text": verdict},
+            "cases": cases}
+
+
 def bend_view(state: dict, *, host: str = "static") -> dict:
     """The bend editor's starting point: the run's path, and the limits it is judged by.
 

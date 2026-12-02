@@ -105,3 +105,44 @@ def test_stage_10_records_the_skip_when_bempp_is_hidden(tmp_path, monkeypatch):
     assert record["status"] == "skipped"
     assert record["reason"] == "solver unavailable"
     assert "bempp-cl" in record["install"]
+
+
+class _GroundFakeSolver(_FakeSolver):
+    """Two cases with a known difference, so the record can be checked exactly."""
+
+    def solve(self, *, master, candidate, frequencies=None, ground=False, **_kw):
+        run = super().solve(master=master, candidate=candidate,
+                            frequencies=np.array([60.0, 120.0]))
+        run.radiation_condition = ("ground, image mesh in the plane y = 0.000 m"
+                                   if ground else "free-standing, open mouth")
+        run.spl_db = run.spl_db + (4.0 if ground else 0.0)
+        run.n_elements = 20 if ground else 10
+        return run
+
+
+def test_stage_10_records_both_ground_and_free_standing_and_their_difference(
+        tmp_path, monkeypatch):
+    """3.8: both solves on one body, their difference and the Diary note."""
+    registry.register("groundfake", lambda p: _GroundFakeSolver(p))
+    monkeypatch.setattr(registry, "DEFAULT", "groundfake")
+    s = run_pipeline(EXAMPLE, out_root=tmp_path,
+                     limits={"wall_mm": 18.0, "run_3d": True})
+    state = json.loads((Path(s["run_dir"]) / "state.json").read_text())
+    record = state["validation"]["three_d"]
+    assert record["status"] == "passed"
+    assert set(record["cases"]) == {"ground", "free"}
+    assert record["badge"] == "3-D BEM, not validated"
+    comparison = record["comparison"]
+    assert comparison["mean_spl_diff_db"] == pytest.approx(4.0)
+    assert comparison["z_diff_db"] == [pytest.approx(0.0), pytest.approx(0.0)]
+    assert comparison["band_hz"] == [60.0, 120.0]
+    assert comparison["n_frequencies"] == 2
+    assert comparison["model_check"]["verdict"] in ("closed", "kept")
+    runs = [r for r in state["simulation_runs"] if r["solver"] == "fake-bem"]
+    assert len(runs) == 2
+    conditions = sorted(r["radiation_condition"] for r in runs)
+    assert conditions[0].startswith("free-standing")
+    notes = [e for e in state["decision_log"] if e.get("event") == "note"]
+    assert notes, "the run carries the 3.8 diary note"
+    assert "-8.6 dB" in notes[-1]["text"]
+    assert "Ground by image" in notes[-1]["text"]

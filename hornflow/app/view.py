@@ -26,7 +26,7 @@ from ..io.artifacts import atomic_write, sha256_file
 from ..io.run_paths import project_rel
 from ..workflow.stages import (OPTIONAL_STAGES, STAGE_ORDER, Stage,
                                prerequisites)
-from .bend import acoustics_view, bend_view
+from .bend import acoustics_view, bend_view, ground_view
 
 VIEW_SCHEMA = "1.3"
 
@@ -1254,6 +1254,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "bench": bench,
         "bend": bend_view(s, host=host),
         "acoustics": acoustics_view(s),
+        "ground": ground_view(s),
         "diary": diary,
         "tables": _tables(s),
         "artifacts": _artifacts(run_dir),

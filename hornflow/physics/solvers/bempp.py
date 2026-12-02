@@ -24,6 +24,17 @@ SOLVER_NAME = "bempp-cl"
 THROAT = "throat"
 WALL = "wall"
 MOUTH = "mouth"
+# The plan's budget is 24 frequencies, and the AKABAK reference grid is 24
+# geometric points across the passband, so the 3-D grid is that grid: a run
+# lines up with its cross-check instead of inventing a second one.
+DEFAULT_FREQUENCIES = 24
+
+
+def band_frequencies(params, count: int = DEFAULT_FREQUENCIES) -> np.ndarray:
+    """The default 3-D grid: ``count`` geometric points across the passband."""
+    return np.geomspace(float(params.target.f_low), float(params.target.f_high),
+                        int(count))
+
 
 
 def version() -> str:
@@ -195,13 +206,19 @@ def _throat_patch(mesh, throat: str) -> tuple:
 
 def _exterior_drive(mesh, frequency: float, rho: float, volume_velocity: float,
                     throat: str) -> np.ndarray:
-    """Neumann data for unit volume velocity on the throat patch."""
+    """Neumann data for unit volume velocity on each throat patch.
+
+    A ground image carries the same source as the body, not half of it, so the
+    area that normalises the drive is the area of one patch: ``ground_images``.
+    """
     ids, area = _throat_patch(mesh, throat)
-    normal_velocity = float(volume_velocity) / area
+    images = max(1, int(mesh.meta.get("ground_images", 1)))
+    normal_velocity = float(volume_velocity) / (area / images)
     values = {name: 0.0 for name in mesh.physical.values()}
     # bempp convention: dp/dn = +i w rho v_n; the patch normal points into the air
     values[throat] = 1j * 2.0 * math.pi * frequency * rho * normal_velocity
     return _tag_values(mesh, values)
+
 
 
 def exterior_response(mesh, *, frequency: float, c: float, rho: float,
@@ -272,7 +289,7 @@ def interior_throat_impedance(mesh, *, frequency: float, c: float, rho: float,
 
 
 class BemppSolver:
-    """The registered 3-D solver: bempp-cl, interior-rigid formulation."""
+    """The registered 3-D solver: bempp-cl, exterior formulation."""
 
     name = SOLVER_NAME
     version = "0.4.2"
@@ -281,21 +298,24 @@ class BemppSolver:
     def __init__(self, params):
         self.params = params
 
-    def solve(self, *, master, candidate, frequencies=None,
+    def solve(self, *, master, candidate, frequencies=None, ground: bool = False,
               formulation: str = "exterior-open", observation_points=None,
               acoustic_wall_mm: float = 80.0, **_kw) -> SimulationRun:
         from ...manufacturing.meshbuild import exterior_body_mesh
-        from ... import response, theory
+        from ... import mesh, response, theory
 
         sim = self.params.simulation
         f = np.asarray(frequencies if frequencies is not None
-                       else sim.frequencies(), dtype=float)
-        edge = sim.c / float(np.max(f)) / 6.0
-        # about 24 stations: enough for lambda/6, small enough for 24 frequencies
-        stride = max(1, len(candidate.sections) // 24)
-        mesh = exterior_body_mesh(candidate, acoustic_wall_mm=acoustic_wall_mm, k=4,
-                                  max_edge_m=edge, stride=stride)
-        fingerprint = mesh_fingerprint(mesh, float(np.max(f)), sim.c)
+                       else band_frequencies(self.params), dtype=float)
+        # 3.8's comparison mesh: a lambda/6 body of this geometry is 16 224
+        # triangles and 8 065 unknowns, one such solve already exceeds the
+        # plan's 10-minute budget, and the pair would not run at all.  Both
+        # cases share this mesh, so their difference is one mesh's difference.
+        body = exterior_body_mesh(candidate, acoustic_wall_mm=acoustic_wall_mm, k=4,
+                                  stride=2)
+        body_sha = mesh_fingerprint(body, float(np.max(f)), sim.c)["mesh_sha256"]
+        solved = mesh.ground_image_mesh(body) if ground else body
+        fingerprint = mesh_fingerprint(solved, float(np.max(f)), sim.c)
         mouth = np.asarray(candidate.centreline.points[-1], dtype=float)
         out = np.asarray(candidate.centreline.tangents[-1], dtype=float)
         points = np.asarray(observation_points, dtype=float) if observation_points \
@@ -303,12 +323,21 @@ class BemppSolver:
         zt = np.empty(len(f), dtype=complex)
         p_per_u = np.empty((len(f), len(points)), dtype=complex)
         for i, fi in enumerate(f):
-            zt[i] = exterior_throat_impedance(mesh, frequency=float(fi), c=sim.c, rho=sim.rho)
-            p_per_u[i] = exterior_field(mesh, frequency=float(fi), c=sim.c, rho=sim.rho,
-                                        points=points)
-        # the driver network loaded by the 3-D throat impedance
-        coupled = response.simulate(self.params, throat_impedance=zt)
-        u_throat = coupled.velocity * self.params.driver.Sd
+            # one solve per frequency answers both the throat and the field
+            zt[i], p_per_u[i] = exterior_response(
+                solved, frequency=float(fi), c=sim.c, rho=sim.rho, points=points)
+        # the driver network loaded by the 3-D throat impedance: the network has
+        # its own 400-point grid, so the 24 measured impedances are interpolated
+        # onto it and the outputs read back on the measured frequencies
+        def z_at(freq) -> np.ndarray:
+            freq = np.asarray(freq, dtype=float)
+            return np.interp(freq, f, zt.real) + 1j * np.interp(freq, f, zt.imag)
+
+        coupled = response.simulate(self.params, throat_impedance=z_at)
+        grid = np.asarray(sim.frequencies(), dtype=float)
+        u_drive = coupled.velocity * self.params.driver.Sd
+        u_throat = (np.interp(f, grid, u_drive.real)
+                    + 1j * np.interp(f, grid, u_drive.imag))
         p_obs = p_per_u * u_throat[:, None]
         spl = 20.0 * np.log10(np.maximum(np.abs(p_obs[:, 0]), 1e-12) / theory.P_REF)
         return SimulationRun(
@@ -319,13 +348,21 @@ class BemppSolver:
             excursion_rms_m=np.abs(coupled.excursion),
             phase_deg=np.degrees(np.angle(coupled.Ze)),
             z_throat=zt, p_obs=p_obs, formulation=formulation,
-            radiation_condition="free-standing, open mouth (exterior domain)",
+            radiation_condition=(
+                "ground, image mesh in the plane y = "
+                f"{solved.meta['ground_plane_m']:.3f} m" if ground else
+                "free-standing, open mouth (exterior domain)"),
             observation_points=[list(map(float, q)) for q in points],
             c=sim.c, rho=sim.rho,
             settings_hash=hashlib.sha256(
-                f"{sim.c}|{sim.rho}|{acoustic_wall_mm}|{formulation}".encode()).hexdigest(),
+                f"{sim.c}|{sim.rho}|{acoustic_wall_mm}|{formulation}|"
+                f"{'ground' if ground else 'free'}".encode()).hexdigest(),
             **fingerprint,
             validity_flags={"z_throat": "3-D bempp mean throat pressure",
                             "spl": "3-D field at the observation point",
-                            "acoustic_wall_mm": float(acoustic_wall_mm)})
+                            "3-D": "not validated (HORN-142)",
+                            "acoustic_wall_mm": float(acoustic_wall_mm),
+                            "body_mesh_sha256": body_sha,
+                            "ground_plane_m": solved.meta.get("ground_plane_m")})
+
 

@@ -122,3 +122,79 @@ def test_interior_cavity_solves_the_driven_sphere():
     j1 = math.sin(k * radius) / (k * radius) ** 2 - math.cos(k * radius) / (k * radius)
     analytic = 1j * 2.0 * math.pi * frequency * RHO / (k * j1)
     assert abs(got) == pytest.approx(abs(analytic), rel=0.02), (got, analytic)
+
+
+def _throated(radius: float, subdivisions: int = 2) -> mesh.SurfaceMesh:
+    """A pulsating sphere whose one group is driven: the ground test's source."""
+    sphere = _sphere(radius, subdivisions)
+    return mesh.SurfaceMesh(nodes=sphere.nodes, tris=sphere.tris,
+                            physical={1: "throat"})
+
+
+def test_the_ground_image_carries_the_same_source_as_the_body():
+    """The image is one more source of the same strength, never half of one.
+
+    The throat area doubles with the mirror, so a drive normalised by the total
+    area would give each patch half a unit of volume velocity and cancel the
+    ground gain exactly (measured 2026-12-02: 6.02 dB short).
+    """
+    body = _throated(0.3)
+    image = mesh.ground_image_mesh(body)
+    alone = adapter._exterior_drive(body, 60.0, RHO, 1.0, "throat")
+    paired = adapter._exterior_drive(image, 60.0, RHO, 1.0, "throat")
+    assert float(np.abs(paired).max()) == pytest.approx(float(np.abs(alone).max()))
+    assert image.meta["ground_images"] == 2
+
+
+def test_the_ground_image_radiates_like_its_mirror():
+    """One solve of body plus mirror: the pressure roughly doubles at low ka.
+
+    Free-standing against a tangent ground plane, 60 Hz (ka = 0.33): the image
+    sits 0.9 m lower, so the pair adds coherently and the point one metre above
+    the sphere reads about +4 dB, not the +6 dB of a plane through the source.
+    """
+    body = _throated(0.3)
+    image = mesh.ground_image_mesh(body)
+    points = np.array([[0.0, 1.3, 0.0]])
+    z_free, p_free = adapter.exterior_response(body, frequency=60.0, c=C, rho=RHO,
+                                              points=points, throat="throat")
+    z_ground, p_ground = adapter.exterior_response(image, frequency=60.0, c=C, rho=RHO,
+                                                  points=points, throat="throat")
+    spl_gain = 20.0 * math.log10(abs(p_ground[0]) / abs(p_free[0]))
+    z_gain = 20.0 * math.log10(abs(z_ground) / abs(z_free))
+    assert 3.0 < spl_gain < 6.5, spl_gain
+    assert 1.0 < z_gain < 6.5, z_gain
+
+
+def test_the_default_grid_is_the_24_point_passband():
+    """The plan's speed budget is 24 frequencies, on the reference's own grid."""
+    from hornflow import config
+
+    params = config.load(ROOT / "params" / "horn_jbl_1200b.yaml")
+    f = adapter.band_frequencies(params)
+    assert len(f) == adapter.DEFAULT_FREQUENCIES == 24
+    assert f[0] == pytest.approx(float(params.target.f_low))
+    assert f[-1] == pytest.approx(float(params.target.f_high))
+
+
+def test_the_solver_records_both_ground_and_free_standing_on_one_body_mesh():
+    """3.8: both cases, one mesh, and the ground case says so in its record."""
+    from hornflow import config, fold
+    from hornflow.architecture.front_loaded import build_master
+
+    params = config.load(ROOT / "params" / "horn_jbl_1200b.yaml")
+    _, master = build_master(params, "folded_horn")
+    candidate = fold.StraightFold().generate(master, {"wall_mm": 18.0})[0]
+    solver = adapter.BemppSolver(params)
+    free = solver.solve(master=master, candidate=candidate, frequencies=[60.0])
+    ground = solver.solve(master=master, candidate=candidate, frequencies=[60.0],
+                          ground=True)
+    assert free.radiation_condition.startswith("free-standing")
+    assert "ground, image mesh in the plane y = " in ground.radiation_condition
+    assert ground.validity_flags["ground_plane_m"] is not None
+    assert ground.n_elements == 2 * free.n_elements
+    assert ground.mesh_sha256 != free.mesh_sha256
+    assert (ground.validity_flags["body_mesh_sha256"]
+            == free.validity_flags["body_mesh_sha256"])
+    assert ground.spl_db[0] > free.spl_db[0] + 1.0
+

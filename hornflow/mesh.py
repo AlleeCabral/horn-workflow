@@ -427,6 +427,36 @@ def mesh_report(m: SurfaceMesh) -> dict:
     }
 
 
+def ground_image_mesh(m: SurfaceMesh, axis: int = 1, at: float = None) -> SurfaceMesh:
+    """The body plus its mirror image in the ground plane (decision D7a).
+
+    A rigid plane at ``at`` (default: the body's lowest point on ``axis``, which
+    is y, the up axis) reflects sound the way a counterweight of equal strength
+    does, so solving the pair in free space gives the half-space answer without
+    a half-space Green's function.  The mirror reverses the winding, because a
+    reflection turns an outward normal inward, and keeps the physical groups so
+    the image of the driven patch stays driven: it is the same source.
+
+    ``meta["ground_images"] = 2`` is what tells the adapter the throat area it
+    sees covers two sources, and ``meta["ground_plane_m"]`` records the plane.
+    """
+    nodes = np.asarray(m.nodes, dtype=float)
+    plane = float(nodes[:, axis].min() if at is None else at)
+    mirror = nodes.copy()
+    mirror[:, axis] = 2.0 * plane - mirror[:, axis]
+    shift = len(nodes)
+    out = SurfaceMesh()
+    out.nodes = [tuple(q) for q in nodes] + [tuple(q) for q in mirror]
+    out.tris = list(m.tris)
+    out.tris += [(shift + a, shift + c, shift + b, tag) for a, b, c, tag in m.tris]
+    out.physical = dict(m.physical)
+    out.meta = dict(m.meta)
+    out.meta.update({"kind": "ground-image", "ground_images": 2,
+                     "ground_plane_m": plane, "ground_axis": int(axis),
+                     "image_of": float(nodes[:, axis].min())})
+    return out
+
+
 # ---------------------------------------------------------------------------
 #  MSH 2.2 file I/O
 # ---------------------------------------------------------------------------
