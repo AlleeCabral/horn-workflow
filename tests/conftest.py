@@ -29,14 +29,17 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+TOOLS = ROOT / "tools"
+for entry in (ROOT, TOOLS):
+    if str(entry) not in sys.path:
+        sys.path.insert(0, str(entry))
 
 from hornflow.app.actions import ACCEPT_REASONS, ApiError, AppActions  # noqa: E402
 from hornflow.app.server import create_server                          # noqa: E402
 from hornflow.io.artifacts import atomic_write                          # noqa: E402
 from hornflow.io.state_store import load_state_file                     # noqa: E402
 from hornflow.workflow.orchestrator import run_pipeline                 # noqa: E402
+from session_run import prepared_run                                    # noqa: E402
 
 BASE_DEFINITION = "params/horn_jbl_1200b.yaml"
 BEM_FIXTURES = ROOT / "tests" / "fixtures" / "bem_export"
@@ -63,12 +66,14 @@ def pipeline_run(tmp_path_factory) -> Path:
 
     The pipeline writes a complete run directory (state, stages, deliverables),
     so any test that needs a run gets the same shape the app sees in production,
-    and the repository never needs a ``runs/`` folder.
+    and the repository never needs a ``runs/`` folder.  `tools/session_run.py`
+    keeps it to one run per session, shared by the xdist workers.
     """
-    out_root = tmp_path_factory.mktemp("runs")
-    with _in_repo_root():
-        summary = run_pipeline(BASE_DEFINITION, out_root=out_root)
-    run_dir = Path(summary["run_dir"])
+    def build(out_root: Path) -> None:
+        with _in_repo_root():
+            run_pipeline(BASE_DEFINITION, out_root=out_root)
+
+    run_dir = prepared_run(tmp_path_factory, build)
     assert (run_dir / "state.json").is_file(), "the fixture run has no state"
     return run_dir
 

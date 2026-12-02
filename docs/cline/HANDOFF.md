@@ -19,7 +19,6 @@ names another task than the branch does.
 ```bash
 python3 -m venv .venv
 .venv/bin/python3 -m pip install -r requirements.txt -r requirements-dev.txt
-.venv/bin/python3 -m pip install pytest-xdist      # optional; tools/check.sh uses it if present
 tools/check.sh
 ```
 

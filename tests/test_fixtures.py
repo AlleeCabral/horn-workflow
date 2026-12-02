@@ -40,6 +40,61 @@ def test_pipeline_run_fixture_is_a_complete_run(pipeline_run):
     assert (pipeline_run / "deliverables" / "report.md").is_file()
 
 
+def test_the_shared_run_root_is_one_folder_for_every_worker(tmp_path, monkeypatch):
+    """Under `-n` a worker's basetemp is its own subfolder; the run lives above it."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    from session_run import shared_root
+
+    worker = tmp_path / "popen-gw0"
+    worker.mkdir()
+
+    class Factory:
+        def getbasetemp(self):
+            return worker
+
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+    assert shared_root(Factory()) == tmp_path
+
+    monkeypatch.delenv("PYTEST_XDIST_WORKER")
+    assert shared_root(Factory()) == worker
+
+
+def test_the_session_run_is_built_once_and_reused(tmp_path, monkeypatch):
+    """The first worker builds under the shared lock; the second reads the same run."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    from session_run import prepared_run
+
+    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+
+    class Factory:
+        def getbasetemp(self):
+            return tmp_path
+
+    built = []
+
+    def build(out_root):
+        built.append(out_root)
+        run = out_root / "run_20261202T120000+0000_aaaaaa"
+        run.mkdir(parents=True)
+        (run / "state.json").write_text("{}", encoding="utf-8")
+
+    first = prepared_run(Factory(), build)
+    second = prepared_run(Factory(), build)
+
+    assert first == second and first.is_dir()
+    assert len(built) == 1, "the pipeline ran twice in one session"
+    assert (tmp_path / "shared-run.lock").is_file()
+
+
+def test_the_session_run_is_the_one_under_the_temp_root(pipeline_run):
+    """One run per session, in `runs/`, reused by every test that asks for it."""
+    root = pipeline_run.parent.parent
+    assert pipeline_run.parent.name == "runs"
+    assert pipeline_run.is_dir() and (pipeline_run / "state.json").is_file()
+    assert len([p for p in pipeline_run.parent.glob("run_*")]) == 1
+    assert (root / "shared-run.lock").is_file(), "the run was not behind the lock"
+
+
 def test_theory_check_raises_under_pytest():
     """A failing check must fail the pytest test, not just print FAIL."""
     import tests.test_theory as tt

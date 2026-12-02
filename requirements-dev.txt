@@ -1,5 +1,8 @@
 # horn-workflow - development / test-only dependencies.
-# Approved per-milestone: pytest + hypothesis only (Milestone 0/1).
+# Approved per-milestone: pytest + hypothesis (Milestone 0/1), and pytest-xdist
+# for the parallel CI run: the session run is shared between workers
+# (tests/conftest.py).
 # Production code must import nothing from this file.
 pytest>=8,<10
+pytest-xdist>=3
 hypothesis>=6
