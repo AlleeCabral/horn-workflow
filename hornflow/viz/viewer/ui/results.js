@@ -242,6 +242,61 @@
     return box;
   }
 
+  // The 3.11 sound-at-the-event sub-view: the map from above, the floor, the two
+  // distance curves, the key figures and the coverage, all from `view.event`.
+  function eventNote(view) {
+    var e = view.event || {};
+    if (!e.available) { return null; }
+    var box = el('div', { class: 'event-view', 'data-event': 'sound' }, [
+      el('span', { class: 'chart-title', text: e.label || '' }),
+      el('span', { class: 'chip ' + (e.badge_class || 'attention'), text: e.badge || '' })]);
+    var legend = el('div', { class: 'heat-key', 'data-event': 'legend' }, []);
+    (e.legend || []).forEach(function (s) {
+      legend.appendChild(el('span', { class: 'heat-stop' }, [
+        el('span', { class: 'heat-swatch ' + s.class }), el('span', { text: s.label })]));
+    });
+    box.appendChild(legend);
+    if (e.map && window.HornflowCharts && window.HornflowCharts.map) {
+      var mapCell = el('div', { 'data-event': 'map' });
+      window.HornflowCharts.map(mapCell, { cells: (e.map.cells || []), shape: e.map.shape,
+                                           floor: e.map.floor, label: e.map.label });
+      box.appendChild(mapCell);
+    }
+    if (e.distance && window.HornflowCharts) {
+      var dist = el('div', { 'data-event': 'distance' }, [
+        el('div', { class: 'chart-title', text: e.distance.title || '' })]);
+      window.HornflowCharts.line(dist, { x: e.distance.x, series: e.distance.series,
+                                         xLog: true, xLabel: 'm', yLabel: 'dB' });
+      box.appendChild(dist);
+    }
+    if (e.polar && window.HornflowCharts && window.HornflowCharts.polar) {
+      var polar = el('div', { 'data-event': 'polar' }, [
+        el('div', { class: 'muted', text: e.polar.legend || '' })]);
+      [['horizontal', e.polar.horizontal], ['vertical', e.polar.vertical]]
+        .forEach(function (row) {
+          var cell = el('div', { class: 'polar-cell', 'data-polar': row[0] }, [
+            el('div', { class: 'muted', text: (row[1] || {}).title || row[0] })]);
+          window.HornflowCharts.polar(cell, { angles_deg: e.polar.angles_deg,
+                                              series: (row[1] || {}).series || [],
+                                              min_db: e.polar.min_db,
+                                              max_db: e.polar.max_db,
+                                              label: row[0] + ' coverage' });
+          polar.appendChild(cell);
+        });
+      box.appendChild(polar);
+    }
+    if ((e.figures || []).length) {
+      var figures = el('div', { class: 'event-figures', 'data-event': 'figures' }, []);
+      e.figures.forEach(function (f) {
+        figures.appendChild(el('div', { class: 'event-figure' }, [
+          el('span', { text: f.label }), el('strong', { text: f.value })]));
+      });
+      box.appendChild(figures);
+    }
+    if (e.note) { box.appendChild(el('div', { class: 'muted', text: e.note })); }
+    return box;
+  }
+
   function render(pane, view) {
     if (!pane) { return; }
     while (pane.firstChild) { pane.removeChild(pane.firstChild); }
@@ -252,6 +307,8 @@
     if (ground) { pane.appendChild(ground); }
     var field = fieldNote(view);
     if (field) { pane.appendChild(field); }
+    var event = eventNote(view);
+    if (event) { pane.appendChild(event); }
     pane.appendChild(chartList(view));
     pane.appendChild(architectureTable(view));
     pane.appendChild(sensitivityTable(view));

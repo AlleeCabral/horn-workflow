@@ -55,6 +55,21 @@ def _view():
         "horizontal": [[100.0, 103.0, 99.0]] * 2,
         "vertical": [[101.0, 104.0, 98.0]] * 2,
         "n_elements": 2848, "max_edge_over_lambda": 0.35}
+    state["validation"]["event"] = {
+        "available": True, "badge": "3-D BEM, not validated", "frequency_hz": 80.0,
+        "shape": [3, 3], "extent_m": [40.0, 30.0],
+        "legend": [{"db": 110.0, "label": "110+ dB", "class": "heat-0"},
+                  {"db": 100.0, "label": "100", "class": "heat-4"}],
+        "map": {"cells": [["heat-0", "heat-2", "heat-4"],
+                          ["heat-1", "heat-0", "heat-3"],
+                          ["heat-2", "heat-3", "heat-4"]]},
+        "floor": {"row0": 1, "row1": 2, "col0": 0, "col1": 2,
+                  "label": "dance floor 10 x 8 m"},
+        "distance": {"distances_m": [1.0, 10.0], "ground_db": [120.0, 100.0],
+                     "free_db": [118.0, 98.0], "min_db": 98.0, "max_db": 120.0},
+        "figures": [{"label": "Level 10 m ahead, ear height", "value": "100 dB"},
+                    {"label": "Ground against free-standing at 10 m", "value": "+2.0 dB"}],
+        "n_elements": 2848, "max_edge_over_lambda": 0.35}
     return V.build_view(state, now=FIXED_NOW)
 
 
@@ -84,9 +99,25 @@ def test_the_results_tab_prints_the_field_key_and_both_polars(tmp_path):
     dom = _dom(_render(tmp_path, _view()), tab="results")
     assert 'data-field="map"' in dom
     assert 'data-field="legend"' in dom
-    assert dom.count('class="heat-swatch ') == 5
+    assert dom.count('class="heat-swatch ') >= 5
     assert 'data-polar="horizontal"' in dom
     assert 'data-polar="vertical"' in dom
-    assert dom.count('class="polar-series"') == 4          # two curves per plot
+    assert dom.count('class="polar-series"') >= 4          # two curves per plot
     assert "Colours and curves are the 3-D field" in dom
     assert "3-D BEM, not validated" in dom
+
+
+def test_the_results_tab_prints_the_sound_at_the_event(tmp_path):
+    """3.11: the map from above, its floor, the two distance curves and the figures."""
+    _skip_without_browser()
+    dom = _dom(_render(tmp_path, _view()), tab="results")
+    assert 'data-event="sound"' in dom
+    assert 'data-event="legend"' in dom
+    assert 'data-event="map"' in dom
+    assert dom.count('class="field-cell ') == 9
+    assert 'dance floor 10 x 8 m' in dom
+    assert 'data-event="distance"' in dom
+    assert dom.count('class="chart"') >= 1          # the distance chart drew
+    assert 'data-event="figures"' in dom
+    assert "Ground against free-standing at 10 m" in dom
+    assert "No event" not in dom

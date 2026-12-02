@@ -217,5 +217,43 @@
     node.appendChild(svg);
   }
 
-  window.HornflowCharts = { line: line, polar: polar };
+  // HORNFLOW-COORDINATES-ONLY BEGIN
+  // A map cell: row 0 is nearest the horn, so it is drawn at the bottom.
+  function mapCellRect(row, col, rows, cols, w, h) {
+    var cw = w / cols, ch = h / rows;
+    return { x: col * cw, y: h - (row + 1) * ch, width: cw, height: ch };
+  }
+  // HORNFLOW-COORDINATES-ONLY END
+
+  function map(node, spec) {
+    var shape = spec.shape || [0, 0];
+    var rows = shape[0], cols = shape[1];
+    var w = 520, h = 300;
+    var svg = el('svg', { class: 'chart', viewBox: '0 0 ' + w + ' ' + (h + 22),
+                          role: 'img', 'aria-label': spec.label || 'level map from above' });
+    (spec.cells || []).forEach(function (rowCells, r) {
+      rowCells.forEach(function (cls, c) {
+        if (!rows || !cols) { return; }
+        var rect = mapCellRect(r, c, rows, cols, w, h);
+        svg.appendChild(el('rect', { class: 'field-cell ' + cls, x: rect.x.toFixed(1),
+                                     y: rect.y.toFixed(1),
+                                     width: rect.width.toFixed(1),
+                                     height: rect.height.toFixed(1) }));
+      });
+    });
+    var floor = spec.floor;
+    if (floor && rows && cols) {
+      var a = mapCellRect(floor.row0, floor.col0, rows, cols, w, h);
+      var b = mapCellRect(floor.row1, floor.col1, rows, cols, w, h);
+      svg.appendChild(el('rect', { class: 'field-floor', x: a.x.toFixed(1),
+                                   y: b.y.toFixed(1), width: (b.x + b.width - a.x).toFixed(1),
+                                   height: (a.y + a.height - b.y).toFixed(1) }));
+      text(svg, { class: 'field-mark', x: a.x + 6, y: b.y - 6 }, floor.label || '');
+    }
+    text(svg, { class: 'field-mark', x: w / 2 - 14, y: h - 6 }, 'horn');
+    text(svg, { class: 'field-mark', x: w / 2 - 20, y: 14 }, 'ahead');
+    node.appendChild(svg);
+  }
+
+  window.HornflowCharts = { line: line, polar: polar, map: map };
 }());
