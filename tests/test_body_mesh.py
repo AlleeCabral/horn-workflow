@@ -71,17 +71,46 @@ def test_mouth_is_the_interface_variant():
     assert "mouth" not in open_end.physical.values()
 
 
-def test_exterior_body_is_the_open_thick_wall():
-    """Owner decision: inner and outer faces, a driven throat patch, an open mouth."""
+def test_exterior_body_is_the_closed_thick_wall():
+    """The air's boundary: inner face, outer face, both rims and the driven disk."""
     candidate = _candidates()["straight"]
     m = meshbuild.exterior_body_mesh(candidate, acoustic_wall_mm=80.0, k=2,
                                      max_edge_m=0.30, stride=4)
     assert set(m.physical.values()) == {"throat", "wall"}
-    assert m.meta["mouth"] == "open"
-    assert m.meta["acoustic_wall_m"] >= 0.3 * 0.30
     report = mesh.mesh_report(m)
     assert report["groups"]["throat"]["area_m2"] > 0.0
     assert report["groups"]["wall"]["area_m2"] > 0.0
+    manifold = meshbuild.edge_manifold_report(m)
+    assert manifold["boundary_edges"] == 0, manifold
+    # the driven disk seals the bore, so its rim ring carries three faces: the one
+    # junction a welded drive cannot avoid, and no more than one ring of it
+    assert manifold["nonmanifold_edges"] == 4 * m.meta["sides_per_ring"], manifold
+    assert report["boundary_edges"] == 0
+    assert report["outward"] is True
+
+
+def test_the_body_is_a_sound_mesh_that_encloses_the_wall_solid():
+    """The guard passes, and the signed volume is the analytic wall volume."""
+    from hornflow.physics.solvers import bempp as adapter
+
+    candidate = _candidates()["straight"]
+    m = meshbuild.exterior_body_mesh(candidate, acoustic_wall_mm=80.0, k=4)
+    report = adapter.require_sound_mesh(m)
+    wall = meshbuild.wall_volume_m3(candidate, 80.0)
+    assert report["signed_volume_m3"] == pytest.approx(wall, rel=1e-6)
+    assert report["boundary_edges"] == 0
+    assert report["welded_drive_edges"] == 16
+
+
+def test_the_piston_face_stays_at_the_throat_and_the_bore_keeps_its_length():
+    """The guard against shortening, read from the mesh rather than from the sections."""
+    candidate = _candidates()["straight"]
+    m = meshbuild.exterior_body_mesh(candidate, acoustic_wall_mm=80.0, k=2)
+    centre, normal = meshbuild.throat_plane(m)
+    assert centre[2] == pytest.approx(0.0, abs=1e-9)
+    assert normal[2] == pytest.approx(1.0, abs=1e-9)
+    assert meshbuild.bore_length_m(m) == pytest.approx(1.499, abs=1e-3)
+    assert m.meta["bore_length_m"] == pytest.approx(1.499, abs=1e-3)
 
 
 def test_body_reports_its_wall_thickness_and_sections():

@@ -61,6 +61,20 @@ def _add_vertex(verts, p) -> int:
     return len(verts) - 1
 
 
+def _flat_cap(verts, tris, ring, centre, tag: int, flip: bool = False) -> int:
+    """One flat fan from a new centre vertex to an existing ring.
+
+    ``flip`` turns the winding so the normal points along ``-t``; the driven
+    piston face uses that to face into the bore.
+    """
+    index = _add_vertex(verts, centre)
+    n = len(ring)
+    for j in range(n):
+        a, b = ring[j], ring[(j + 1) % n]
+        tris.append((index, b, a, tag) if flip else (index, a, b, tag))
+    return index
+
+
 def cavity_mesh(candidate, k: int = 4) -> SurfaceMesh:
     """The inner acoustic duct surface (open at throat and mouth)."""
     cl = candidate.centreline
@@ -203,13 +217,32 @@ def body_mesh(candidate, wall_mm: float = 18.0, k: int = 4,
 
 def exterior_body_mesh(candidate, acoustic_wall_mm: float = 80.0, k: int = 4,
                        max_edge_m: float = None, stride: int = 1) -> SurfaceMesh:
-    """The open thick-wall body for the exterior BEM (owner decision, 2026-12-01).
+    """The closed thick-wall body for the exterior BEM (owner decision, 2026-12-01).
 
-    The horn bore is part of the exterior air: the boundary is the inner face,
-    the outer face and the throat rim (all rigid ``wall``), the mouth is open (no
-    surface), and the throat disk is the driven ``throat`` patch.  The acoustic
-    wall is thicker than the built one so the two faces are not nearly
-    coincident: the BEM near-singular integrals need about 0.3 x max_edge.
+    The horn bore is part of the exterior air, so this is the boundary of the
+    air: the inner face, the outer face, the lip at the mouth and the back plate
+    at the throat (all rigid ``wall``), plus the driven disk at the throat
+    (``throat``).  Both rims are wanted: without them the surface has a 80 mm
+    annular gap at each end, the exterior domain leaks into the wall, and the
+    open end radiates from an annulus instead of the bore (measured: the pipe
+    resonance sat 3 percent low until the two rim faces existed).
+
+    The throat end is one flat face: the fan from the axis to the inner ring
+    (the driven disk) and the annulus out to the outer ring (rigid wall).  That
+    junction is the one place where this surface is not a 2-manifold: the bore
+    rim ring carries three faces, the driven disk, the back plate and the bore's
+    first row, and no winding can give it two.  It cannot be avoided either: a
+    driven membrane that seals a tube's opening is a line contact of a surface
+    with a solid.  Building the driven disk as a separate closed cap instead was
+    measured on 2026-12-02 and it breaks the solve: the pipe's |Z_throat| fell
+    from 133 601 to 54 Pa s/m3 at 53.5 Hz, the free-field value of a bare
+    piston, so the wall stopped reflecting for the solver.  ``require_sound_mesh``
+    therefore tolerates exactly this junction and nothing else.
+
+    The acoustic wall is thicker than the built one so the two faces are not
+    nearly coincident: the BEM near-singular integrals need about 0.3 x
+    max_edge.  ``meta["acoustic_wall_m"]`` records the thickness used, and
+    ``bore_length_m`` reads the bore back off the mesh.
     """
     cl = candidate.centreline
     sections = candidate.sections
@@ -236,11 +269,13 @@ def exterior_body_mesh(candidate, acoustic_wall_mm: float = 80.0, k: int = 4,
         # out of the wall into the air: inner face inward, outer face outward
         _add_ring_quads(verts, tris, inner[i], inner[i + 1], n_ring, 2, flip=False)
         _add_ring_quads(verts, tris, outer[i], outer[i + 1], n_ring, 2, flip=True)
-    # throat disk, the driven patch (normal +t, into the bore).  The outer face
-    # starts at the same station but is not welded to it: sharing the rim with
-    # both faces made a non-manifold edge, and the single-layer needs a surface
-    # where every edge has two triangles.
-    _cap3d(verts, tris, inner[0], cl.points[stations[0]], 1, 1, flip=True)
+    # the two rims that close the wall solid: the back plate around the driven
+    # disk, and the lip at the mouth
+    _add_ring_quads(verts, tris, inner[0], outer[0], n_ring, 2, flip=False)
+    _add_ring_quads(verts, tris, inner[-1], outer[-1], n_ring, 2, flip=False)
+    # the driven disk, welded to the bore's first ring (the documented junction)
+    _flat_cap(verts, tris, inner[0], np.asarray(cl.points[stations[0]], dtype=float),
+              1, flip=True)
     m = SurfaceMesh()
     m.nodes = verts
     m.tris = tris
@@ -248,8 +283,75 @@ def exterior_body_mesh(candidate, acoustic_wall_mm: float = 80.0, k: int = 4,
     m.meta = {"kind": "exterior-body", "wall_mm": float(acoustic_wall_mm),
               "acoustic_wall_m": float(thickness), "sides_per_ring": int(k),
               "stations": len(inner), "mesh_edge_m": float(max_edge_m or step),
-              "mouth": "open"}
+              "welded_drive": True,
+              "mouth": "closed by the lip"}
+    m.meta["bore_length_m"] = bore_length_m(m)
     return m
+
+
+def throat_plane(m: SurfaceMesh) -> tuple:
+    """The driven face: its area-weighted centroid and its outward normal.
+
+    The normal points into the bore, which is the direction the piston pushes.
+    """
+    tag = m.tag_of("throat")
+    nodes = np.asarray(m.nodes, dtype=float)
+    area = 0.0
+    moment = np.zeros(3)
+    normal = np.zeros(3)
+    for n0, n1, n2, t in m.tris:
+        if t != tag:
+            continue
+        cross = np.cross(nodes[n1] - nodes[n0], nodes[n2] - nodes[n0])
+        piece = 0.5 * float(np.linalg.norm(cross))
+        area += piece
+        normal += 0.5 * cross
+        moment += piece * (nodes[n0] + nodes[n1] + nodes[n2]) / 3.0
+    if area <= 0.0:
+        raise ValueError("the mesh has no throat patch")
+    return moment / area, normal / float(np.linalg.norm(normal))
+
+
+def bore_length_m(m: SurfaceMesh) -> float:
+    """Piston face to the far end, measured on the mesh along the throat axis.
+
+    The plain z range of the exterior body reads 1.501 m for a 1.499 m bore,
+    because the driven cap sits ``piston_mm`` behind the throat plane.  What the
+    acoustics sees is the distance from the driven face to the mouth lip, so that
+    is what this reports and what the guard asserts: a cap that drifts forward
+    shortens the bore and the number moves.
+    """
+    centre, normal = throat_plane(m)
+    nodes = np.asarray(m.nodes, dtype=float)
+    return float(np.max((nodes - centre) @ normal))
+
+
+def wall_volume_m3(candidate, wall_mm: float, stations=None) -> float:
+    """The wall solid's volume from the sections, integrated along the centreline.
+
+    ``A_outer - A_inner`` per station, trapezoid rule between stations.  The
+    swept surface is ruled between two rings, so the trapezoid rule is exact for
+    the mesh rather than an estimate, and the signed volume of the closed body
+    has to land on this number.
+    """
+    cl = candidate.centreline
+    points = np.asarray(cl.points, dtype=float)
+    kept = list(range(len(candidate.sections))) if stations is None else list(stations)
+    if kept[-1] != len(candidate.sections) - 1:
+        kept.append(len(candidate.sections) - 1)
+    wall = float(wall_mm) * 1e-3
+    arcs = [0.0]
+    for i in range(1, len(kept)):
+        arcs.append(arcs[-1] + float(np.linalg.norm(points[kept[i]] - points[kept[i - 1]])))
+    areas = []
+    for i in kept:
+        sec = candidate.sections[i]
+        areas.append((float(sec.width) + 2.0 * wall) * (float(sec.height) + 2.0 * wall)
+                     - float(sec.width) * float(sec.height))
+    total = 0.0
+    for i in range(1, len(kept)):
+        total += 0.5 * (areas[i] + areas[i - 1]) * (arcs[i] - arcs[i - 1])
+    return total
 
 
 def edge_manifold_report(m: SurfaceMesh) -> dict:

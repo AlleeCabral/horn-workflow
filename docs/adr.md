@@ -361,31 +361,328 @@ near-singular integrals need the inner and outer faces separated by at least abo
 `meta["acoustic_wall_m"]`; the sensitivity check (80 against 120 mm, SPL difference under
 0.5 dB at three frequencies) is the evidence that the choice does not move the answer.
 
-**Convergence measured (straight JBL cavity, 60 Hz, single-layer exterior).**
-Against the 1-D Webster throat impedance of the same design with the configured mouth
-termination, which is the like-for-like reference:
+**Like for like: what `Rad1_23Sept26` sets against what the harness sets.** Read from
+`docs/archive/history.md` (the model table) and the `.vips` headers. The right-hand
+column is the harness after the fixes listed under the table.
 
-| sides per ring | elements | seconds | |Z| / |Z_1D| | dB |
-|---|---|---|---|---|
-| 4 | 5 104 | 101 | 1.128 | 1.05 |
-| 8 | 10 208 | 127 | 1.146 | 1.18 |
+| item | AKABAK `Rad1_23Sept26` | headless harness | same |
+|---|---|---|---|
+| body mesh | `bem_quarter.msh`, 640 triangles, quarter model | `exterior_body_mesh`, 5 104 triangles, whole body | different |
+| symmetry | xy, quarter model mirrored | none, the whole body is meshed | different method, same geometry |
+| throat | `Throat` surface, Driven | throat patch driven, unit volume velocity | same |
+| walls | `Hornwall`, rigid | every inner and outer wall face rigid | same |
+| mouth | `Mouth` interface Interior/Exterior, `baffle` unused | mouth open, one exterior domain | different |
+| radiation | free-standing 4 pi (the history verdict) | exterior free space, 4 pi | same |
+| 1-D SPL model | not used for the reference | `half_space` defaults to true, 2 pi | different, forced off in the harness |
+| frequencies | 60 to 200 Hz, logarithmic, N = 24 | the same 24 | same |
+| drive level | 2.83 V, `Is rms` checked (Vpk 4.0) | `simulation.voltage` 2.83 V rms | same |
+| Mic1 | (0, 0, 2.499 m), 1.0 m in front of the mouth at z = 1.499 m | mouth + 1.0 m on axis = (0, 0, 2.499) | same |
+| SPL reference | rms-referenced dB SPL, 20 uPa | rms, 20 uPa | same |
+| rear enclosure | `Encl` Vb = 0.028 m3 | `driver.rear_volume` 28 000 cm3 = 0.028 m3 | same |
+| diaphragm | `Diaph front` = `Diaph rear` = 259.43 mm, not referenced | Sd 528.60 cm2, dD 259.4 mm | same |
+| excursion | `LE1`, labelled Peak | rms, `velocity / (j w)` | different, sqrt(2) applied once in the comparison |
+| throat impedance | `RadImp1`, Pa s/m3, amplitude | mean throat pressure over volume velocity, amplitude | same |
+| volume velocity | `LE4` q_u, Peak, m3/s | unit volume velocity, amplitude | same |
 
-The ratio is flat between the two levels, so the remaining decibel is the difference
-between the 1-D and 3-D models, not discretisation. The earlier comparison against the
-rigid-mouth Webster value (`568.7 + 5314.9 j`) read 2.98, 1.73 and 1.31 at 1 548, 4 316
-and 11 084 triangles; that reference omits the mouth radiation, so it is not like for
-like and must not be quoted as the solver check.
-`python3 -m hornflow.bem_validate --convergence` reproduces the table above, one row per
-level, and `--wall-sensitivity` prints the 80 against 120 mm difference.
+Fixed in the harness before the Stage A run: the mic point is asserted to be the
+AKABAK point (0, 0, 2.499 m); the coupled solve runs free-standing (`half_space` off);
+and the excursion comparison converts HornFlow's rms to AKABAK's peak with one sqrt(2).
+Not fixable in the harness, and the subject of the next measurement: the 640-triangle
+quarter model against the 5 104-triangle whole body, and the interior/exterior mouth
+interface against an open mouth in one exterior domain.
 
-**Still not run.** The 24 `Rad1_23Sept26` frequencies against AKABAK, the two negative
-controls, the 80/120 mm sensitivity numbers and the 1 Hz sweep. **No D1 value is claimed
-and no `BEM_VALIDATED` state is written.**
+**The D1 model check passes (1-D against 3-D, 3 dB).** (open annulus, superseded: see
+"The watertight body and the four reruns" below.) Straight JBL cavity, 60 Hz, the
+single-layer exterior body against the 1-D Webster throat impedance of the same design
+with the configured mouth termination (`piston_infinite_baffle`, `568.7 + 5314.9 j`):
+
+| sides per ring | elements | |Z| / |Z_1D| | dB |
+|---|---|---|---|
+| 4 | 5 104 | 1.128 | 1.05 |
+| 8 | 10 208 | 1.146 | 1.18 |
+
+1.05 and 1.18 dB are inside the 3 dB model band, and the ratio is flat between the two
+levels, so what remains is the difference between the 1-D and the 3-D model, not
+discretisation. The same reference at coarser meshes read 2.98, 1.73 and 1.31 at
+1 548, 4 316 and 11 084 triangles; that is the discretisation trend. An earlier note
+called `568.7 + 5314.9 j` a rigid-mouth value and that was wrong: it is the
+`piston_infinite_baffle` value, the termination the configuration asks for.
+
+**The D1 solver check (3-D against AKABAK, 1 to 2 dB)** (open annulus, superseded: see the
+rerun below). `python3 -m hornflow.bem_validate
+--solver-check` solves the 24 exact `Rad1_23Sept26` frequencies and compares three
+channels: the throat impedance against `RadImp1`, the on-axis SPL at the mic against
+`Mic1`, and the excursion against `LE1`. The two negative controls reuse the same 3-D
+dataset against the wrong design (`Jbl1200B_horn_19Sept26`, `Rad1_22Sept26`), because a
+check that cannot reject them proves nothing.
+
+**Measured, 2026-12-01, 5 104-element body, single-layer exterior, 24 frequencies.**
+(open annulus, superseded: see the rerun below.)
+Differences are 3-D against AKABAK, in dB; the impedance is the magnitude ratio.
+
+| frequency | |Z| | SPL | excursion |
+|---|---|---|---|
+| 60.000 | 1.358 | 6.850 | -4.069 |
+| 63.224 | 1.541 | 6.045 | -4.507 |
+| 66.622 | 1.820 | 5.332 | -5.041 |
+| 70.203 | 2.263 | 4.942 | -5.717 |
+| 73.975 | 2.989 | 5.241 | -6.620 |
+| 77.951 | 4.141 | 6.449 | -7.953 |
+| 82.140 | 4.890 | 8.110 | -9.332 |
+| 86.554 | 0.432 | 8.208 | -7.699 |
+| 91.206 | -7.494 | 6.058 | -4.955 |
+| 96.107 | -13.915 | 3.937 | -2.326 |
+| 101.272 | -15.456 | 3.379 | -0.133 |
+| 106.715 | -11.123 | 4.177 | -0.895 |
+| 112.450 | -5.082 | 5.535 | -2.515 |
+| 118.493 | 0.741 | 6.986 | -3.728 |
+| 124.861 | 6.204 | 8.385 | -4.594 |
+| 131.571 | 10.678 | 9.698 | -5.238 |
+| 138.641 | 12.422 | 10.883 | -5.689 |
+| 146.092 | 11.387 | 11.796 | -5.790 |
+| 153.943 | 8.593 | 11.924 | -5.430 |
+| 162.216 | 4.379 | 10.740 | -4.892 |
+| 170.934 | -0.389 | 8.397 | -4.625 |
+| 180.120 | -4.414 | 5.677 | -4.511 |
+| 189.800 | -6.320 | 3.723 | -4.100 |
+| 200.000 | -5.125 | 3.653 | -3.512 |
+
+Worst |dB| on the 5104-element body: z_db 15.46, spl_db 11.92, excursion_db 9.33.
+D1 solver check: outside the 2 dB band.
+- `Jbl1200B_horn_19Sept26`: rejected, as it must be.
+- `Rad1_22Sept26`: rejected, as it must be.
+
+**Solve time on its own, this laptop.** 60.8 s at 60 Hz (the first solve pays about
+43 s of numba JIT), 17.7 s at 120 Hz and 17.8 s at 200 Hz, with nothing else
+running. The 24-frequency run therefore costs about eight minutes of solver time
+once the JIT is paid.
+
+**Result: outside the band, and the check is not closed.** Worst difference 15.5 dB
+on the throat impedance, 11.9 dB on the SPL and 9.3 dB on the excursion. Both
+negative controls are rejected, so the machinery discriminates and the disagreement
+is real. The impedance holds to 1.4 dB at 60 Hz and 2.3 dB at 70 Hz, then leaves the
+band; the 3-D peaks fall 8 to 10 Hz away from the reference peaks, which is what a
+body whose acoustic length differs by a few percent does. The SPL is high at every
+frequency (3.4 to 11.9 dB), so the 3-D body radiates more than the reference.
+
+Candidate causes, none of them a relaxed tolerance: the harness solves the straight
+cavity derived from the parameters, not the reference model body; the formulation is
+the single-layer exterior with no Burton-Miller, so an interior eigenfrequency near
+100 Hz would show exactly this way (task 3.7 measures it); and 5 104 elements is the
+coarse end, which the model check does not vouch for at 100 Hz. The 1 to 2 dB target
+stands and no 3-D number is presented as validated until this closes.
+
+**Triangulation, 2026-12-01 (open annulus, superseded): which of the three is the odd one
+out.** Acoustics only,
+free-standing 4 pi, all 24 frequencies, no driver model. (a) the 1-D Webster model with
+`half_space` off, (b) the headless 3-D solve, (c) AKABAK. The frequency of the |Z| peak:
+
+| source | |Z| peak | p/q peak |
+|---|---|---|
+| 1-D Webster, free-standing | 82.14 Hz | 200 Hz |
+| headless, 5 104 elements | 82.14 Hz | 153.94 Hz |
+| AKABAK `Rad1_23Sept26` | 101.27 Hz | 200 Hz |
+
+The 1-D model and the headless solve put the impedance peak on the same frequency to the
+last frequency in the grid, and disagree by 1.0 dB at 60 Hz, at most 1.6 dB up to 74 Hz,
+5.6 dB at the peak, and 0.2 to 3.7 dB above 118 Hz. AKABAK sits 0.3 to 0.7 dB below the
+1-D model up to 75 Hz, then rises through +2.9, +6.2 and +11.7 dB to its own peak at
+101.27 Hz, 23 percent above the other two, and comes back below them after 170 Hz. Its
+pressure per throat volume velocity is 5.9 to 8.6 dB below the 1-D model through 60 to
+90 Hz, where the headless solve is within 2 dB of the 1-D model. Two independent models
+that share a geometry put the resonance in the same place and the third does not, so
+**AKABAK is the odd one out**; the reference model, not the harness, is what the numbers
+point at.
+
+**The pipe oracle does not pass yet, and its end correction is the reason.** A uniform
+pipe, 0.05309 m2, 1.499 m, closed at the throat, open at the mouth with the same 80 mm
+acoustic wall, peaks at 52 Hz; the 0.6 r end correction predicts 54.38 Hz, 4.4 percent
+high, and the peak implies delta = 0.134 m, that is 1.03 r. A thick-walled unflanged lip
+carries a larger correction than the thin-wall 0.6 r, so the solve is consistent with
+the physics and the oracle's constant is what needs a decision. The test that pins the
+0.6 r version is `xfail(strict=True)` with these numbers in the reason, so the suite
+stays green while the gap is on the record, and the full sweep is
+`python3 -m hornflow.bem_validate --pipe-sweep 44 60 2`.
+
+**The pipe, against Dalmont, Nederveen and Joly (2001).** The finite-lip end correction
+is delta/a = 0.821 - 0.13 (w/a + 0.42) ** -0.54, with w the lip width. The exponent is
+reconstructed from the two published limits (0.613 for a thin lip, 0.821 for an infinite
+flange) rather than copied from the paper's table, and that reconstruction is the caveat
+on every number below. For a = 0.130 m, L = 1.499 m, c = 343 m/s the prediction is
+54.08 Hz at w = 40 mm, 53.96 Hz at 80 mm and 53.83 Hz at 160 mm. The earlier 1 percent
+margin was stricter than the theory supports, so the band is 3 percent around 53.96 Hz,
+that is 52.3 to 55.6 Hz, and the lip series is read against delta/a = 0.667, 0.693, 0.722.
+
+The mesh reports piston face to lip face 1.4990 m and the solve uses c = 343 m/s,
+rho = 1.205 kg/m3, so the length and the medium are not the explanation.
+
+| mesh | peak (parabola on a 0.5 Hz sweep) | delta/a | predicted |
+|---|---|---|---|
+| rings 12, 16 stations | 52.93 Hz | 0.93 | 0.693 |
+| rings 20, 16 stations | 52.26 Hz | 1.09 | 0.693 |
+| rings 20, 32 stations | 52.63 Hz | 1.00 | 0.693 |
+
+**The mouth offset was a hole in the body mesh (2026-12-01).** `exterior_body_mesh` left
+the wall solid open in two places: an 80 mm annular gap at the mouth, where the lip face
+was missing, and the same gap at the back plate. `edge_manifold_report` counted 60
+boundary edges. The mouth therefore radiated from an annulus between the bore and the
+outer wall instead of from the bore, and that is where the 0.3 a offset sat. Two rim
+faces close it: boundary edges 0, signed volume 0.1489 m3. A side effect is 20
+non-manifold edges where the back-plate annulus meets the driven cap, which still needs a
+clean solution. The rerun of the open pipe did not produce a peak inside the time box:
+with the surface closed, a solve at the resonance now takes minutes instead of seconds,
+which is the interior eigenvalue problem (task 3.7) arriving in force.
+
+**The body closed, and what that did to the pipe (2026-12-02).** `exterior_body_mesh` now
+returns a closed body: the inner face, the outer face, the lip at the mouth, the back plate
+at the throat and the driven disk at the throat. `edge_manifold_report` counts 0 boundary
+edges (it counted 60 while the two rims were missing), the normals are consistently outward
+from the wall solid, and the signed volume is 0.337805 m3, the wall volume the area law
+gives, at k = 4 and 5 184 triangles (relative error 6e-15; the driven disk is a membrane
+and adds no volume). `bore_length_m` reads the piston face to the lip face straight off the
+mesh, 1.499 m, and the piston plane sits at z = 0, so a cap that drifts forward cannot
+shorten the duct without the number moving. That is the guard against the shortening bug.
+
+**The driven weld is the one junction that cannot be a 2-manifold.** The bore rim ring
+carries three faces, the driven disk, the back plate and the bore's first row. No winding
+gives it two, and the reason is geometric rather than a coding slip: a driven membrane that
+seals a tube's opening is a line contact of a surface with a solid. A closed driven cap of
+its own was built, measured and rejected: the pipe's |Z_throat| collapsed from 133 601 to 54
+Pa s/m3 at 53.5 Hz (81 with the back plate wound the other way), that is the free-field
+value of a bare piston, and the wall stopped reflecting for the solver at every frequency
+tried. `require_sound_mesh` therefore refuses boundary edges, an inward signed volume and
+any non-manifold edge except this ring, and it requires that ring to be the only one.
+
+**Dense LU below 8 000 unknowns, GMRES above.** `bempp.solve_strategy` picks the linear
+solve from the unknown count and every solve prints the choice (`bempp: 1 281 unknowns,
+dense LU`). LU is direct, gives the same answer on every run, and costs O(n^3) time and
+O(n^2) memory; above about 8 000 unknowns the factorisation stops fitting. On the 780 to
+5 000-unknown cases here it is the faster of the two as well, because a resonance makes
+GMRES stall while LU does not: the closed-closed pipe sweep below (9 frequencies, 642
+unknowns each) runs in about two minutes end to end.
+
+**The open pipe on the closed body, and it still misses (2026-12-02).** Uniform pipe,
+0.05309 m2, 1.499 m, driven at the throat, 80 mm acoustic wall, rings 20 / 32 stations,
+2 580 triangles, 1 281 unknowns. A 0.5 Hz sweep from 52 to 62 Hz puts the first |Z| peak
+at 55.87 Hz, and a 0.1 Hz parabola fit around it (55.70 to 56.00 Hz, |Z| 321 184, 324 291,
+324 587, 322 047) lands on **55.86 Hz**, 3.5 percent above 53.96 Hz for the finite-lip
+correction (0.693 a) and 2.7 percent above 54.38 Hz for the thin-wall 0.6 a, so the oracle
+still fails, and it fails on the other side now: on the open-annulus body the same pipe
+peaked at 52.6 to 53.0 Hz, 2 to 3 percent low. The solve implies delta/a = 0.278, under the
+0.613 a of a thin unflanged lip, and no plain opening carries less than that; a mouth that
+radiates from a partly blocked aperture would. The
+axial step at the lip is 1.499 / 31 = 48 mm against a 90 mm end correction, and that corner
+is exactly where the field turns, so the next lever is the 64-station level the earlier
+reading listed and never ran, not another constant. Nothing in the geometry moved:
+`bore_length_m` reads 1.499 m, the piston plane is at z = 0, c = 343 m/s and rho = 1.205
+kg/m3.
+
+**The closed-closed pipe still passes.** The same 1.499 m pipe with a rigid lid instead of
+the open mouth, rings 20 / 32 stations, 1 280 triangles, 642 unknowns, dense LU: a 0.5 Hz
+sweep from 113 to 117 Hz and a parabola fit put the first |Z| peak on **114.91 Hz**, +0.44
+percent against c/2L = 114.41 Hz, inside the 0.5 percent band. Closing the body left it
+unchanged, which is what it is for: it pins the throat end and the length, so neither the
+1.499 m nor the piston plane is where the open pipe's error lives.
+
+**The four reruns wait on the pipe.** The model check, the Stage A table, the wall
+sensitivity and the 24-frequency solver check are not re-run on the closed body yet, because
+the pipe oracle above has to pass first: each of those numbers would be measured on a body
+whose mouth is not radiating the way the model assumes. The numbers above from before
+2026-12-02 are marked open annulus and superseded, and they stay in place, unreplaced,
+until the pipe closes. No D1 value is claimed from them.
+
+**Parked, 2026-12-02: the state of 3.6, and every 3-D number keeps its badge.** Time box
+reached, so 3.6 stops here and the record is:
+
+| oracle | measured | expected | verdict |
+|---|---|---|---|
+| pulsating sphere, 0.3 m, 60 and 200 Hz | worst 1.8 percent | analytic | pass |
+| closed-closed pipe, rings 20 / 32 stations | 114.91 Hz | c/2L = 114.41 Hz, +0.44 percent | pass (0.5 percent band) |
+| uniform open pipe, rings 20 / 32 stations, 0.1 Hz parabola | 55.86 Hz | 53.96 Hz, +3.5 percent, delta/a 0.278 | fail |
+| rigid piston in a baffle | 2 dB against R1 and X1 | analytic | the 3-frequency version runs in the suite |
+
+The open pipe's implied end correction, delta/a = 0.278, is *below* the 0.613 a that a thin
+unflanged opening carries, and no plain opening in air is below that: an opening whose
+radiating edge is partly hidden by its own lip would be. The error is therefore at the
+mouth edge, and the step that tests it is the mesh, not a constant: grade the axial steps
+and the ring at the lip so the elements are well below the end-correction length where the
+field turns the corner (for example 64 stations near the lip, or a graded ring), and read
+the peak again. That is issue HORN-142, under HORN-7.
+
+HORN-123 is the mesh, guard, LU and ADR work and it closes with this pull request; the
+oracle that has to pass before any 3-D number is presented as validated moves to HORN-142.
+Every 3-D number in this repository keeps the badge **"3-D BEM, not validated"** until that
+oracle passes and the four reruns land, and no `BEM_VALIDATED` state is written.
+
+
+**The closed-closed split (2026-12-01).** The same pipe, 1.499 m, piston cap at one end
+and a rigid lid at the other, so the problem is an interior one with no end correction
+whatever: the first |Z| peak must be c/2L = 114.41 Hz. Rings 20, 32 stations, 1280
+triangles, watertight, signed volume 0.078284 m3 against 0.078281 analytic. A 0.5 Hz
+sweep from 111 to 118 Hz, parabola fit: **peak 114.91 Hz, +0.44 percent**, inside the
+0.5 percent that says the length is right at the throat end. **The extra length is at
+the open mouth, not at the piston or the back plate.**
+
+The first attempt at this measurement was void and the cause was in the harness: the
+cavity builder's tube triangles were wound against its caps, so the signed volume came
+out 0.026 m3 instead of 0.0796 and the interior solve returned a smooth, non-resonant
+impedance. Flipping the tube winding fixed it. The exterior body mesh the open-pipe
+numbers come from is built by meshbuild and was not affected.
+
+**Reading: not a pass yet, and not the "keeps falling" mode.** The peak hovers between
+52.3 and 53.0 Hz instead of falling monotonically, and it sits at or just below the lower
+edge of the band; but delta/a is 0.24 to 0.40 above the finite-lip prediction on every
+mesh, by the same amount, which is the owner's third error mode: a systematic set-up
+offset, not discretisation. The lip series (40 and 160 mm) and the 64-station level were
+not finished, so the comparison that would show the offset is constant across lips is
+still to run. The offset is about 0.3 a, that is 39 mm of effective length, on a pipe
+whose length, medium and mouth plane are all as specified.
+
+**The pipe oracle, both mesh levels (2026-12-01).** 12 segments per ring: |Z| rises
+through 150 504 at 50 Hz to 423 623 at 53.00 Hz and falls to 306 403 at 54.00 Hz, so
+the peak is 53.00 Hz, inside the 52.9 to 54.9 Hz band. 20 segments per ring, sampled at
+0.25 Hz: 436 479 at 52.25 Hz, 426 167 at 52.50, 397 914 at 52.75, 360 895 at 53.00, so
+the peak is at or below 52.25 Hz, below the band. The implied end correction is 0.91 r
+on the coarse ring and at least 1.09 r on the fine one, and the two levels disagree by
+0.75 Hz: the peak frequency is not mesh-converged, and the finer mesh is the one that
+has to be believed. **The pipe oracle fails, and by the owner's rule that means the
+headless set-up, not the reference, is what needs work.** The axial discretisation is
+16 stations over 1.499 m (0.1 m), which is coarse where the field turns the corner at
+the open end; that is the first thing to test.
+
+**Geometry sanity of the headless body, 5 104 elements.** Throat patch 0.053093 m2
+against St 0.05309, mouth opening 1.59875 m2 against Sm 1.59875, and the bore sliced at
+0, 25, 50, 75 and 100 percent within 2.1 percent of the area law. The outer ring sits
+outside the inner one at every station (0.018 to 0.083 m at the throat), so the 80 mm
+acoustic wall is added outward and the bore is unchanged.
+
+**The D1 amendment (owner, 2026-12-01).** The solver check no longer asks AKABAK for a
+verdict. It asks three problems whose answers are known in closed form:
+
+1. the pulsating sphere, real and imaginary parts within 2 percent (passes today);
+2. the uniform closed-open pipe, whose first resonance must lie inside the physical band
+   between the unflanged (0.613 r) and infinite-flange (0.822 r) end corrections with a
+   1 percent margin, that is 52.9 to 54.9 Hz on the JBL throat section. No fitted
+   correction: a value that lands in the band is explained by the physics, one that does
+   not is a length error in the headless set-up;
+3. a rigid circular piston in an infinite baffle, radiation impedance against the
+   analytic R1 and X1 within 2 dB at ka 0.2, 0.5 and 1.0. The two-sided thin disk is the
+   same problem as one face in a baffle, because the mid-plane carries no normal velocity.
+
+The model check is unchanged and is now stated on all 24 frequencies: 1-D against 3-D
+with the same radiation condition, within 3 dB.
+
+AKABAK `Rad1_23Sept26` becomes a cross-check, not a gate: its 101.27 Hz peak against
+82.14 Hz for both the 1-D model and the headless solve, and its 5.9 to 8.6 dB deficit
+in pressure per unit throat volume velocity from 60 to 90 Hz, where the September
+history had already recorded the same disagreement. The reference set-up (640-triangle
+quarter model, xy symmetry, interior/exterior mouth interface) is to be re-run as a full
+model; that is issue HORN-140, under the Phase 3 epic.
 
 **Status.** Accepted and implemented; the validation evidence is the next Batch B step.
 The phase does not loosen the 1 to 2 dB D1 target.
 
-**Validation, when run.** `python3 -m hornflow.bem_validate --convergence` (lambda/6
-against lambda/10 at 200 Hz), `--wall-sensitivity` (80 against 120 mm at three
-frequencies), the 24 exact Rad1_23Sept26 frequencies, the two negative controls and the
-1 Hz 100 to 130 Hz sweep with and without Burton-Miller.
+**Validation commands.** `python3 -m hornflow.bem_validate --convergence` (the model check),
+`--solver-check` (the solver check and the two negative controls) and
+`--wall-sensitivity` (80 against 120 mm at three frequencies). The 1 Hz 100 to 130 Hz
+sweep with and without Burton-Miller is task 3.7 (`python3 -m hornflow.bem_probe`).

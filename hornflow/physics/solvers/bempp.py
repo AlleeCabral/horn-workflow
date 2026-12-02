@@ -59,6 +59,42 @@ def mesh_fingerprint(mesh, frequency: float, c: float) -> dict:
             "max_edge_over_lambda": longest / (c / float(frequency))}
 
 
+def require_sound_mesh(mesh) -> dict:
+    """Refuse a surface the single-layer formulation cannot be applied to.
+
+    A boundary edge leaks the exterior domain, an inward normal inverts the jump.
+    The one tolerated defect is the driven weld: where the driven disk seals the
+    bore's opening, the rim ring carries three faces, the disk, the back plate and
+    the bore's first row, because a membrane welded into a tube's opening is a
+    line contact. A closed cap on its own would fix the count and was measured on
+    2026-12-02 to break the solve instead (|Z_throat| 54 against 133 601 Pa s/m3
+    at 53.5 Hz), so the joint stays and is required to be no wider than one ring.
+    """
+    from ...manufacturing.meshbuild import edge_manifold_report
+
+    report = edge_manifold_report(mesh)
+    problems = []
+    if report.get("boundary_edges"):
+        problems.append(f"{report['boundary_edges']} boundary edges")
+    allowed = (4 * int(mesh.meta.get("sides_per_ring", 0))
+               if mesh.meta.get("welded_drive") else 0)
+    if report.get("nonmanifold_edges", 0) > allowed:
+        problems.append(f"{report['nonmanifold_edges']} non-manifold edges, "
+                        f"{allowed} allowed at the driven weld")
+    nodes = np.asarray(mesh.nodes, dtype=float)
+    volume = 0.0
+    for n0, n1, n2, _tag in mesh.tris:
+        volume += float(np.dot(nodes[n0], np.cross(nodes[n1], nodes[n2]))) / 6.0
+    if volume <= 0.0:
+        problems.append(f"signed volume {volume:.6g} is not outward")
+    report["signed_volume_m3"] = volume
+    report["welded_drive_edges"] = allowed
+    if problems:
+        raise ValueError("the mesh is not a closed, outward, manifold surface: "
+                         + ", ".join(problems))
+    return report
+
+
 def _space(mesh):
     api = _api()
     grid = grid_from_surface(mesh)
@@ -80,6 +116,37 @@ def _tag_values(mesh, values: dict) -> np.ndarray:
     return coeff
 
 
+LU_MAX_UNKNOWNS = 8000
+
+
+def solve_strategy(unknowns: int) -> str:
+    """Dense LU up to ``LU_MAX_UNKNOWNS`` unknowns, GMRES above it.
+
+    LU is direct: no tolerance, no stagnation, the same answer every run. Its
+    cost is O(n^3) in time and O(n^2) in memory, and 8 000 unknowns (about a
+    1 GB factorisation) is where that stops fitting a laptop. Above it GMRES
+    re-applies the operator on demand and converges in a handful of iterations
+    on these surfaces.
+    """
+    return "dense LU" if int(unknowns) <= LU_MAX_UNKNOWNS else "GMRES"
+
+
+def _log(text: str) -> None:
+    """One unbuffered line per solve: a 25 minute run has to say what it is doing."""
+    print(f"bempp: {text}", flush=True)
+
+
+def _solve_linear(api, operator, rhs, space):
+    """The one place the linear solve is chosen, so a run records which it got."""
+    unknowns = int(space.global_dof_count)
+    strategy = solve_strategy(unknowns)
+    _log(f"{unknowns} unknowns, {strategy}")
+    if strategy == "dense LU":
+        return api.linalg.lu(operator, rhs)
+    sigma, _info = api.gmres(operator, rhs, tol=1e-8)
+    return sigma
+
+
 def _solve_single_layer(mesh, k: float, boundary_value: np.ndarray, interior: bool):
     """Solve p = S sigma with the jump relation for the chosen domain."""
     api, _grid, space = _space(mesh)
@@ -87,7 +154,7 @@ def _solve_single_layer(mesh, k: float, boundary_value: np.ndarray, interior: bo
     adjoint = api.operators.boundary.helmholtz.adjoint_double_layer(space, space, space, k)
     operator = (0.5 * identity + adjoint) if interior else (-0.5 * identity + adjoint)
     rhs = api.GridFunction(space, coefficients=np.asarray(boundary_value, dtype=complex))
-    sigma, _info = api.gmres(operator, rhs, tol=1e-8)
+    sigma = _solve_linear(api, operator, rhs, space)
     return api, space, sigma
 
 
@@ -137,6 +204,26 @@ def _exterior_drive(mesh, frequency: float, rho: float, volume_velocity: float,
     return _tag_values(mesh, values)
 
 
+def exterior_response(mesh, *, frequency: float, c: float, rho: float,
+                      points, volume_velocity: float = 1.0,
+                      throat: str = THROAT) -> tuple:
+    """Throat impedance and pressure at ``points`` from the SAME boundary solve.
+
+    The validation harness needs both at every frequency; solving twice would
+    double hours of compute for identical numbers.
+    """
+    k = 2.0 * math.pi * float(frequency) / float(c)
+    g = _exterior_drive(mesh, frequency, rho, volume_velocity, throat)
+    _api_, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
+    ids, _area = _throat_patch(mesh, throat)
+    nodes = np.asarray(mesh.nodes, dtype=float)
+    p_throat = _potential(space, sigma, nodes[ids], k)
+    p_points = _potential(space, sigma, np.asarray(points, dtype=float).reshape(-1, 3), k)
+    z = complex(np.conjugate(np.mean(p_throat))) / float(volume_velocity)
+    return z, np.conjugate(p_points) / float(volume_velocity)
+
+
+
 def exterior_throat_impedance(mesh, *, frequency: float, c: float, rho: float,
                               volume_velocity: float = 1.0,
                               throat: str = THROAT) -> complex:
@@ -145,23 +232,19 @@ def exterior_throat_impedance(mesh, *, frequency: float, c: float, rho: float,
     The bore is part of the exterior domain; the throat disk is the driven
     Neumann patch and the mouth is open.  Returned in HornFlow's convention.
     """
-    k = 2.0 * math.pi * float(frequency) / float(c)
-    g = _exterior_drive(mesh, frequency, rho, volume_velocity, throat)
-    api, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
     ids, _area = _throat_patch(mesh, throat)
     nodes = np.asarray(mesh.nodes, dtype=float)
-    p = _potential(space, sigma, nodes[ids], k)
-    return complex(np.conjugate(np.mean(p)) / float(volume_velocity))
+    z, _p = exterior_response(mesh, frequency=frequency, c=c, rho=rho, points=nodes[ids],
+                              volume_velocity=volume_velocity, throat=throat)
+    return z
 
 
 def exterior_field(mesh, *, frequency: float, c: float, rho: float,
                    volume_velocity: float = 1.0, points, throat: str = THROAT) -> np.ndarray:
     """Pressure per unit throat volume velocity at ``points`` (HornFlow)."""
-    k = 2.0 * math.pi * float(frequency) / float(c)
-    g = _exterior_drive(mesh, frequency, rho, volume_velocity, throat)
-    _api_, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
-    p = _potential(space, sigma, np.asarray(points, dtype=float), k)
-    return np.conjugate(p) / float(volume_velocity)
+    _z, p = exterior_response(mesh, frequency=frequency, c=c, rho=rho, points=points,
+                              volume_velocity=volume_velocity, throat=throat)
+    return p
 
 
 def interior_throat_impedance(mesh, *, frequency: float, c: float, rho: float,

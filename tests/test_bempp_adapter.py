@@ -83,6 +83,27 @@ def test_grid_and_fingerprint_follow_the_surface():
     assert 0.0 < fp["max_edge_over_lambda"] < 1.0
 
 
+def test_the_linear_solve_is_dense_lu_up_to_eight_thousand_unknowns():
+    """A small system gets the direct solve; a big one gets GMRES."""
+    assert adapter.solve_strategy(642) == "dense LU"
+    assert adapter.solve_strategy(8000) == "dense LU"
+    assert adapter.solve_strategy(8001) == "GMRES"
+
+
+def test_one_response_call_equals_the_two_single_purpose_ones():
+    """The harness gets the impedance and the field from one solve; they must agree."""
+    sphere = _sphere(0.3, subdivisions=2)
+    points = np.array([[0.0, 0.0, 1.6]])
+    z_together, p_together = adapter.exterior_response(
+        sphere, frequency=60.0, c=C, rho=RHO, points=points, throat="wall")
+    z_alone = adapter.exterior_throat_impedance(
+        sphere, frequency=60.0, c=C, rho=RHO, throat="wall")
+    p_alone = adapter.exterior_field(
+        sphere, frequency=60.0, c=C, rho=RHO, points=points, throat="wall")
+    assert z_together == pytest.approx(z_alone, rel=1e-9)
+    assert p_together[0] == pytest.approx(p_alone[0], rel=1e-9)
+
+
 def test_interior_cavity_solves_the_driven_sphere():
     """The cavity half of the interface: a closed sphere driven uniformly.
 

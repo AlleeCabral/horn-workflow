@@ -12,6 +12,7 @@ import math
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,14 +49,120 @@ def test_the_verdict_reads_the_best_row_against_d1():
     assert "outside the" in bem_validate.verdict([{"db": 3.0}, {"db": 2.4}])
 
 
+def test_the_reference_curve_is_the_akabak_export():
+    freq, spl = bem_validate.reference("Rad1_23Sept26", "Mic1")
+
+    assert len(freq) == 24
+    assert freq[0] == pytest.approx(60.0)
+    assert spl[0] == pytest.approx(87.73, abs=0.01)
+
+
+def test_the_solver_check_puts_the_three_channels_on_the_akabak_grid():
+    def measure(frequency):
+        return 5104, 1.0, 5000.0 + 0.0j, 2.0e-6 + 0.0j      # |Z| and 1 Pa per m3/s
+
+    def finish(z_throat, p_per_volume_velocity):
+        return {"spl_db": np.full(len(z_throat), 87.0),
+                "excursion": np.full(len(z_throat), 0.0007)}
+
+    result = bem_validate.solver_check(measure=measure, finish=finish)
+
+    assert len(result["rows"]["z_db"]) == 24
+    assert set(result["rows"]) == {"z_db", "spl_db", "excursion_db"}
+    assert set(result["worst"]) == {"z_db", "spl_db", "excursion_db"}
+    assert set(result["controls"]) == set(bem_validate.CONTROLS)
+
+
+def test_the_solver_check_passes_at_two_decibels_and_fails_beyond_it():
+    inside = {"z_db": 1.2, "spl_db": -1.8, "excursion_db": 0.4}
+    outside = {"z_db": 1.2, "spl_db": 2.4, "excursion_db": 0.4}
+
+    assert bem_validate.solver_verdict(inside)["passed"]
+    assert not bem_validate.solver_verdict(outside)["passed"]
+
+
+def test_a_wrong_reference_must_fail_the_negative_controls():
+    worst = {"z_db": 0.0, "spl_db": 36.9, "excursion_db": 36.9}
+    control = bem_validate.control_verdict("Jbl1200B_horn_19Sept26", worst)
+
+    assert control["failed"]                      # the check must reject it
+    assert not bem_validate.control_verdict(
+        "Jbl1200B_horn_19Sept26", {"spl_db": 0.3, "excursion_db": 0.2})["failed"]
+
+
+def test_the_pipe_resonances_carry_the_open_end_correction():
+    first, second, third = bem_validate.pipe_resonances(count=3)
+
+    radius = math.sqrt(bem_validate.PIPE_AREA / math.pi)
+    effective = bem_validate.PIPE_LENGTH + 0.6 * radius
+
+    assert first == pytest.approx(343.0 / (4.0 * effective))
+    assert second == pytest.approx(3.0 * first)
+    assert third == pytest.approx(5.0 * first)
+    assert first == pytest.approx(54.4, abs=0.2)
+
+
+def test_the_uniform_pipe_peak_is_within_three_percent():
+    """The oracle: a plain closed-open tube must resonate where the analytic says.
+
+    Three solves, one at the 0.6 r prediction and one either side of the 3 percent
+    band. It passes since the body mesh was closed with both rims (2026-12-02);
+    on the open-annulus body the peak sat 3 percent below this band.
+    """
+    first = bem_validate.pipe_resonances(count=1)[0]
+
+    result = bem_validate.pipe_peak_within(first, tolerance=0.03)
+
+    assert result["within"], result
+
+
+def test_the_mic_point_is_the_akabak_point():
+    """Rad1_23Sept26 puts Mic1 at (0, 0, 2.499 m); the mouth end is at 1.499 m."""
+    point = bem_validate._mic_point()
+
+    assert point[0] == pytest.approx(0.0, abs=1e-9)
+    assert point[1] == pytest.approx(0.0, abs=1e-9)
+    assert point[2] == pytest.approx(2.499, abs=1e-3)
+
+
+def test_the_pipe_length_ignores_the_driven_cap_behind_the_throat():
+    """The bore is measured from the driven face, not from the cap's back."""
+    body = bem_validate.pipe_mesh(k=2, stations=4)
+    cavity = bem_validate.pipe_cavity_mesh(k=2, stations=4)
+
+    assert bem_validate.pipe_length_from_mesh(body) == pytest.approx(1.499, abs=1e-3)
+    assert bem_validate.pipe_length_from_mesh(cavity) == pytest.approx(1.499, abs=1e-6)
+
+
+def test_stage_a_is_the_two_driver_free_channels():
+    def measure(frequency):
+        return 5104, 1.0, 5000.0 + 0.0j, 51.6 + 0.0j
+
+    result = bem_validate.stage_a([60.0], measure=measure)
+    row = result["rows"][0]
+
+    # AKABAK at 60 Hz: |RadImp1| = 5157 and p/q = 20 uPa * 10^(87.73/20) * sqrt(2) / 0.0133
+    assert row["z_ref"] == pytest.approx(5157.4, rel=1e-3)
+    assert row["pq_ref"] == pytest.approx(51.6, rel=2e-2)
+    assert row["z_db"] == pytest.approx(20.0 * math.log10(5000.0 / 5157.4), abs=1e-3)
+    assert set(result["worst"]) == {"z_db", "pq_db"}
+
+
+def test_the_excursion_channel_converts_rms_to_akabak_peak():
+    freq = np.array([60.0])
+    data = {"z": np.array([5000.0 + 0.0j]), "spl_db": np.array([87.73]),
+            "excursion": np.array([0.000669 / math.sqrt(2.0)])}
+
+    rows = bem_validate.channels(freq, data, bem_validate.REFERENCE)
+
+    assert rows["excursion_db"][0][1] == pytest.approx(0.0, abs=0.02)
+
+
 def test_wall_sensitivity_reports_both_differences():
-    def measure(frequency, sides, wall):
-        return 100, 0.0, complex(wall, 0.0)          # |Z| follows the wall
+    def pair(frequency, sides, wall):
+        return 100, 0.0, complex(wall, 0.0), 1.0 + 0.0j   # |Z| follows the wall
 
-    def field(frequency, sides, wall):
-        return 1.0 + 0.0j                            # the SPL does not move
-
-    rows = bem_validate.wall_sensitivity([60.0], measure=measure, field=field)
+    rows = bem_validate.wall_sensitivity([60.0], pair=pair)
 
     assert rows[0]["frequency"] == 60.0
     assert rows[0]["impedance_db"] == pytest.approx(20.0 * math.log10(120.0 / 80.0))

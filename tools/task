@@ -139,8 +139,10 @@ def jira_helper() -> list[str]:
     found = shutil.which("jira")
     if found:
         return [found]
-    # `.superpowers/` is local scratch: it is beside the task worktree, not inside it.
-    for root in (Path(__file__).resolve().parents[1], primary_root()):
+    # `.superpowers/` is local scratch: it is beside the task worktree, not inside it,
+    # so the primary worktree is asked first. Asking the copy of the tool first would
+    # let a checkout of this repository shadow the owner's scratch helper.
+    for root in (primary_root(), Path(__file__).resolve().parents[1]):
         local = root / ".superpowers/sdd/phase0/jira.py"
         if local.exists():
             return [sys.executable, str(local)]
