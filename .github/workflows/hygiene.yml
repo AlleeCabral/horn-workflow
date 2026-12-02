@@ -26,7 +26,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh pr list --state all --limit 200 --json number,title,state,merged,headRefName,createdAt > prs.json
+          gh pr list --state all --limit 200 --json number,title,state,mergedAt,headRefName,createdAt > prs.json
           gh api repos/${{ github.repository }}/branches --paginate > branches.json
           python3 - <<'PY'
           import json

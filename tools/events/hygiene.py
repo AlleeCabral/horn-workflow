@@ -46,7 +46,7 @@ def report(data: dict, *, now: datetime | None = None) -> str:
     branches = list(data.get("branches") or [])
     issues = dict(data.get("issues") or {})
     open_prs = [pr for pr in prs if str(pr.get("state") or "OPEN") == "OPEN"]
-    merged = [pr for pr in prs if pr.get("merged") or pr.get("state") == "MERGED"]
+    merged = [pr for pr in prs if pr.get("merged") or pr.get("mergedAt") or pr.get("state") == "MERGED"]
     old = [pr for pr in open_prs if _age_days(pr.get("createdAt"), now) > OLD_DAYS]
     stale = [b for b in branches
              if any(pr.get("headRefName") == b.get("name") for pr in merged)]
@@ -74,7 +74,7 @@ def plan(data: dict, *, now: datetime | None = None) -> dict:
     prs = list(data.get("prs") or [])
     branches = list(data.get("branches") or [])
     issues = dict(data.get("issues") or {})
-    merged = [pr for pr in prs if pr.get("merged") or pr.get("state") == "MERGED"]
+    merged = [pr for pr in prs if pr.get("merged") or pr.get("mergedAt") or pr.get("state") == "MERGED"]
     stale = [b.get("name") for b in branches
              if any(pr.get("headRefName") == b.get("name") for pr in merged)]
     move = set()
@@ -199,7 +199,7 @@ def main_from_file(path: Path, *, fix: bool, env=None) -> int:
         "prs": [], "branches": []}
     keys = set()
     for pr in data.get("prs") or []:
-        if pr.get("merged") or pr.get("state") == "MERGED":
+        if pr.get("merged") or pr.get("mergedAt") or pr.get("state") == "MERGED":
             found = re.search(r"HORN-\d+", f"{pr.get('title') or ''} "
                               f"{pr.get('headRefName') or ''}")
             if found:

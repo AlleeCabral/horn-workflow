@@ -658,7 +658,7 @@ def cmd_hygiene(args: list[str]) -> int:
         data = Path(tmp) / "hygiene-data.json"
         for args_list, target in (
                 (["pr", "list", "--state", "all", "--limit", "200", "--json",
-                  "number,title,state,merged,headRefName,createdAt"], prs),
+                  "number,title,state,mergedAt,headRefName,createdAt"], prs),
                 (["api", f"repos/{slug()}/branches", "--paginate"], branches)):
             done = _run(["gh", *args_list], cwd=here, env=check_env(here))
             if done.returncode != 0:
