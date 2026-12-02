@@ -81,7 +81,9 @@ def plan(data: dict, *, now: datetime | None = None) -> dict:
     for pr in merged:
         text = f"{pr.get('title') or ''} {pr.get('headRefName') or ''}"
         found = re.search(r"HORN-\d+", text)
-        if found and str(issues.get(found.group(0), "")).lower() != DONE.lower():
+        status = issues.get(found.group(0)) if found else None
+        # no Jira data (a missing secret) is not "not Done": it moves nothing
+        if found and status and str(status).lower() != DONE.lower():
             move.add(found.group(0))
     open_prs = [pr for pr in prs if str(pr.get("state") or "OPEN") == "OPEN"]
     old = [pr.get("number") for pr in open_prs
@@ -144,6 +146,11 @@ def _jira_move(key: str, status: str) -> None:
 
     import jira_sync
 
+    missing = next((name for name in jira_sync.SECRETS
+                    if not str(os.environ.get(name) or "").strip()), None)
+    if missing:
+        print(f"skipped: secret {missing} not set")
+        return
     jira_sync.move(urllib.request.urlopen, os.environ, key, status)
 
 
