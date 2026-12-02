@@ -310,6 +310,68 @@ def _pipe_solve(frequency: float, mesh=None) -> complex:
                                              c=C_AIR, rho=RHO_AIR)
 
 
+def pipe_cavity_mesh(k: int = 5, stations: int = 32, radius: float = PIPE_RADIUS,
+                    length: float = PIPE_LENGTH):
+    """A closed pipe: rigid tube, piston cap at one end, rigid lid at the other.
+
+    Tag 1 is the driven piston face, tag 2 everything rigid. The problem is an
+    interior one (a closed cavity), so it has no end correction at all: its first
+    |Z| peak is c / 2L by construction, which is what splits an error at the throat
+    end from an error at the mouth.
+    """
+    from .mesh import SurfaceMesh
+
+    n = 4 * int(k)
+    z = np.linspace(0.0, float(length), int(stations))
+    angle = np.linspace(0.0, 2.0 * np.pi, n, endpoint=False)
+    ring = np.column_stack([radius * np.cos(angle), radius * np.sin(angle)])
+    nodes = [(float(x), float(y), float(zz)) for zz in z for x, y in ring]
+    centre_low = len(nodes)
+    nodes.append((0.0, 0.0, 0.0))
+    centre_high = len(nodes)
+    nodes.append((0.0, 0.0, float(length)))
+    tris = []
+    for i in range(len(z) - 1):
+        for a in range(n):
+            b = (a + 1) % n
+            i0, i1 = i * n + a, i * n + b
+            j0, j1 = (i + 1) * n + a, (i + 1) * n + b
+            tris.append((i0, j1, j0, 2))
+            tris.append((i0, i1, j1, 2))
+    for a in range(n):
+        b = (a + 1) % n
+        tris.append((centre_low, b, a, 1))                       # piston, outward -z
+        tris.append((centre_high, (len(z) - 1) * n + a, (len(z) - 1) * n + b, 2))
+    m = SurfaceMesh()
+    m.nodes, m.tris = nodes, tris
+    m.physical = {1: "throat", 2: "wall"}
+    m.meta = {"kind": "closed-pipe", "length_m": float(length),
+              "radius_m": float(radius), "rings": n, "stations": int(stations)}
+    return m
+
+
+def closed_pipe_impedance(frequency: float, *, mesh=None, probe_m: float = 0.01,
+                          length: float = PIPE_LENGTH) -> complex:
+    """Throat impedance of the closed cavity, probe just inside the piston face."""
+    from .physics.solvers import bempp as adapter
+
+    built = mesh if mesh is not None else pipe_cavity_mesh()
+    probe = np.array([[0.0, 0.0, float(probe_m)]])
+    return complex(adapter.interior_throat_impedance(built, frequency=float(frequency),
+                                                     c=C_AIR, rho=RHO_AIR, probe=probe))
+
+
+def closed_pipe_peak(start: float, stop: float, step: float, *, k: int = 5,
+                     stations: int = 32) -> dict:
+    """Sweep and fit the first |Z| peak of the closed pipe (c / 2L expected)."""
+    built = pipe_cavity_mesh(k=k, stations=stations)
+    result = pipe_peak(start, stop, step,
+                       solve=lambda f: closed_pipe_impedance(f, mesh=built))
+    result["expected"] = C_AIR / (2.0 * pipe_length_from_mesh(built))
+    result["length"] = pipe_length_from_mesh(built)
+    return result
+
+
 def pipe_length_from_mesh(mesh) -> float:
     """Piston face to lip face, measured on the mesh nodes."""
     z = np.asarray(mesh.nodes, dtype=float)[:, 2]
@@ -615,6 +677,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pipe-peak", nargs=3, type=float,
                         metavar=("START", "STOP", "STEP"),
                         help="sweep and fit the pipe resonance")
+    parser.add_argument("--closed-pipe", nargs=3, type=float,
+                        metavar=("START", "STOP", "STEP"),
+                        help="closed pipe: the c/2L split")
     parser.add_argument("--pipe-stations", type=int, default=16)
     parser.add_argument("--lip-mm", type=float, default=WALLS_MM[0])
     parser.add_argument("--pipe-sweep", nargs=3, type=float,
@@ -636,7 +701,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not (args.convergence or args.wall_sensitivity or args.solver_check
             or args.stage_a
-            or args.triangulation or args.pipe_sweep or args.pipe_peak):
+            or args.triangulation or args.pipe_sweep or args.pipe_peak
+            or args.closed_pipe):
         parser.error("choose --convergence, --wall-sensitivity, --solver-check or "
                          "--stage-a")
 
@@ -671,6 +737,17 @@ def main(argv: list[str] | None = None) -> int:
         return measured
 
     sides = [int(n) for n in args.sides.split(",") if n.strip()][0]
+    if args.closed_pipe:
+        result = closed_pipe_peak(*args.closed_pipe, k=sides,
+                                  stations=args.pipe_stations)
+        print(f"closed pipe: {len(pipe_cavity_mesh(k=sides, stations=args.pipe_stations).tris)} "
+              f"triangles, length {result['length']:.4f} m, "
+              f"c/2L {result['expected']:.2f} Hz", flush=True)
+        for f_hz, magnitude in result["points"]:
+            print(f"{f_hz:8.2f} Hz  |Z| {magnitude:12.1f}", flush=True)
+        print(f"peak {result['peak']:.2f} Hz (grid {result['at_grid']:.2f}) "
+              f"against c/2L {result['expected']:.2f} Hz: "
+              f"{100.0 * (result['peak'] - result['expected']) / result['expected']:+.2f} percent")
     if args.pipe_peak:
         built = _pipe_built(sides, args.lip_mm, args.pipe_stations)
         length = pipe_length_from_mesh(built)

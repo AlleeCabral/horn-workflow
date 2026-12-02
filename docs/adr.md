@@ -518,6 +518,20 @@ rho = 1.205 kg/m3, so the length and the medium are not the explanation.
 | rings 20, 16 stations | 52.26 Hz | 1.09 | 0.693 |
 | rings 20, 32 stations | 52.63 Hz | 1.00 | 0.693 |
 
+**The closed-closed split (2026-12-01).** The same pipe, 1.499 m, piston cap at one end
+and a rigid lid at the other, so the problem is an interior one with no end correction
+whatever: the first |Z| peak must be c/2L = 114.41 Hz. Rings 20, 32 stations, 1280
+triangles, watertight, signed volume 0.078284 m3 against 0.078281 analytic. A 0.5 Hz
+sweep from 111 to 118 Hz, parabola fit: **peak 114.91 Hz, +0.44 percent**, inside the
+0.5 percent that says the length is right at the throat end. **The extra length is at
+the open mouth, not at the piston or the back plate.**
+
+The first attempt at this measurement was void and the cause was in the harness: the
+cavity builder's tube triangles were wound against its caps, so the signed volume came
+out 0.026 m3 instead of 0.0796 and the interior solve returned a smooth, non-resonant
+impedance. Flipping the tube winding fixed it. The exterior body mesh the open-pipe
+numbers come from is built by meshbuild and was not affected.
+
 **Reading: not a pass yet, and not the "keeps falling" mode.** The peak hovers between
 52.3 and 53.0 Hz instead of falling monotonically, and it sits at or just below the lower
 edge of the band; but delta/a is 0.24 to 0.40 above the finite-lip prediction on every
