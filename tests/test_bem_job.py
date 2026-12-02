@@ -148,6 +148,45 @@ def test_validate_carries_the_stage_a_table_and_the_wall_sensitivity(tmp_path, m
     assert summary["result"]["wall_sensitivity"]["80_against_160"][0]["spl_db"] == 0.2
 
 
+def test_the_summary_records_the_commit_it_measured(tmp_path, monkeypatch):
+    """A number without the commit it was measured on cannot be placed."""
+    monkeypatch.setattr(bem_job, "_measured_sha", lambda: "abc123def456")
+
+    assert bem_job.main("convergence", tmp_path,
+                        table={"convergence": lambda: {"elements": [1],
+                                                       "frequencies": [],
+                                                       "result": {}}}) == 0
+
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["measured_sha"] == "abc123def456"
+
+
+def test_remote_dispatches_from_the_ref_it_measures():
+    """`--ref` on the dispatch is what makes the run's head branch the measured one."""
+    gh = _Gh([{"databaseId": 7, "status": "completed", "conclusion": "success"}])
+
+    code = bem_job.remote("validate", ref="fix/HORN-142-bem-solid-plug", gh=gh,
+                          env={}, out_dir=Path("/tmp/x"),
+                          sleep=lambda seconds: None)
+
+    assert code == 0
+    assert gh.calls[0] == ["workflow", "run", "bem.yml",
+                           "--ref", "fix/HORN-142-bem-solid-plug",
+                           "-f", "command=validate",
+                           "-f", "ref=fix/HORN-142-bem-solid-plug"]
+
+
+def test_remote_dispatches_from_main_by_default():
+    gh = _Gh([{"databaseId": 7, "status": "completed", "conclusion": "success"}])
+
+    bem_job.remote("validate", gh=gh, env={}, out_dir=Path("/tmp/x"),
+                   sleep=lambda seconds: None)
+
+    assert gh.calls[0][:4] == ["workflow", "run", "bem.yml", "--ref"]
+    assert gh.calls[0][4] == "main"
+    assert "ref=" not in " ".join(gh.calls[0])
+
+
 def test_the_irregular_command_is_the_pipe_oracle_at_both_levels(tmp_path, monkeypatch):
     """`irregular` is the oracle the review measured: 20 x 32 and 32 x 64 against 53.96."""
     import hornflow.bem_validate as bv

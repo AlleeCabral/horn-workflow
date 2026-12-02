@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -126,6 +127,18 @@ def _step_summary(summary: dict, env) -> None:
         pass
 
 
+def _measured_sha() -> str:
+    """The commit this job checked out: the code its numbers belong to.
+
+    ``GITHUB_SHA`` is the ref the workflow was dispatched from, which is ``main``
+    even when the job then checks out a branch; only the checkout knows what it
+    measured.  A number without this is a number nobody can place.
+    """
+    done = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
+                          capture_output=True, text=True)
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
 def main(command: str, out: Path, *, table=None, env=None) -> int:
     """Run one command, write ``summary.json`` and the job summary. 0 or non-zero."""
     env = dict(os.environ if env is None else env)
@@ -146,6 +159,7 @@ def main(command: str, out: Path, *, table=None, env=None) -> int:
         print(f"bem_job: {command} failed: {exc}", file=sys.stderr)
     summary = {"command": command,
                "ref": str(env.get("GITHUB_SHA") or env.get("GITHUB_REF_NAME") or ""),
+               "measured_sha": _measured_sha(),
                "elements": list(data.get("elements") or []),
                "frequencies": list(data.get("frequencies") or []),
                "wall_s": round(time.time() - started, 1),
@@ -154,7 +168,8 @@ def main(command: str, out: Path, *, table=None, env=None) -> int:
                                       encoding="utf-8")
     _step_summary(summary, env)
     print(f"bem_job: {command} {summary['wall_s']} s, "
-          f"{len(summary['frequencies'])} frequencies")
+          f"{len(summary['frequencies'])} frequencies, measured on "
+          f"{summary['measured_sha'][:9] or '(unknown commit)'}")
     return status
 
 
@@ -168,7 +183,10 @@ def remote(command: str, *, ref: str | None = None, gh=None, env=None,
               + ", ".join(COMMANDS), file=sys.stderr)
         return 2
     gh = gh or _gh_cli
-    args = ["workflow", "run", "bem.yml", "-f", f"command={command}"]
+    # The run is dispatched FROM the ref under measure, so its head branch names the
+    # code the numbers belong to; the input makes the job check that ref out too.
+    args = ["workflow", "run", "bem.yml", "--ref", ref or "main",
+            "-f", f"command={command}"]
     if ref:
         args += ["-f", f"ref={ref}"]
     code, _out, err = gh(args)

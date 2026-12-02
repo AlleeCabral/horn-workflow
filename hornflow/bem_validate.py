@@ -450,24 +450,33 @@ def pipe_peak_within(frequency: float, *, tolerance: float = 0.03,
             "within": bool(centre > low and centre > high)}
 
 
-def pipe_oracle(start: float = 52.0, stop: float = 58.0, step: float = 0.5,
-                levels=((5, 32), (8, 64)), tolerance: float = 0.03) -> dict:
+PIPE_ORACLE_LEVELS = ({"k": 5, "stations": 32, "step": 0.5},
+                      {"k": 8, "stations": 64, "step": 1.0})
+
+
+def pipe_oracle(start: float = 52.0, stop: float = 58.0, levels=PIPE_ORACLE_LEVELS,
+                tolerance: float = 0.03) -> dict:
     """The pipe oracle on the mesh levels the review measured (HORN-142).
 
-    ``levels`` are (k, stations), so 5 is the 20-segment ring and 8 the 32-segment
-    one.  The reference is the finite-lip (Dalmont) prediction for the pipe's 80 mm
-    acoustic wall, 53.96 Hz; the band is 3 percent around it.
+    ``levels`` are dicts of ``k`` (segments per ring / 4, so 5 is the 20-segment
+    ring), ``stations`` and the sweep ``step``.  The step is coarser on 32 x 64
+    because one solve there assembles sixteen times the pairs of 20 x 32, and the
+    job that runs it has a 120-minute timeout.  The reference is the finite-lip
+    (Dalmont) prediction for the pipe's 80 mm acoustic wall, 53.96 Hz; the band is
+    3 percent around it.
     """
     radius = math.sqrt(PIPE_AREA / math.pi)
     delta = end_correction_prediction(WALLS_MM[0]) * radius
     expected = C_AIR / (4.0 * (PIPE_LENGTH + delta))
     rows = []
-    for k, stations in levels:
-        out = pipe_peak(start, stop, step, k=int(k), stations=int(stations))
+    for level in levels:
+        out = pipe_peak(start, stop, float(level.get("step", 0.5)),
+                        k=int(level["k"]), stations=int(level["stations"]))
         peak = float(out["peak"])
         rows.append({"sides_per_ring": int(out["sides_per_ring"]),
                      "stations": int(out["stations"]),
                      "elements": int(out["elements"]),
+                     "step_hz": float(level.get("step", 0.5)),
                      "peak_hz": round(peak, 2),
                      "at_grid_hz": round(float(out["at_grid"]), 2),
                      "magnitude": round(float(out["magnitude"])),
