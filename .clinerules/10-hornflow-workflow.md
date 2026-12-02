@@ -45,6 +45,8 @@ Three layers, no duplicates:
   request. `tools/check.sh` stays the manual full check for the owner and for the phase end
   on `main`; `tools/task ci-log <pr>` prints the failing test ids and the log tail from a
   red CI run.
+- Long runs get one background watcher, started once: `setsid nohup sh -c 'gh run watch <id> --exit-status > /tmp/hfl/watch_<id>.log 2>&1; echo "EXIT $?" >> /tmp/hfl/watch_<id>.log' < /dev/null > /dev/null 2>&1 &`.
+- Then work the next step that does not depend on it, and read `tail -3 /tmp/hfl/watch_<id>.log` between steps: `EXIT 0` is green, any other EXIT is `tools/task ci-log <pr>`. Never send the same poll twice in a row.
 - Python 3.12 only (decision D13): `.venv/bin/python3`, never the system interpreter.
   Reports are at most 10 lines.
 - The guard enforces what used to be prose (`tools/events/agent_guard.py`): the raw
