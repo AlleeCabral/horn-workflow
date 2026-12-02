@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 
 import numpy as np
 
@@ -139,19 +140,50 @@ def _element_values(mesh, values: dict) -> np.ndarray:
     return coeff
 
 
-LU_MAX_UNKNOWNS = 8000
+LU_MAX_UNKNOWNS = 20000
+# A dense complex matrix costs 16 bytes per entry and the solve holds about two
+# copies, so an unknown buys 40 bytes of memory: mem / 40 = 0.4 * mem / 16, the
+# share of the machine the factorisation may take.
+BYTES_PER_UNKNOWN = 40
 
 
-def solve_strategy(unknowns: int) -> str:
-    """Dense LU up to ``LU_MAX_UNKNOWNS``, GMRES above it; in DP0 unknowns.
+def machine_memory() -> int:
+    """The memory this machine reports, in bytes; 0 when the system will not say."""
+    try:
+        return int(os.sysconf("SC_PAGE_SIZE")) * int(os.sysconf("SC_PHYS_PAGES"))
+    except (AttributeError, OSError, ValueError):
+        return 0
 
-    LU is direct: no tolerance, no stagnation, the same answer every run. Its
-    cost is O(n^3) in time and O(n^2) in memory, and 8 000 unknowns (about a
-    1 GB factorisation) is where that stops fitting a laptop. DP0 has one
-    unknown per element, so the count is the element count and a mesh that was
-    cheap in P1 is not necessarily cheap here.
+
+def lu_max_unknowns(mem_bytes: int) -> int:
+    """Dense LU up to the unknown count this machine can hold, capped at 20 000.
+
+    floor(sqrt(0.4 * mem / 16)), never above ``LU_MAX_UNKNOWNS``: a 16 GB runner
+    reaches the cap at 20 724 unknowns and an 8 GB laptop holds 14 654.
     """
-    return "dense LU" if int(unknowns) <= LU_MAX_UNKNOWNS else "GMRES"
+    return min(LU_MAX_UNKNOWNS, math.isqrt(max(0, int(mem_bytes)) // BYTES_PER_UNKNOWN))
+
+
+def solve_strategy(unknowns: int, mem_bytes: int | None = None) -> str:
+    """Dense LU while the factorisation fits this machine, GMRES above it.
+
+    LU is direct: no tolerance, no stagnation, the same answer every run, and it
+    is the faster of the two near a resonance, where GMRES stalls.  Its cost is
+    O(n^3) in time and O(n^2) in memory, so the threshold is the machine's own
+    memory and not a constant: a laptop and a 16 GB runner do not stop in the
+    same place.  DP0 has one unknown per element, so the count is the element
+    count.
+    """
+    limit = lu_max_unknowns(machine_memory() if mem_bytes is None else mem_bytes)
+    return "dense LU" if int(unknowns) <= limit else "GMRES"
+
+
+LAST_SOLVE: dict = {}
+
+
+def last_solve() -> dict:
+    """What the most recent solve chose, so a job can record its own provenance."""
+    return dict(LAST_SOLVE)
 
 
 def _log(text: str) -> None:
@@ -163,8 +195,11 @@ def _solve_linear(api, operator, rhs, space):
     """The one place the linear solve is chosen, so a run records which it got."""
     unknowns = int(space.global_dof_count)
     strategy = solve_strategy(unknowns)
-    _log(f"{unknowns} unknowns ({SPACE}{DEGREE}), quadrature {QUADRATURE_ORDER}, "
-         f"{strategy}")
+    LAST_SOLVE.update({"unknowns": unknowns, "method": strategy,
+                       "space": f"{SPACE}{DEGREE}", "quadrature": QUADRATURE_ORDER,
+                       "lu_max_unknowns": lu_max_unknowns(machine_memory())})
+    _log(f"{unknowns} unknowns, {strategy} ({SPACE}{DEGREE}, "
+         f"quadrature {QUADRATURE_ORDER})")
     if strategy == "dense LU":
         return api.linalg.lu(operator, rhs)
     sigma, _info = api.gmres(operator, rhs, tol=1e-8)

@@ -607,13 +607,17 @@ the same code, from a 0.5 Hz sweep in `/tmp/hfl/pipe_sweep.log` (source: laptop,
 so the peak moves toward the prediction as the mesh refines. The welded-membrane body
 on P1 with quadrature 4 read 55.86 Hz, +3.5 percent, outside the band.
 
-**Dense LU below 8 000 unknowns, GMRES above, counted in DP0 unknowns.** `bempp.solve_strategy`
-picks the linear solve from the unknown count and every solve prints the choice (`bempp: 792
-unknowns (DP0), quadrature 8, dense LU`). LU is direct, gives the same answer on every run, and
-costs O(n^3) time and O(n^2) memory; above about 8 000 unknowns the factorisation stops fitting.
-DP0 has one unknown per element, so the count is the element count and a mesh that was cheap in
-P1 is not cheap here: 20 x 32 is 2 600 unknowns and 32 x 64 is over 10 000, which is why the
-second level runs GMRES and a coarser sweep step.
+**Dense LU as far as the machine's memory allows, GMRES above, counted in DP0 unknowns.**
+`bempp.solve_strategy` picks the linear solve from the unknown count and the memory the machine
+reports (`os.sysconf`), and every solve prints and records the choice (`bempp: 10 400 unknowns,
+dense LU (DP0, quadrature 8)`). A dense complex matrix costs 16 bytes per entry and the solve
+holds about two copies, so the factorisation may take 0.4 of the memory: the limit is
+`min(20 000, floor(sqrt(0.4 * mem / 16)))`, which is 20 000 on the 16 GB runner and 14 654 on an
+8 GB laptop. LU is direct, gives the same answer on every run, and is the faster of the two near a
+resonance, where GMRES stalls. DP0 has one unknown per element, so the count is the element count
+and a mesh that was cheap in P1 is not cheap here: 20 x 32 is 10 400 unknowns and 32 x 64 is
+33 024, so the second level runs GMRES on the runner and both are recorded per frequency in the
+bem summaries.
 
 **The reruns on the fixed body (2026-12-02, HORN-142).** `tools/task remote` runs each measurement
 on GitHub from the branch under test, and every `summary.json` carries `measured_sha`, the commit
