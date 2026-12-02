@@ -46,6 +46,15 @@ def _view():
             },
         },
     }
+    state["validation"]["field"] = {
+        "available": True, "case": "ground", "badge": "3-D BEM, not validated",
+        "frequencies_hz": [63.0, 200.0], "frequency_hz": 63.0, "radius_m": 3.0,
+        "angles_deg": [0.0, 120.0, 240.0],
+        "mouth": {"shape": [2, 2], "spl_db": [[100.0, 101.0, 102.0, 103.0]] * 2,
+                  "min_db": 100.0, "max_db": 110.0},
+        "horizontal": [[100.0, 103.0, 99.0]] * 2,
+        "vertical": [[101.0, 104.0, 98.0]] * 2,
+        "n_elements": 2848, "max_edge_over_lambda": 0.35}
     return V.build_view(state, now=FIXED_NOW)
 
 
@@ -67,3 +76,17 @@ def test_a_run_without_the_comparison_draws_no_block(tmp_path):
     _skip_without_browser()
     dom = _dom(_render(tmp_path, V.first_run_view(now=FIXED_NOW)), tab="results")
     assert 'data-ground="comparison"' not in dom
+
+
+def test_the_results_tab_prints_the_field_key_and_both_polars(tmp_path):
+    """3.10: the key, the badge and two polar plots, all from `view.field`."""
+    _skip_without_browser()
+    dom = _dom(_render(tmp_path, _view()), tab="results")
+    assert 'data-field="map"' in dom
+    assert 'data-field="legend"' in dom
+    assert dom.count('class="heat-swatch ') == 5
+    assert 'data-polar="horizontal"' in dom
+    assert 'data-polar="vertical"' in dom
+    assert dom.count('class="polar-series"') == 4          # two curves per plot
+    assert "Colours and curves are the 3-D field" in dom
+    assert "3-D BEM, not validated" in dom

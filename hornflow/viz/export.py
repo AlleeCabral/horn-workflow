@@ -13,8 +13,12 @@ from . import gltf
 _VIEWER_DIR = Path(__file__).resolve().parent / "viewer"
 
 
-def build_scene_parts(candidate) -> list:
-    """Parts for one folded candidate: duct, centreline, stations, throat, mouth."""
+def build_scene_parts(candidate, field=None) -> list:
+    """Parts for one folded candidate: duct, centreline, stations, throat, mouth.
+
+    ``field`` (task 3.10) adds the coloured mouth plane: the 3-D field's level at
+    a grid of points, as a mesh with per-vertex colours (COLOR_0).
+    """
     parts = []
     cavity = meshbuild.cavity_mesh(candidate, k=4)
     parts.append(gltf.part_mesh(cavity, color=(0.72, 0.76, 0.84, 1.0), name="duct"))
@@ -26,7 +30,51 @@ def build_scene_parts(candidate) -> list:
                                   color=(0.2, 1.0, 0.35, 1.0), name="throat"))
     parts.append(gltf.part_points([candidate.centreline.points[-1]],
                                   color=(1.0, 0.25, 0.25, 1.0), name="mouth"))
+    coloured = field_part(candidate, field)
+    if coloured is not None:
+        parts.append(coloured)
     return parts
+
+
+def field_part(candidate, field):
+    """The mouth plane coloured by the 3-D level, or ``None`` without a field.
+
+    The colours are the same amber ramp the Results tab's key uses, normalised by
+    the model's own minimum and maximum, so the scene and the key agree.
+    """
+    import numpy as np
+
+    from ..mesh import SurfaceMesh
+    from ..physics import field_map
+
+    field = field or {}
+    mouth = field.get("mouth") or {}
+    shape = mouth.get("shape") or [0, 0]
+    rows, cols = int(shape[0]), int(shape[1])
+    values_rows = mouth.get("spl_db") or []
+    freqs = field.get("frequencies_hz") or []
+    if rows < 2 or cols < 2 or not values_rows or not freqs:
+        return None
+    want = float(field.get("frequency_hz") or freqs[len(freqs) // 2])
+    index = min(range(len(freqs)), key=lambda i: abs(float(freqs[i]) - want))
+    values = np.asarray(values_rows[index], dtype=float)
+    if values.size != rows * cols:
+        return None
+    lo, hi = float(values.min()), float(values.max())
+    t = (values - lo) / max(hi - lo, 1e-9)
+    hot = np.array([0.95, 0.64, 0.23, 1.0])
+    cold = np.array([0.11, 0.16, 0.22, 1.0])
+    colours = cold + (hot - cold) * t[:, None]
+    points = field_map.mouth_points(candidate, (rows, cols))
+    tris = []
+    for r in range(rows - 1):
+        for c in range(cols - 1):
+            a = r * cols + c
+            tris.append((a, a + 1, a + cols + 1, 1))
+            tris.append((a, a + cols + 1, a + cols, 1))
+    m = SurfaceMesh(nodes=[tuple(p) for p in points], tris=tris, physical={1: "field"})
+    return gltf.part_mesh(m, color=(1.0, 1.0, 1.0, 1.0), name="mouth_field",
+                          colors=colours)
 
 
 def export_glb(candidate, path) -> Path:
@@ -54,7 +102,7 @@ def viewer_dir() -> Path:
 
 
 def write_viewer(candidate, out_dir, title: str = "folded horn", app_view=None,
-                 annotations=None, glb_source=None) -> dict:
+                 annotations=None, glb_source=None, field=None) -> dict:
     """Write scene.glb, the self-contained viewer shell and the vendored assets.
 
     ``app_view`` (the HornFlow-emitted view model) and ``annotations`` (the
@@ -73,7 +121,7 @@ def write_viewer(candidate, out_dir, title: str = "folded horn", app_view=None,
         if Path(glb_source).resolve() != glb_path.resolve():
             shutil.copyfile(glb_source, glb_path)
     else:
-        parts = build_scene_parts(candidate)
+        parts = build_scene_parts(candidate, field)
         glb_path = gltf.write_glb(parts, glb_path)
 
     b64 = base64.b64encode(glb_path.read_bytes()).decode("ascii")

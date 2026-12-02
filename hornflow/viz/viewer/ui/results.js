@@ -205,6 +205,43 @@
     return box;
   }
 
+  // The 3.10 field map: the key, the badge and the two polar plots, all from
+  // `view.field`; the page colours the map and prints the model's labels.
+  function fieldNote(view) {
+    var f = view.field || {};
+    if (!f.available) { return null; }
+    var legend = el('div', { class: 'heat-key', 'data-field': 'legend' }, []);
+    (f.legend || []).forEach(function (s) {
+      legend.appendChild(el('span', { class: 'heat-stop' }, [
+        el('span', { class: 'heat-swatch ' + s.class }),
+        el('span', { text: s.label })]));
+    });
+    var box = el('div', { class: 'acoustics-note', 'data-field': 'map' }, [
+      el('span', { class: 'chart-title', text: f.label || '' }),
+      el('span', { class: 'chip ' + (f.badge_class || 'attention'), text: f.badge || '' }),
+      legend]);
+    if (f.polar) {
+      box.appendChild(el('div', { class: 'muted', 'data-field': 'polar-legend',
+                                  text: f.polar.legend || '' }));
+      [['horizontal', f.polar.horizontal], ['vertical', f.polar.vertical]]
+        .forEach(function (row) {
+          var cell = el('div', { class: 'polar-cell', 'data-polar': row[0] }, [
+            el('div', { class: 'muted', text: (row[1] || {}).title || row[0] })]);
+          if (window.HornflowCharts && window.HornflowCharts.polar) {
+            window.HornflowCharts.polar(cell, {
+              angles_deg: f.polar.angles_deg,
+              series: (row[1] || {}).series || [],
+              min_db: f.polar.min_db, max_db: f.polar.max_db,
+              label: ((row[1] || {}).title || row[0]) + ' coverage, ' +
+                     (f.polar.legend || '')});
+          }
+          box.appendChild(cell);
+        });
+    }
+    if (f.note) { box.appendChild(el('div', { class: 'muted', text: f.note })); }
+    return box;
+  }
+
   function render(pane, view) {
     if (!pane) { return; }
     while (pane.firstChild) { pane.removeChild(pane.firstChild); }
@@ -213,6 +250,8 @@
     if (acoustics) { pane.appendChild(acoustics); }
     var ground = groundNote(view);
     if (ground) { pane.appendChild(ground); }
+    var field = fieldNote(view);
+    if (field) { pane.appendChild(field); }
     pane.appendChild(chartList(view));
     pane.appendChild(architectureTable(view));
     pane.appendChild(sensitivityTable(view));

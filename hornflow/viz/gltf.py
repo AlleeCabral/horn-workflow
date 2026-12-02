@@ -30,11 +30,14 @@ def _pad4(b: bytes, fill: bytes = b"\x00") -> bytes:
 
 
 def part_mesh(surface_mesh, color=(0.8, 0.8, 0.85, 1.0), name: str = "wall",
-              mode: int = 4) -> dict:
+              mode: int = 4, colors=None) -> dict:
     pos = np.asarray(surface_mesh.nodes, dtype=np.float32)
     idx = np.asarray([t[:3] for t in surface_mesh.tris], dtype=np.uint32).reshape(-1)
-    return {"name": name, "positions": pos, "indices": idx, "color": list(color),
+    part = {"name": name, "positions": pos, "indices": idx, "color": list(color),
             "mode": mode}
+    if colors is not None:                 # per-vertex rgba, written as COLOR_0
+        part["colors"] = np.asarray(colors, dtype=np.float32).reshape(-1, 4)
+    return part
 
 
 def part_polyline(points, color=(1.0, 0.3, 0.1, 1.0), name: str = "centreline") -> dict:
@@ -89,6 +92,22 @@ def write_glb(parts: list, path, name: str = "horn") -> Path:
                           "count": int(len(idx)), "type": "SCALAR"})
         ia = len(accessors) - 1
 
+        # per-vertex colours (COLOR_0): the field map's heat ramp, one RGBA each
+        attributes = {"POSITION": pa}
+        colors = part.get("colors")
+        if colors is not None:
+            cols = np.asarray(colors, dtype=np.float32).reshape(-1, 4)
+            col_off = len(buffer)
+            buffer += cols.tobytes()
+            buffer = bytearray(_pad4(bytes(buffer)))
+            buffer_views.append({"buffer": 0, "byteOffset": col_off,
+                                 "byteLength": int(cols.nbytes),
+                                 "target": _ARRAY_BUFFER})
+            accessors.append({"bufferView": len(buffer_views) - 1,
+                              "componentType": _FLOAT, "count": int(len(cols)),
+                              "type": "VEC4"})
+            attributes["COLOR_0"] = len(accessors) - 1
+
         materials.append({
             "name": part.get("name", "mat"),
             "pbrMetallicRoughness": {"baseColorFactor": color,
@@ -97,7 +116,7 @@ def write_glb(parts: list, path, name: str = "horn") -> Path:
             "doubleSided": True,
         })
         meshes.append({"name": part.get("name", "part"),
-                       "primitives": [{"attributes": {"POSITION": pa}, "indices": ia,
+                       "primitives": [{"attributes": attributes, "indices": ia,
                                        "material": len(materials) - 1, "mode": mode}]})
         nodes.append({"mesh": len(meshes) - 1, "name": part.get("name", "part")})
 
