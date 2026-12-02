@@ -360,7 +360,12 @@ def test_ship_updates_the_open_pull_request_instead_of_failing(tmp_path):
 
 
 def test_the_jira_helper_is_found_in_the_primary_worktree(tmp_path):
-    """`.superpowers/` is local scratch and lives beside the task worktree."""
+    """`.superpowers/` is local scratch and lives beside the task worktree.
+
+    The primary worktree is asked first, so a scratch helper there wins over any copy
+    that happens to sit next to the tool (the tool is run from the repository, the
+    worktree is the scratch directory's neighbour).
+    """
     repo, worktree = _task_worktree(tmp_path, "HORN-131", "HORN-131 feat: the change")
     _write(repo / ".superpowers" / "sdd" / "phase0" / "jira.py", JIRA)
     stubs = _stubs(tmp_path)

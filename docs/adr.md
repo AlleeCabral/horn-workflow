@@ -591,7 +591,31 @@ whose mouth is not radiating the way the model assumes. The numbers above from b
 2026-12-02 are marked open annulus and superseded, and they stay in place, unreplaced,
 until the pipe closes. No D1 value is claimed from them.
 
+**Parked, 2026-12-02: the state of 3.6, and every 3-D number keeps its badge.** Time box
+reached, so 3.6 stops here and the record is:
 
+| oracle | measured | expected | verdict |
+|---|---|---|---|
+| pulsating sphere, 0.3 m, 60 and 200 Hz | worst 1.8 percent | analytic | pass |
+| closed-closed pipe, rings 20 / 32 stations | 114.91 Hz | c/2L = 114.41 Hz, +0.44 percent | pass (0.5 percent band) |
+| uniform open pipe, rings 20 / 32 stations, 0.1 Hz parabola | 55.86 Hz | 53.96 Hz, +3.5 percent, delta/a 0.278 | fail |
+| rigid piston in a baffle | 2 dB against R1 and X1 | analytic | the 3-frequency version runs in the suite |
+
+The open pipe's implied end correction, delta/a = 0.278, is *below* the 0.613 a that a thin
+unflanged opening carries, and no plain opening in air is below that: an opening whose
+radiating edge is partly hidden by its own lip would be. The error is therefore at the
+mouth edge, and the step that tests it is the mesh, not a constant: grade the axial steps
+and the ring at the lip so the elements are well below the end-correction length where the
+field turns the corner (for example 64 stations near the lip, or a graded ring), and read
+the peak again. That is issue HORN-142, under HORN-7.
+
+HORN-123 is the mesh, guard, LU and ADR work and it closes with this pull request; the
+oracle that has to pass before any 3-D number is presented as validated moves to HORN-142.
+Every 3-D number in this repository keeps the badge **"3-D BEM, not validated"** until that
+oracle passes and the four reruns land, and no `BEM_VALIDATED` state is written.
+
+
+**The closed-closed split (2026-12-01).** The same pipe, 1.499 m, piston cap at one end
 and a rigid lid at the other, so the problem is an interior one with no end correction
 whatever: the first |Z| peak must be c/2L = 114.41 Hz. Rings 20, 32 stations, 1280
 triangles, watertight, signed volume 0.078284 m3 against 0.078281 analytic. A 0.5 Hz
