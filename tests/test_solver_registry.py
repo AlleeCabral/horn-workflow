@@ -113,7 +113,7 @@ class _GroundFakeSolver(_FakeSolver):
     def solve(self, *, master, candidate, frequencies=None, ground=False, **_kw):
         run = super().solve(master=master, candidate=candidate,
                             frequencies=np.array([60.0, 120.0]))
-        run.radiation_condition = ("ground, image mesh in the plane y = 0.000 m"
+        run.radiation_condition = ("ground, image mesh in the plane x = 0.000 m"
                                    if ground else "free-standing, open mouth")
         run.spl_db = run.spl_db + (4.0 if ground else 0.0)
         run.n_elements = 20 if ground else 10
@@ -137,7 +137,8 @@ def test_stage_10_records_both_ground_and_free_standing_and_their_difference(
     assert comparison["z_diff_db"] == [pytest.approx(0.0), pytest.approx(0.0)]
     assert comparison["band_hz"] == [60.0, 120.0]
     assert comparison["n_frequencies"] == 2
-    assert comparison["model_check"]["verdict"] in ("closed", "kept")
+    assert comparison["offset"]["verdict"] == "not decided"
+    assert "HORN-142" in comparison["offset"]["reason"]
     runs = [r for r in state["simulation_runs"] if r["solver"] == "fake-bem"]
     assert len(runs) == 2
     conditions = sorted(r["radiation_condition"] for r in runs)
@@ -146,3 +147,7 @@ def test_stage_10_records_both_ground_and_free_standing_and_their_difference(
     assert notes, "the run carries the 3.8 diary note"
     assert "-8.6 dB" in notes[-1]["text"]
     assert "Ground by image" in notes[-1]["text"]
+    # no conclusion while the 3-D validation is parked (HORN-142)
+    assert "not decided" in notes[-1]["text"]
+    for word in ("is closed", "stands", "kept"):
+        assert word not in notes[-1]["text"]

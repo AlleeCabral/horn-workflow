@@ -545,29 +545,29 @@ class Pipeline:
                 "max_edge_over_lambda": run.max_edge_over_lambda}
 
     def _ground_comparison(self, free, ground) -> dict:
-        """The difference of the two solves, and the answer to the -8.6 dB question.
+        """The difference of the two solves, and the -8.6 dB question left open.
 
-        D7 says the ground case is the model's own condition, so it is the case
-        the 1-D half-space model is checked against (D1 model check, 3 dB).  The
-        -8.6 dB offset was measured against the free-standing case, so it closes
-        when the ground case agrees with the 1-D model and stays open otherwise.
+        HORN-142 keeps every 3-D number unvalidated, so this comparison decides
+        nothing: the 1-D against 3-D offset is recorded as a number with its
+        reason, never as a verdict.  The runner-up reading (that the image moves
+        the mic level by so little that the offset cannot be a placement effect)
+        is not drawn here either, for the same reason.
         """
         import numpy as np
 
         f = np.asarray(ground.frequency_hz, dtype=float)
         z_db = 20.0 * np.log10(np.abs(ground.z_throat) / np.abs(free.z_throat))
         spl_db = np.asarray(ground.spl_db, dtype=float) - np.asarray(free.spl_db, dtype=float)
-        check = {"tolerance_db": 3.0, "passed": None, "verdict": "not checked",
-                 "mean_db": None, "worst_db": None}
+        offset = {"question": "-8.6 dB offset", "verdict": "not decided",
+                  "reason": "3-D BEM not validated (HORN-142)",
+                  "tolerance_db": 3.0, "mean_db": None, "worst_db": None}
         one_d = getattr(self, "folded_run", None)
         if one_d is not None:
             grid = np.asarray(one_d.frequency_hz, dtype=float)
             want = np.interp(f, grid, np.asarray(one_d.spl_db, dtype=float))
             against = np.asarray(ground.spl_db, dtype=float) - want
-            check.update({"mean_db": round(float(np.mean(against)), 2),
-                          "worst_db": round(float(np.max(np.abs(against))), 2)})
-            check["passed"] = bool(check["worst_db"] <= check["tolerance_db"])
-            check["verdict"] = "closed" if check["passed"] else "kept"
+            offset.update({"mean_db": round(float(np.mean(against)), 2),
+                           "worst_db": round(float(np.max(np.abs(against))), 2)})
         comparison = {
             "band_hz": [round(float(f[0]), 2), round(float(f[-1]), 2)],
             "n_frequencies": int(len(f)),
@@ -577,7 +577,7 @@ class Pipeline:
             "mean_z_diff_db": round(float(np.mean(z_db)), 2),
             "mean_spl_diff_db": round(float(np.mean(spl_db)), 2),
             "worst_spl_diff_db": round(float(np.max(np.abs(spl_db))), 2),
-            "model_check": check,
+            "offset": offset,
             "badge": "3-D BEM, not validated",
         }
         self.state.log(Stage.THREE_DIMENSIONAL_VERIFICATION.value, "note",
@@ -798,26 +798,15 @@ def _saved_path_record(saved, problem: str, selection: dict, limits: dict) -> di
 
 
 def _ground_note(comparison: dict) -> str:
-    """The Diary note for the 3.8 comparison, worded from the measured numbers."""
+    """The Diary note for the 3.8 comparison: both cases, the difference, no verdict."""
     band = comparison["band_hz"]
-    check = comparison["model_check"]
-    text = (f"Ground by image: the mic reads {comparison['mean_spl_diff_db']:+.1f} dB mean "
+    offset = comparison.get("offset") or {}
+    return (f"Ground by image: the mic reads {comparison['mean_spl_diff_db']:+.1f} dB mean "
             f"against free-standing over {band[0]:.0f} to {band[1]:.0f} Hz "
             f"(worst {comparison['worst_spl_diff_db']:.1f} dB), and the throat impedance "
             f"changes by {comparison['mean_z_diff_db']:+.1f} dB mean. "
-            f"{comparison['badge']}.")
-    if check.get("verdict") == "closed":
-        text += (f" The -8.6 dB offset is closed: the ground case is within "
-                 f"{check['tolerance_db']:.0f} dB of the 1-D half-space model on all "
-                 f"{comparison['n_frequencies']} frequencies (worst {check['worst_db']:.1f} dB, "
-                 f"mean {check['mean_db']:+.1f} dB), so it was the free-standing "
-                 "comparison, not a model error.")
-    elif check.get("verdict") == "kept":
-        text += (f" The -8.6 dB offset stands: the image moves the mic level by only "
-                 f"{comparison['mean_spl_diff_db']:+.1f} dB mean, so it is not a "
-                 f"placement effect; the ground case is up to {check['worst_db']:.1f} dB "
-                 f"from the 1-D half-space model (mean {check['mean_db']:+.1f} dB).")
-    return text
+            f"{comparison['badge']}. The {offset.get('question', '-8.6 dB offset')} is "
+            f"not decided: {offset.get('reason', '3-D BEM not validated (HORN-142)')}.")
 
 
 def run_pipeline(param_path, out_root="runs", limits=None, progress=None) -> dict:

@@ -705,11 +705,14 @@ def test_the_report_prints_the_two_ground_cases_when_the_run_has_them():
             "band_hz": [60.0, 200.0], "n_frequencies": 24,
             "mean_spl_diff_db": 1.4, "worst_spl_diff_db": 6.4,
             "mean_z_diff_db": 1.2, "badge": "3-D BEM, not validated",
-            "model_check": {"verdict": "closed", "tolerance_db": 3.0,
-                            "worst_db": 2.4, "mean_db": -1.9},
+            "offset": {"question": "-8.6 dB offset", "verdict": "not decided",
+                       "reason": "3-D BEM not validated (HORN-142)",
+                       "tolerance_db": 3.0, "worst_db": 2.4, "mean_db": -1.9},
         }}}
     text = markdown.render(ctx)
     assert ("3-D ground by image against free-standing, one mesh for both: "
             "+1.4 dB mean at the mic over 60 to 200 Hz" in text)
     assert "3-D BEM, not validated" in text
-    assert "The -8.6 dB offset is closed" in text
+    assert ("The -8.6 dB offset is not decided: 3-D BEM not validated "
+            "(HORN-142)." in text)
+    assert "is closed" not in text and "stands" not in text

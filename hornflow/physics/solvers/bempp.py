@@ -349,9 +349,8 @@ class BemppSolver:
             phase_deg=np.degrees(np.angle(coupled.Ze)),
             z_throat=zt, p_obs=p_obs, formulation=formulation,
             radiation_condition=(
-                "ground, image mesh in the plane y = "
-                f"{solved.meta['ground_plane_m']:.3f} m" if ground else
-                "free-standing, open mouth (exterior domain)"),
+                f"ground, image mesh in the plane {solved.meta['ground_plane']}"
+                if ground else "free-standing, open mouth (exterior domain)"),
             observation_points=[list(map(float, q)) for q in points],
             c=sim.c, rho=sim.rho,
             settings_hash=hashlib.sha256(

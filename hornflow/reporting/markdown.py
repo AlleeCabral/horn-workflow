@@ -431,16 +431,9 @@ def _radiation_lines(ctx: dict) -> list:
         f"{band[0]:.0f} to {band[1]:.0f} Hz, "
         f"{comparison['mean_z_diff_db']:+.1f} dB on the throat impedance. "
         f"{comparison['badge']}.")
-    check = comparison.get("model_check") or {}
-    if check.get("verdict") == "closed":
-        lines.append(f"* The -8.6 dB offset is closed: the ground case is within "
-                     f"{check['tolerance_db']:.0f} dB of the 1-D half-space model on "
-                     f"all {comparison['n_frequencies']} frequencies.")
-    elif check.get("verdict") == "kept":
-        lines.append(f"* The -8.6 dB offset stands: the image moves the mic level by only "
-                     f"{comparison['mean_spl_diff_db']:+.1f} dB mean, so it is not a "
-                     f"placement effect; the ground case is up to "
-                     f"{check['worst_db']:.1f} dB from the 1-D half-space model.")
+    offset = comparison.get("offset") or {}
+    lines.append(f"* The {offset.get('question', '-8.6 dB offset')} is not decided: "
+                 f"{offset.get('reason', '3-D BEM not validated (HORN-142)')}.")
     return lines
 
 

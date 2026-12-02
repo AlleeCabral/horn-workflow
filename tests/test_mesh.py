@@ -111,15 +111,18 @@ def test_the_ground_image_is_the_body_mirrored_in_its_lowest_plane():
     assert report["closed"] is True and report["outward"] is True
     assert report["consistent_orientation"] is True
     low, high = body.bounds()
-    plane = float(low[1])
+    # x is up: the ground is the horizontal plane through the body's foot, not
+    # the throat plane z = 0, where both ends of a fold lie
+    plane = float(low[0])
     assert image.meta["ground_plane_m"] == pytest.approx(plane)
+    assert image.meta["ground_plane"] == f"x = {plane:.3f} m"
     assert image.meta["ground_images"] == 2
     nodes = np.asarray(image.nodes, dtype=float)
     # the pair is symmetric about the plane, and the body's lowest node maps onto
     # itself, so the two touch instead of floating apart
-    assert nodes[:, 1].min() == pytest.approx(2.0 * plane - float(high[1]))
-    assert nodes[:, 1].max() == pytest.approx(float(high[1]))
-    assert any(abs(q[1] - plane) < 1e-12 for q in image.nodes)
+    assert nodes[:, 0].min() == pytest.approx(2.0 * plane - float(high[0]))
+    assert nodes[:, 0].max() == pytest.approx(float(high[0]))
+    assert any(abs(q[0] - plane) < 1e-12 for q in image.nodes)
     # the driven group is still driven, with twice the area
     assert image.count("source") == 2 * body.count("source")
     groups = report["groups"]

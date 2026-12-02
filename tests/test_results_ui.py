@@ -39,9 +39,9 @@ def _view():
                     "band_hz": [60.0, 200.0], "n_frequencies": 24,
                     "mean_spl_diff_db": 1.4, "worst_spl_diff_db": 6.4,
                     "mean_z_diff_db": 1.2, "badge": "3-D BEM, not validated",
-                    "model_check": {"tolerance_db": 3.0, "passed": True,
-                                    "verdict": "closed", "mean_db": -1.9,
-                                    "worst_db": 2.4},
+                    "offset": {"question": "-8.6 dB offset", "verdict": "not decided",
+                               "reason": "3-D BEM not validated (HORN-142)",
+                               "tolerance_db": 3.0, "mean_db": -1.9, "worst_db": 2.4},
                 },
             },
         },
@@ -60,7 +60,7 @@ def test_the_results_tab_prints_the_ground_comparison_and_its_badge(tmp_path):
     assert 'data-ground-case="ground"' in dom
     assert 'data-ground-case="free"' in dom
     assert 'data-ground="verdict"' in dom
-    assert "was the free-standing comparison" in dom
+    assert "Not decided: 3-D BEM not validated (HORN-142)." in dom
 
 
 def test_a_run_without_the_comparison_draws_no_block(tmp_path):

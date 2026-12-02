@@ -150,12 +150,12 @@ def test_the_ground_image_radiates_like_its_mirror():
     """One solve of body plus mirror: the pressure roughly doubles at low ka.
 
     Free-standing against a tangent ground plane, 60 Hz (ka = 0.33): the image
-    sits 0.9 m lower, so the pair adds coherently and the point one metre above
-    the sphere reads about +4 dB, not the +6 dB of a plane through the source.
+    sits 0.9 m lower in x, so the pair adds coherently and the point one metre
+    above the sphere reads about +4 dB, not the +6 dB of a plane through it.
     """
     body = _throated(0.3)
     image = mesh.ground_image_mesh(body)
-    points = np.array([[0.0, 1.3, 0.0]])
+    points = np.array([[1.3, 0.0, 0.0]])
     z_free, p_free = adapter.exterior_response(body, frequency=60.0, c=C, rho=RHO,
                                               points=points, throat="throat")
     z_ground, p_ground = adapter.exterior_response(image, frequency=60.0, c=C, rho=RHO,
@@ -190,7 +190,7 @@ def test_the_solver_records_both_ground_and_free_standing_on_one_body_mesh():
     ground = solver.solve(master=master, candidate=candidate, frequencies=[60.0],
                           ground=True)
     assert free.radiation_condition.startswith("free-standing")
-    assert "ground, image mesh in the plane y = " in ground.radiation_condition
+    assert "ground, image mesh in the plane x = " in ground.radiation_condition
     assert ground.validity_flags["ground_plane_m"] is not None
     assert ground.n_elements == 2 * free.n_elements
     assert ground.mesh_sha256 != free.mesh_sha256
@@ -198,3 +198,47 @@ def test_the_solver_records_both_ground_and_free_standing_on_one_body_mesh():
             == free.validity_flags["body_mesh_sha256"])
     assert ground.spl_db[0] > free.spl_db[0] + 1.0
 
+
+
+def _monopole_pair(frequency, radius, height, points):
+    """The two analytic monopoles: the driven sphere and its mirror.
+
+    The exact outside field of a uniformly driven sphere is a monopole of the
+    sphere's own strength, so the pair is that monopole summed over the real
+    centre and its reflection.
+    """
+    k = 2.0 * math.pi * frequency / C
+    amp = (RHO * C * 1j * k * np.exp(1j * k * radius)
+           / (1.0 + 1j * k * radius))
+    total = np.zeros(len(points), dtype=complex)
+    for centre_x in (height, -height):
+        r = np.linalg.norm(np.asarray(points, dtype=float)
+                           - np.array([centre_x, 0.0, 0.0]), axis=1)
+        total += amp * np.exp(-1j * k * r) / (4.0 * math.pi * r)
+    return total
+
+
+def test_the_ground_image_matches_two_analytic_monopoles():
+    """The exact oracle for the image plane: 3.8's mirror is physically right.
+
+    A pulsating sphere of radius 0.3 m with its centre 0.5 m above the plane is
+    one source and its image; the mic sits 1 m from the centre.  Both the plane
+    the code picks (x = 0 here, because the sphere is lifted to x = 0.5) and the
+    per-patch drive are pinned: a share of the drive, or the wrong axis, misses
+    this by decibels, not percent.
+    """
+    radius, height = 0.3, 0.5
+    body = _throated(radius)
+    lifted = np.asarray(body.nodes, dtype=float) + np.array([height, 0.0, 0.0])
+    body = mesh.SurfaceMesh(nodes=[tuple(q) for q in lifted], tris=body.tris,
+                            physical=dict(body.physical))
+    image = mesh.ground_image_mesh(body, axis=0, at=0.0)
+    assert image.meta["ground_plane_m"] == 0.0
+    points = np.array([[height + 1.0, 0.0, 0.0]])
+    for frequency in (60.0, 120.0):
+        _z, p = adapter.exterior_response(image, frequency=frequency, c=C, rho=RHO,
+                                          points=points, throat="throat")
+        want = _monopole_pair(frequency, radius, height, points)
+        got_db = 20.0 * math.log10(abs(p[0]))
+        want_db = 20.0 * math.log10(abs(want[0]))
+        assert abs(got_db - want_db) <= 1.0, (frequency, got_db, want_db)
