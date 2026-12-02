@@ -78,6 +78,10 @@ if args[0] == "pr":
         values = {name: pr.get(name) for name in fields}
         values["autoMergeRequest"] = {"enabled": True} if pr.get("auto") else None
         out(values)
+    if verb == "checks":
+        table = pr.get("checks") or state.get("checks") or {"test": "SUCCESS",
+                                                            "proof": "SUCCESS"}
+        out([{"name": name, "state": value} for name, value in table.items()])
     if verb == "merge":
         pr["auto"] = True
         pr["polls"] = 0
@@ -172,7 +176,7 @@ def _commit(repo: Path, message: str) -> None:
     _git(repo, "commit", "-q", "--allow-empty", "-m", message)
 
 
-def _repo(tmp_path: Path) -> Path:
+def _repo(tmp_path: Path, ledger: bool = True) -> Path:
     """A repository whose `origin` is a bare directory, so push and fetch are real."""
     bare = tmp_path / "origin.git"
     subprocess.run(GIT + ["init", "-q", "--bare", str(bare)], capture_output=True,
@@ -182,6 +186,12 @@ def _repo(tmp_path: Path) -> Path:
     subprocess.run(GIT + ["init", "-q", "."], cwd=repo, capture_output=True,
                    text=True, check=True)
     (repo / "README.md").write_text("repo\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(".superpowers/\n", encoding="utf-8")
+    if ledger:
+        path = repo / ".superpowers" / "sdd" / "phase3" / "ledger.md"
+        path.parent.mkdir(parents=True)
+        path.write_text("## 2026-12-02: batch A self-review\n- nothing to fix\n",
+                        encoding="utf-8")
     _commit(repo, "HORN-1 chore: seed")
     (repo / "docs").mkdir()
     (repo / "docs" / "github-ruleset.json").write_text(
@@ -227,9 +237,11 @@ def _stubs(tmp_path: Path) -> Path:
     return stubs
 
 
-def _state(tmp_path: Path, prs: dict | None = None, polls: int = 1) -> Path:
+def _state(tmp_path: Path, prs: dict | None = None, polls: int = 1,
+           checks: dict | None = None) -> Path:
     state = {"repo": {"allow_auto_merge": False, "delete_branch_on_merge": False},
-             "rulesets": [], "prs": prs or {}, "polls_until_merge": polls}
+             "rulesets": [], "prs": prs or {}, "polls_until_merge": polls,
+             "checks": checks or {"test": "SUCCESS", "proof": "SUCCESS"}}
     path = tmp_path / "gh_state.json"
     path.write_text(json.dumps(state), encoding="utf-8")
     return path
@@ -379,9 +391,9 @@ def test_start_ship_and_land_never_call_jira(tmp_path):
     assert _calls(tmp_path / "jira.log") == []
 
 
-def _stack(tmp_path: Path) -> tuple[Path, Path, Path]:
+def _stack(tmp_path: Path, *, ledger: bool = True) -> tuple[Path, Path, Path]:
     """Two tasks, the second built on the first: a two-deep stack."""
-    repo = _checks(_repo(tmp_path))
+    repo = _checks(_repo(tmp_path, ledger=ledger))
     _commit(repo, "HORN-1 chore: the check scripts")
     _git(repo, "branch", "feat/HORN-131-a", "main")
     first = tmp_path / "horn-HORN-131"
@@ -430,16 +442,14 @@ def test_land_orders_a_two_deep_stack_bottom_up_and_resumes(tmp_path):
     assert second.exists(), "the worktree of an unmerged PR was removed"
     done = json.loads((tmp_path / "jira_state.json").read_text(encoding="utf-8"))["done"]
     assert done == [], "land still moves the board itself"
-    checks = (tmp_path / "checks.log").read_text(encoding="utf-8").splitlines()
-    assert checks.count("revert_proof") == 0, "the proof moved to CI (the proof check)"
-    assert len([line for line in checks if line.startswith("check.sh")]) == 1
+    assert not (tmp_path / "checks.log").exists(), \
+        "land still runs the local full check or the proof"
 
     state = json.loads((tmp_path / "gh_state.json").read_text(encoding="utf-8"))
     state["prs"]["132"]["until_merge"] = 2       # one view in the resume, one poll
     state["prs"]["132"]["polls"] = 0
     (tmp_path / "gh_state.json").write_text(json.dumps(state), encoding="utf-8")
     (tmp_path / "gh.log").unlink()
-    (tmp_path / "checks.log").unlink()
 
     finished = _run(repo, ["land", "--batch", "132", "131"], env)
 
@@ -456,6 +466,38 @@ def test_land_orders_a_two_deep_stack_bottom_up_and_resumes(tmp_path):
     assert not (tmp_path / "checks.log").exists(), "the resumed run repeated the checks"
     handoff = (repo / "HANDOFF.md").read_text(encoding="utf-8")
     assert "Open pull requests" in handoff and "Next task" in handoff
+
+
+def test_land_refuses_a_pr_whose_proof_failed(tmp_path):
+    """CI is the gate: a failed proof check is refused before anything is armed."""
+    repo, first, second = _stack(tmp_path)
+    prs = {"131": {"number": 131, "state": "OPEN", "baseRefName": "main",
+                   "headRefName": "feat/HORN-131-a", "auto": False, "polls": 0},
+           "132": {"number": 132, "state": "OPEN", "baseRefName": "feat/HORN-131-a",
+                   "headRefName": "feat/HORN-132-b", "auto": False, "polls": 0}}
+    env = _env(tmp_path, _stubs(tmp_path),
+               _state(tmp_path, prs=prs,
+                      checks={"test": "SUCCESS", "proof": "FAILURE"}))
+
+    result = _run(repo, ["land", "--batch", "131", "132"], env)
+
+    assert result.returncode != 0
+    assert "proof failed" in result.stdout + result.stderr
+    calls = _calls(tmp_path / "gh.log")
+    assert not [call for call in calls if call[:2] == ["pr", "merge"]]
+
+
+def test_land_refuses_without_a_batch_self_review(tmp_path):
+    """The ledger is the memory of the batch; land will not run without it."""
+    repo, first, second = _stack(tmp_path, ledger=False)
+    env = _env(tmp_path, _stubs(tmp_path), _stack_state(tmp_path, {"131": 1, "132": 1}))
+
+    result = _run(repo, ["land", "--batch", "131", "132"], env)
+
+    assert result.returncode != 0
+    assert "self-review" in result.stdout + result.stderr
+    assert not [call for call in _calls(tmp_path / "gh.log")
+                if call[:2] == ["pr", "merge"]]
 
 
 def test_land_can_remove_the_worktree_it_runs_in(tmp_path):

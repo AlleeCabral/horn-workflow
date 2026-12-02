@@ -313,18 +313,24 @@ Create one Jira issue per task under the Phase 3 epic (HORN-7) and put the keys 
 
 ## How this phase runs (one prompt)
 
-1. Batches 0, A, B, C in order; one Jira issue, branch and PR per task; at most 6 unmerged.
-2. After each batch: a written self-review using `ponytail-review` on the batch diff plus the
-   plan tasks and the spec section (there is no `new_task` tool: write the review as if you had
-   not written the code, and record it in the ledger), fix real findings, run
-   `tools/check.sh` and `tools/revert_proof.py` with the browser and bempp available, merge
-   when CI is green.
-3. UI tasks follow the `hornflow-ui` skill, including the live screenshots next to the mockup.
+1. Batches 0, A, B, C in order; one Jira issue, branch and PR per task. The open-PR cap is
+   checked by `tools/task start`; the batch lands when its pull requests are merged.
+2. The one review contract has three layers:
+   - **CI on every pull request** (`test`, `proof`, preflight): the only place the full
+     suite and the revert proof run during a phase. `tools/task land` refuses to arm a
+     pull request whose `test` or `proof` check failed.
+   - **Batch self-review** (at most about 10 minutes): the batch diff against its plan
+     tasks and spec section, plus `ponytail-review`; it re-runs no tests and records its
+     findings in the ledger. `tools/task land` refuses a batch whose ledger has no
+     `batch <X> self-review` entry. Real findings are fixed before the merge.
+   - **Phase end**: `thermo-nuclear-code-quality-review` on the phase diff (fix the small
+     items, list the rest), `tools/check.sh` on main, the screenshots from the `ui-shots`
+     artifact at 1280 and 1440, then the owner's review prompt.
+3. UI tasks follow the `hornflow-ui` skill, including reading the screenshots next to the
+   mockup.
 4. Context: write `HANDOFF.md` (at most 30 lines) at every batch boundary.
 5. Stop only for a login or an owner decision; record every other judgement as a ruling.
-6. Phase end: `tools/check.sh` on main; the default BEM solve on the JBL run with its timing;
-   live screenshots at 1280 and 1440; `thermo-nuclear-code-quality-review` on the phase diff
-   (fix small items, list the rest); then the whole-phase review prompt for the owner in
+6. Phase end also runs the default BEM solve on the JBL run with its timing, and writes
    `.superpowers/sdd/phase3/final-review-prompt.md` with the click-through checklist:
    run a design, run the 3-D check, see the badges change, open the sound map, compare
    ground vs free-standing.
