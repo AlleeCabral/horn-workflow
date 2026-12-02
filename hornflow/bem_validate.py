@@ -184,22 +184,24 @@ def _measure_pair(frequency: float, sides: int = 4, wall_mm: float = WALLS_MM[0]
     return len(mesh.tris), time.perf_counter() - started, complex(z), complex(p[0])
 
 
-def finish_at(frequencies, z, p_per_volume_velocity):
+def finish_at(frequencies, z, p_per_volume_velocity, *, half_space: bool = False):
     """Load the 1-D driver network with a measured throat impedance: SPL and excursion.
 
     ``response.simulate`` holds the driver two-port on its own frequency grid, so the
     measured impedances are interpolated onto that grid (real and imaginary parts
     separately), the network is solved once, and the outputs are read back on
     ``frequencies``.  The grid is dense (400 points), so the interpolation only fills
-    the gaps between two measured points.  Free-standing, because the 1-D default is
-    2 pi and the 3-D body radiates into 4 pi.
+    the gaps between two measured points.  ``half_space`` is the configuration's own
+    mounting: off is free-standing 4 pi, which is what the D1 comparison needs, and on is
+    the 2 pi the 3.8 ground case compares with.
     """
     from . import response, theory
 
     from dataclasses import replace
 
     params, _candidate = _straight_candidate()
-    params = replace(params, simulation=replace(params.simulation, half_space=False))
+    params = replace(params, simulation=replace(params.simulation,
+                                                half_space=bool(half_space)))
     grid = np.asarray(params.simulation.frequencies(), dtype=float)
     measured = np.asarray(frequencies, dtype=float)
     z = np.asarray(z, dtype=complex)

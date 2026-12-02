@@ -215,6 +215,21 @@ def test_model_check_passes_when_every_frequency_is_inside_3_db(tmp_path):
     assert summary["result"]["failing_frequencies"] == []
 
 
+def test_collect_records_the_ground_free_and_one_d_numbers(tmp_path):
+    for frequency in bem_job.case_frequencies("ground-3.8"):
+        _write_point(tmp_path, "ground-3.8", frequency, z=(3.0e5, 0.0), p=(3.0e2, 0.0),
+                     free_z_re=2.7e5, free_z_im=0.0, free_p_re=2.7e2, free_p_im=0.0,
+                     z_1d_re=3.3e5, z_1d_im=0.0, pq_1d=3.3e2)
+
+    assert bem_job.main("collect", tmp_path, case="ground-3.8", env={}) == 0
+
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["verdict"] == "recorded"
+    assert summary["result"]["mean_spl_diff_db"] > 0.0
+    assert summary["result"]["one_d_baseline"].startswith("the configured 1-D model")
+    assert summary["result"]["furthest_above_frequency"] in summary["frequencies"]
+
+
 def test_collect_records_the_wall_difference(tmp_path):
     for frequency in bem_job.case_frequencies("walls-120"):
         _write_point(tmp_path, "walls-120", frequency,

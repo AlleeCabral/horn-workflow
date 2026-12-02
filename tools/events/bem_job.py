@@ -121,6 +121,13 @@ def _wall_point(case: str, frequency: float, adapter) -> dict:
                       "p_thin_re": p_thin.real, "p_thin_im": p_thin.imag}}
 
 
+def _jbl_params():
+    """The shipped example's parameters, as every 3.8 number reads them."""
+    from hornflow import config
+
+    return config.load(ROOT / JBL_EXAMPLE)
+
+
 def _jbl_body():
     """The shipped example's chosen fold, built the way the 3-D stage builds it.
 
@@ -130,14 +137,13 @@ def _jbl_body():
     """
     import numpy as np
 
-    from hornflow import config
     from hornflow.architecture.front_loaded import build_master
     from hornflow.domain import orientation
     from hornflow.fold import generators as fold_generators
     from hornflow.fold import live as fold_live
     from hornflow.manufacturing.meshbuild import exterior_body_mesh
 
-    params = config.load(ROOT / JBL_EXAMPLE)
+    params = _jbl_params()
     _params, master = build_master(params, "folded_horn")
     limits = {"f_passband_max": params.target.f_high, "c": params.simulation.c,
               "wall_mm": 18.0, "min_bend_radius_m": 0.0,
@@ -317,19 +323,26 @@ def _judge_wall(case: str, points: list[dict]):
 
 def _judge_ground(case: str, points: list[dict]):
     """Ground against free, and the 3-D ground against the 1-D model, on one drive."""
+    import numpy as np
+
     from hornflow import bem_validate as bv
+    from hornflow.physics.solvers.webster import WebsterSolver
 
     frequencies = [p["frequency"] for p in points]
 
     def series(real: str, imag: str) -> list[complex]:
         return [complex(p[real], p[imag]) for p in points]
 
+    # The configuration mounts the 1-D model on half space, so the coupling the stage
+    # uses is the 2 pi one; the difference between ground and free is read on it.
     spl_ground = bv.finish_at(frequencies, series("z_re", "z_im"),
-                              series("p_re", "p_im"))["spl_db"]
+                              series("p_re", "p_im"), half_space=True)["spl_db"]
     spl_free = bv.finish_at(frequencies, series("free_z_re", "free_z_im"),
-                            series("free_p_re", "free_p_im"))["spl_db"]
-    spl_one_d = bv.finish_at(frequencies, series("z_1d_re", "z_1d_im"),
-                             [float(p["pq_1d"]) for p in points])["spl_db"]
+                            series("free_p_re", "free_p_im"),
+                            half_space=True)["spl_db"]
+    one_d = WebsterSolver(_jbl_params()).solve()
+    spl_one_d = np.interp(frequencies, np.asarray(one_d.frequency_hz, dtype=float),
+                          np.asarray(one_d.spl_db, dtype=float))
     difference = [float(g) - float(f) for g, f in zip(spl_ground, spl_free)]
     against = [float(g) - float(w) for g, w in zip(spl_ground, spl_one_d)]
     worst = max(range(len(against)), key=lambda index: abs(against[index]))
@@ -342,6 +355,7 @@ def _judge_ground(case: str, points: list[dict]):
               "offset_worst_frequency": frequencies[worst],
               "furthest_above_frequency": frequencies[above],
               "furthest_above_db": round(against[above], 2),
+              "one_d_baseline": "the configured 1-D model (half_space on), the stage's own",
               "badge": "3-D BEM, not validated"}
     rows = [(f"{frequency:g}",
              f"ground {float(g):.2f} dB, free {float(f):.2f} dB, 1-D {float(w):.2f} dB", point)
