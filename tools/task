@@ -6,10 +6,11 @@
     tools/task ship
     tools/task land --batch <pr> [<pr> ...]
 
-Every Git, GitHub and Jira step of a task goes through here, so the open-PR cap,
-the branch key, the clean tree, the bottom-up order and the board move together.
-No credential is printed: the Jira helper reads the token from the Cline MCP
-settings itself, and this program never opens that file for its values.
+Every Git and GitHub step of a task goes through here, so the open-PR cap, the
+branch key, the clean tree and the bottom-up order are checked once. The Jira board
+is not moved here: a task branch, a pull request and a merge drive
+`.github/workflows/jira.yml`. No credential is printed: the Jira settings are read
+for the board URL in a pull request body, and nothing else.
 
 The GitHub rule this keeps in place is `docs/github-ruleset.json`. `doctor --fix`
 creates it when it is missing; the one command this tool does not wrap is its
@@ -23,7 +24,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -131,45 +131,9 @@ def ci_ruleset(owner: str) -> dict | None:
     return None
 
 # ---------------------------------------------------------------- Jira
-
-def jira_helper() -> list[str]:
-    override = os.environ.get("HORNFLOW_JIRA")
-    if override:
-        return shlex.split(override)
-    found = shutil.which("jira")
-    if found:
-        return [found]
-    # `.superpowers/` is local scratch: it is beside the task worktree, not inside it,
-    # so the primary worktree is asked first. Asking the copy of the tool first would
-    # let a checkout of this repository shadow the owner's scratch helper.
-    for root in (primary_root(), Path(__file__).resolve().parents[1]):
-        local = root / ".superpowers/sdd/phase0/jira.py"
-        if local.exists():
-            return [sys.executable, str(local)]
-    refuse("no Jira helper: set HORNFLOW_JIRA, put jira on PATH, or keep "
-           ".superpowers/sdd/phase0/jira.py")
-
-
-def jira(*args: str) -> str:
-    done = _run(jira_helper() + list(args))
-    if done.returncode != 0:
-        refuse(f"jira {' '.join(args)} failed: {(done.stderr or done.stdout).strip()[:400]}")
-    return done.stdout
-
-
-def jira_status(key: str) -> str:
-    first = jira("show", key).splitlines()
-    cells = [cell.strip() for cell in first[0].split("|")] if first else []
-    return cells[1] if len(cells) > 1 else ""
-
-
-def jira_move(key: str, target: str) -> None:
-    if jira_status(key).lower() == target.lower():
-        say(f"jira: {key} is already {target}")
-        return
-    jira("move", key, target)
-    say(f"jira: {key} -> {target}")
-
+# The four board transitions are events now (.github/workflows/jira.yml): a task
+# branch, a pull request and a merge move the issue.  This tool reads the Jira
+# settings for one thing only, the board URL in a pull request body.
 
 def jira_env() -> dict:
     """The Atlassian variables, for the board URL only. Never printed."""
@@ -429,7 +393,8 @@ def cmd_start(args: list[str]) -> int:
     added = git("worktree", "add", str(path), "-b", branch, "origin/main")
     if added.returncode != 0:
         refuse(f"start: git worktree add failed: {added.stderr.strip()[:300]}")
-    jira_move(key, "In Progress")
+    # The board is not moved here: the `create` event of the task branch's first
+    # push drives .github/workflows/jira.yml (Task 2).  Start needs no credential.
     say(str(path))
     return 0
 
@@ -481,7 +446,7 @@ def cmd_ship(_args: list[str]) -> int:
     if opened.returncode != 0:
         refuse(f"ship: gh pr failed: "
                f"{(opened.stderr or opened.stdout).strip()[:400]}")
-    jira_move(key, "In Review")
+    # In Review is the workflow's call now: pull_request.opened drives jira.yml.
     say(url)
     return 0
 
@@ -507,11 +472,6 @@ def bottom_up(prs: list[dict]) -> list[dict]:
             ordered.extend(pr for pr in prs if pr["number"] not in placed)
             break
     return ordered
-
-
-def key_of(pr: dict) -> str:
-    match = re.search(r"HORN-(\d+)", pr.get("headRefName", ""))
-    return f"HORN-{match.group(1)}" if match else ""
 
 
 def worktree_for(branch: str) -> Path | None:
@@ -637,9 +597,8 @@ def cmd_land(args: list[str]) -> int:
                 update_handoff(primary_root())
                 say(f"land: PR #{number} is not merged yet; re-run the same command to resume")
                 return 1
-        key = key_of(pr)
-        if key:
-            jira_move(key, "Done")
+        # Done (or back to In Progress for an unmerged close) is the workflow's
+        # call: pull_request.closed drives jira.yml.
         drop_worktree(here, pr["headRefName"])
     update_handoff(primary_root())
     return 0

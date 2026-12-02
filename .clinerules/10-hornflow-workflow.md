@@ -13,9 +13,12 @@
   task). Never call `gh pr merge`, `git worktree` or `jira.py` directly: the tool is the
   only path, so the cap, the branch key, the clean tree and the merge order are checked once.
 - Issue first. `tools/task start HORN-<n> <type> <slug>` fetches, branches
-  `<type>/HORN-<n>-<slug>` from `origin/main`, moves the issue to In Progress and prints
-  the worktree path. A stack inside one batch is at most two deep, and the pull request
-  says which branch it is based on.
+  `<type>/HORN-<n>-<slug>` from `origin/main` and prints the worktree path. A stack inside
+  one batch is at most two deep, and the pull request says which branch it is based on.
+- The board follows the code: `.github/workflows/jira.yml` moves the issue to In Progress
+  on the branch's first push, to In Review when the pull request opens, and to Done (or
+  back to In Progress for an unmerged close) when it closes. `tools/task` makes no Jira
+  call, so start, ship and land need no credential.
 - The commit subject starts with that key; `.githooks/commit-msg` refuses a subject whose
   key names another task. The pull request title is that subject, and its body follows
   `.github/pull_request_template.md`.
@@ -23,7 +26,7 @@
   `git config core.hooksPath .githooks`; `tools/task doctor --fix` does the same.
 - A batch ends when its PRs are merged into `main`, and the next batch branches from
   `main`. `tools/task land --batch` runs the checks once, rebases a stack onto main, arms
-  auto-merge bottom-up, moves each issue to Done and drops its worktree.
+  auto-merge bottom-up and drops each worktree.
 
 ## Checks
 - `tools/check.sh --fast` while working: preflight, then the tests that touch your modules.
