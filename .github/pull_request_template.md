@@ -9,8 +9,8 @@
 
 ## Evidence
 
-- [ ] `tools/check.sh` on the branch tip, pasted verbatim below (`theory: ...` and the pytest line)
-- [ ] `tools/revert_proof.py` pasted below: every new test failed without the change
+- [ ] CI is the gate: the `test` and `proof` checks on this pull request, and their result below
+- [ ] `tools/task ship` ran the preflight and the test files this branch changes, pasted verbatim below
 
 <!-- paste the result lines, or say which check you could not run and why -->
 
