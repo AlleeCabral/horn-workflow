@@ -1,0 +1,45 @@
+name: hygiene
+
+# Weekly, by itself, and on request: say what drifted and fix only what is safe
+# (merged branches and their issues). It never closes, merges or rebases a PR.
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: read
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Collect what GitHub says
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr list --state all --limit 200 --json number,title,state,merged,headRefName,createdAt > prs.json
+          gh api repos/${{ github.repository }}/branches --paginate > branches.json
+          python3 - <<'PY'
+          import json
+          prs = json.load(open("prs.json", encoding="utf-8"))
+          branches = [{"name": b["name"]} for b in json.load(open("branches.json", encoding="utf-8"))]
+          json.dump({"prs": prs, "branches": branches}, open("hygiene-data.json", "w", encoding="utf-8"))
+          PY
+
+      - name: Fix what is safe and update the one issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python3 tools/events/hygiene.py --fix hygiene-data.json
