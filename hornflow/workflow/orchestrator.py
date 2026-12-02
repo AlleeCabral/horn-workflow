@@ -485,22 +485,24 @@ class Pipeline:
         record = {"status": "skipped", "reason": "not requested",
                   "install": registry.INSTALL_HINT}
         if requested:
-            run, skipped = registry.solve(
-                self.params, master=self.master, candidate=self.chosen_fold,
-                frequencies=self.params.simulation.frequencies())
-            if run is None:
+            cases, skipped = self._solve_three_d(registry)
+            if not cases:
                 record = skipped
             else:
-                self.runs[run.candidate_id] = run
-                self.state.simulation_runs.append(run.to_dict())
-                record = {"status": "passed", "solver": run.solver,
-                          "solver_version": run.solver_version,
-                          "fidelity": run.fidelity,
-                          "formulation": run.formulation,
-                          "radiation_condition": run.radiation_condition,
-                          "mesh_sha256": run.mesh_sha256,
-                          "n_elements": run.n_elements,
-                          "max_edge_over_lambda": run.max_edge_over_lambda}
+                ground = cases["ground"]
+                record = {"status": "passed", "solver": ground.solver,
+                          "solver_version": ground.solver_version,
+                          "fidelity": ground.fidelity,
+                          "formulation": ground.formulation,
+                          "radiation_condition": ground.radiation_condition,
+                          "mesh_sha256": ground.mesh_sha256,
+                          "n_elements": ground.n_elements,
+                          "max_edge_over_lambda": ground.max_edge_over_lambda,
+                          "badge": "3-D BEM, not validated",
+                          "cases": {name: self._run_summary(run)
+                                    for name, run in cases.items()},
+                          "comparison": self._ground_comparison(
+                              cases["free"], ground)}
         self.state.validation["three_d"] = record
         self.log.log(Stage.THREE_DIMENSIONAL_VERIFICATION.value, record["status"],
                      severity="warning" if record["status"] == "skipped" else "info",
@@ -508,6 +510,80 @@ class Pipeline:
                      artifacts=[self._rel(info["files"].get("recipe", "")),
                                 self._rel(info["files"].get("manifest", ""))])
         return "passed" if record["status"] == "passed" else "skipped"
+
+    def _solve_three_d(self, registry) -> tuple:
+        """The two 3.8 cases on one body mesh: ground (the reference) and free-standing.
+
+        A skipped solver records the registry's reason once and runs neither case:
+        half a comparison would read as the answer.
+        """
+        cases: dict = {}
+        skipped = None
+        for ground in (False, True):
+            run, skip = registry.solve(self.params, master=self.master,
+                                       candidate=self.chosen_fold, ground=ground)
+            if run is None:
+                skipped = skip
+                break
+            cases["ground" if ground else "free"] = run
+        if len(cases) != 2:
+            return {}, skipped
+        for run in cases.values():
+            self.state.simulation_runs.append(run.to_dict())
+        # The 3-D cases stay out of ``self.runs``: the excursion gate and the DSP
+        # recommendation read that mapping and require one frequency grid across
+        # it (gates.py), while these two are the 24-point band grid.  The design's
+        # gated curve therefore stays the 1-D model's, and the 3-D evidence
+        # reaches the user through the record, the report and the app's block.
+        return cases, None
+
+    @staticmethod
+    def _run_summary(run) -> dict:
+        return {"solver": run.solver, "solver_version": run.solver_version,
+                "radiation_condition": run.radiation_condition,
+                "mesh_sha256": run.mesh_sha256, "n_elements": run.n_elements,
+                "max_edge_over_lambda": run.max_edge_over_lambda}
+
+    def _ground_comparison(self, free, ground) -> dict:
+        """The difference of the two solves, and the answer to the -8.6 dB question.
+
+        D7 says the ground case is the model's own condition, so it is the case
+        the 1-D half-space model is checked against (D1 model check, 3 dB).  The
+        -8.6 dB offset was measured against the free-standing case, so it closes
+        when the ground case agrees with the 1-D model and stays open otherwise.
+        """
+        import numpy as np
+
+        f = np.asarray(ground.frequency_hz, dtype=float)
+        z_db = 20.0 * np.log10(np.abs(ground.z_throat) / np.abs(free.z_throat))
+        spl_db = np.asarray(ground.spl_db, dtype=float) - np.asarray(free.spl_db, dtype=float)
+        check = {"tolerance_db": 3.0, "passed": None, "verdict": "not checked",
+                 "mean_db": None, "worst_db": None}
+        one_d = getattr(self, "folded_run", None)
+        if one_d is not None:
+            grid = np.asarray(one_d.frequency_hz, dtype=float)
+            want = np.interp(f, grid, np.asarray(one_d.spl_db, dtype=float))
+            against = np.asarray(ground.spl_db, dtype=float) - want
+            check.update({"mean_db": round(float(np.mean(against)), 2),
+                          "worst_db": round(float(np.max(np.abs(against))), 2)})
+            check["passed"] = bool(check["worst_db"] <= check["tolerance_db"])
+            check["verdict"] = "closed" if check["passed"] else "kept"
+        comparison = {
+            "band_hz": [round(float(f[0]), 2), round(float(f[-1]), 2)],
+            "n_frequencies": int(len(f)),
+            "frequencies": [round(float(v), 2) for v in f],
+            "z_diff_db": [round(float(v), 2) for v in z_db],
+            "spl_diff_db": [round(float(v), 2) for v in spl_db],
+            "mean_z_diff_db": round(float(np.mean(z_db)), 2),
+            "mean_spl_diff_db": round(float(np.mean(spl_db)), 2),
+            "worst_spl_diff_db": round(float(np.max(np.abs(spl_db))), 2),
+            "model_check": check,
+            "badge": "3-D BEM, not validated",
+        }
+        self.state.log(Stage.THREE_DIMENSIONAL_VERIFICATION.value, "note",
+                       text=_ground_note(comparison), actor="pipeline")
+        return comparison
+
 
     # ------------------------------------------------------------------ 11
     def stage_structural(self):
@@ -719,6 +795,29 @@ def _saved_path_record(saved, problem: str, selection: dict, limits: dict) -> di
 
 
 
+
+
+def _ground_note(comparison: dict) -> str:
+    """The Diary note for the 3.8 comparison, worded from the measured numbers."""
+    band = comparison["band_hz"]
+    check = comparison["model_check"]
+    text = (f"Ground by image: the mic reads {comparison['mean_spl_diff_db']:+.1f} dB mean "
+            f"against free-standing over {band[0]:.0f} to {band[1]:.0f} Hz "
+            f"(worst {comparison['worst_spl_diff_db']:.1f} dB), and the throat impedance "
+            f"changes by {comparison['mean_z_diff_db']:+.1f} dB mean. "
+            f"{comparison['badge']}.")
+    if check.get("verdict") == "closed":
+        text += (f" The -8.6 dB offset is closed: the ground case is within "
+                 f"{check['tolerance_db']:.0f} dB of the 1-D half-space model on all "
+                 f"{comparison['n_frequencies']} frequencies (worst {check['worst_db']:.1f} dB, "
+                 f"mean {check['mean_db']:+.1f} dB), so it was the free-standing "
+                 "comparison, not a model error.")
+    elif check.get("verdict") == "kept":
+        text += (f" The -8.6 dB offset stands: the image moves the mic level by only "
+                 f"{comparison['mean_spl_diff_db']:+.1f} dB mean, so it is not a "
+                 f"placement effect; the ground case is up to {check['worst_db']:.1f} dB "
+                 f"from the 1-D half-space model (mean {check['mean_db']:+.1f} dB).")
+    return text
 
 
 def run_pipeline(param_path, out_root="runs", limits=None, progress=None) -> dict:

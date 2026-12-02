@@ -75,12 +75,13 @@ def choose(params, name: str = None) -> tuple:
     return create(name, params), None
 
 
-def solve(params, *, master, candidate, frequencies=None, name: str = None) -> tuple:
+def solve(params, *, master, candidate, frequencies=None, name: str = None,
+          **solver_kw):
     """Run the chosen solver; ``(run, None)`` or ``(None, skip_record)``."""
     solver, skipped = choose(params, name)
     if solver is None:
         return None, skipped
-    kwargs = {"master": master, "candidate": candidate}
+    kwargs = {"master": master, "candidate": candidate, **solver_kw}
     if frequencies is not None:
         kwargs["frequencies"] = frequencies
     return solver.solve(**kwargs), None

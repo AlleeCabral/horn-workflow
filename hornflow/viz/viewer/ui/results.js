@@ -184,12 +184,35 @@
     return box;
   }
 
+  // The 3.8 ground comparison: both cases, their difference and the -8.6 dB
+  // verdict are the model's (`view.ground`); this only prints them.
+  function groundNote(view) {
+    var g = view.ground || {};
+    if (!g.available) { return null; }
+    var kids = [el('span', { class: 'chart-title', text: g.label || '' }),
+                el('span', { class: 'chip ' + (g.badge_class || 'attention'),
+                             text: g.badge || '' })];
+    (g.cases || []).forEach(function (c) {
+      kids.push(el('div', { class: 'muted', 'data-ground-case': c.key,
+                            text: c.what + ': ' + (c.mesh || '') }));
+    });
+    var box = el('div', { class: 'acoustics-note', 'data-ground': 'comparison' }, kids);
+    if (g.difference) { box.appendChild(el('div', { class: 'muted', text: g.difference })); }
+    if (g.verdict && g.verdict.text) {
+      box.appendChild(el('div', { class: 'muted', 'data-ground': 'verdict',
+                                 text: g.verdict.question + ': ' + g.verdict.text }));
+    }
+    return box;
+  }
+
   function render(pane, view) {
     if (!pane) { return; }
     while (pane.firstChild) { pane.removeChild(pane.firstChild); }
     pane.appendChild(tiles(view));
     var acoustics = acousticsNote(view);
     if (acoustics) { pane.appendChild(acoustics); }
+    var ground = groundNote(view);
+    if (ground) { pane.appendChild(ground); }
     pane.appendChild(chartList(view));
     pane.appendChild(architectureTable(view));
     pane.appendChild(sensitivityTable(view));

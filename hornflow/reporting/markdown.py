@@ -402,9 +402,46 @@ def _render_sections(ctx: dict) -> str:
                  f"Zmin {_fsig(m.get('ze_min_ohm'),2)} ohm, "
                  f"excursion {_fsig(m.get('excursion_rms_mm'),3)} mm rms / "
                  f"{_fsig(m.get('excursion_peak_mm'),3)} mm peak")
+    L += _radiation_lines(ctx)
     L += [""]
     L += [_render_tail(ctx)]
     return "\n".join(L)
+
+
+def _radiation_lines(ctx: dict) -> list:
+    """How the mouth radiates: the Stage 1 model text, then the 3.8 cases.
+
+    Stage 1 keeps the half-space approximation (D7); the 3-D cases are the
+    evidence about it, and they carry their badge because no 3-D number is
+    validated until HORN-142 closes.
+    """
+    sim = getattr(ctx.get("params"), "simulation", None)
+    half = bool(getattr(sim, "half_space", True))
+    lines = [("* Stage 1 radiation condition: ground placement approximated as half "
+              "space (piston in an infinite baffle, pressure doubled).") if half else
+             "* Stage 1 radiation condition: free space (no ground, 4 pi)."]
+    three_d = (ctx.get("validation") or {}).get("three_d") or {}
+    comparison = three_d.get("comparison") or {}
+    if not comparison:
+        return lines
+    band = comparison.get("band_hz") or [0.0, 0.0]
+    lines.append(
+        f"* 3-D ground by image against free-standing, one mesh for both: "
+        f"{comparison['mean_spl_diff_db']:+.1f} dB mean at the mic over "
+        f"{band[0]:.0f} to {band[1]:.0f} Hz, "
+        f"{comparison['mean_z_diff_db']:+.1f} dB on the throat impedance. "
+        f"{comparison['badge']}.")
+    check = comparison.get("model_check") or {}
+    if check.get("verdict") == "closed":
+        lines.append(f"* The -8.6 dB offset is closed: the ground case is within "
+                     f"{check['tolerance_db']:.0f} dB of the 1-D half-space model on "
+                     f"all {comparison['n_frequencies']} frequencies.")
+    elif check.get("verdict") == "kept":
+        lines.append(f"* The -8.6 dB offset stands: the image moves the mic level by only "
+                     f"{comparison['mean_spl_diff_db']:+.1f} dB mean, so it is not a "
+                     f"placement effect; the ground case is up to "
+                     f"{check['worst_db']:.1f} dB from the 1-D half-space model.")
+    return lines
 
 
 def _render_tail(ctx: dict) -> str:

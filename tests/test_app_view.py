@@ -938,3 +938,63 @@ def test_a_medium_risk_bend_needs_a_three_dimensional_check():
     measured["validation"] = dict(measured["validation"],
                                    bem_manual={"metrics": {"worst_diff_db": 1.2}})
     assert V.build_view(measured, now=FIXED_NOW)["acoustics"]["needs_3d"] is False
+
+
+# ---------------------------------------------------------------------------
+#  Phase 3 task 3.8: the ground comparison block
+# ---------------------------------------------------------------------------
+def _ground_state():
+    three_d = {
+        "status": "passed", "badge": "3-D BEM, not validated",
+        "cases": {
+            "free": {"n_elements": 2704, "max_edge_over_lambda": 0.19,
+                     "radiation_condition": "free-standing, open mouth (exterior domain)"},
+            "ground": {"n_elements": 5408, "max_edge_over_lambda": 0.19,
+                       "radiation_condition": "ground, image mesh in the plane y = -0.880 m"},
+        },
+        "comparison": {
+            "band_hz": [60.0, 200.0], "n_frequencies": 24,
+            "mean_spl_diff_db": 1.4, "worst_spl_diff_db": 6.4,
+            "mean_z_diff_db": 1.2, "badge": "3-D BEM, not validated",
+            "model_check": {"tolerance_db": 3.0, "passed": True, "verdict": "closed",
+                            "mean_db": -1.9, "worst_db": 2.4},
+        },
+    }
+    return _state(**{"validation.three_d": three_d})
+
+
+def test_the_ground_block_carries_both_cases_the_difference_and_the_badge():
+    """3.8 in the app: two cases, one difference, and the unvalidated badge."""
+    g = V.build_view(_ground_state(), now=FIXED_NOW)["ground"]
+    assert g["available"] is True
+    assert g["badge"] == "3-D BEM, not validated"
+    assert g["badge_class"] == "attention"
+    assert g["evidence"] == "BEM_SIMULATION"
+    assert "Ground reads +1.4 dB" in g["difference"]
+    assert "worst 6.4 dB" in g["difference"]
+    assert "throat impedance moves +1.2 dB" in g["difference"]
+    assert g["verdict"]["state"] == "closed"
+    assert g["verdict"]["question"] == "-8.6 dB offset"
+    assert "was the free-standing comparison" in g["verdict"]["text"]
+    assert [c["key"] for c in g["cases"]] == ["ground", "free"]
+    assert g["cases"][0]["what"] == "stands on the ground"
+    assert g["cases"][0]["mesh"] == "5408 elements, longest edge lambda/5.3"
+    assert g["cases"][0]["radiation_condition"].startswith("ground, image mesh")
+    assert json.loads(V.to_json(V.build_view(_ground_state(), now=FIXED_NOW)))["ground"]
+
+
+def test_the_ground_verdict_can_stay_open():
+    state = _ground_state()
+    state["validation"]["three_d"]["comparison"]["model_check"] = {
+        "tolerance_db": 3.0, "passed": False, "verdict": "kept",
+        "mean_db": -5.1, "worst_db": 9.2}
+    g = V.build_view(state, now=FIXED_NOW)["ground"]
+    assert g["verdict"]["state"] == "kept"
+    assert "still up to 9.2 dB" in g["verdict"]["text"]
+
+
+def test_a_run_without_a_ground_comparison_says_nothing():
+    g = V.build_view(_state(), now=FIXED_NOW)["ground"]
+    assert g["available"] is False
+    assert g["badge"] is None and g["verdict"] is None
+    assert g["cases"] == []
