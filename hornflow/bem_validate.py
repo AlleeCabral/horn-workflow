@@ -252,6 +252,7 @@ def control_verdict(design: str, worst: dict) -> dict:
     return {"design": design, "over_band": over, "failed": any(over.values())}
 
 
+PIPE_RADIUS = 0.13
 PIPE_AREA = 0.0530929          # [m^2] the JBL throat
 PIPE_LENGTH = 1.499            # [m]
 PIPE_END_CORRECTION = 0.6      # x the equivalent radius, unflanged open end
@@ -307,6 +308,54 @@ def _pipe_solve(frequency: float, mesh=None) -> complex:
     built = mesh if mesh is not None else pipe_mesh()
     return adapter.exterior_throat_impedance(built, frequency=float(frequency),
                                              c=C_AIR, rho=RHO_AIR)
+
+
+def pipe_length_from_mesh(mesh) -> float:
+    """Piston face to lip face, measured on the mesh nodes."""
+    z = np.asarray(mesh.nodes, dtype=float)[:, 2]
+    return float(z.max() - z.min())
+
+
+def pipe_peak(start: float, stop: float, step: float, *, k: int = 3,
+              wall_mm: float = WALLS_MM[0], stations: int = 16,
+              solve=None) -> dict:
+    """Sweep the band, then fit a parabola to the three points around the maximum.
+
+    A grid maximum is quantised to the step; the vertex of the parabola through the
+    best point and its two neighbours is the resonance with sub-step precision.
+    """
+    solve = solve or (lambda f: _pipe_solve(f, mesh=_pipe_built(k, wall_mm, stations)))
+    points = []
+    frequency = float(start)
+    while frequency <= float(stop) + 1e-9:
+        points.append((frequency, abs(complex(solve(frequency)))))
+        frequency += float(step)
+    best = max(range(len(points)), key=lambda i: points[i][1])
+    peak, value = points[best][0], points[best][1]
+    if 0 < best < len(points) - 1:
+        (x0, y0), (x1, y1), (x2, y2) = points[best - 1], points[best], points[best + 1]
+        # vertex of the parabola through the three points: x1 + h (y0 - y2) / (2 D),
+        # D = y0 - 2 y1 + y2, which is negative when the middle point is the highest
+        curvature = y0 - 2.0 * y1 + y2
+        if curvature < 0.0:
+            peak = x1 + (x1 - x0) * (y0 - y2) / (2.0 * curvature)
+    return {"peak": float(peak), "at_grid": float(points[best][0]),
+            "magnitude": float(value), "points": points}
+
+
+def _pipe_built(k: int, wall_mm: float, stations: int):
+    return pipe_mesh(k=int(k), wall_mm=float(wall_mm), stations=int(stations))
+
+
+def end_correction_prediction(lip_mm: float, radius: float = PIPE_RADIUS) -> float:
+    """Dalmont, Nederveen and Joly (2001) finite-lip correction, delta / a.
+
+    delta/a = 0.821 - 0.13 (w/a + 0.42) ** -0.54, with w the lip width. The exponent
+    is reconstructed from the two published limits (thin and infinite flange), which
+    is recorded in ADR-0018.
+    """
+    w = float(lip_mm) * 1e-3 / float(radius)
+    return 0.821 - 0.13 * (w + 0.42) ** -0.54
 
 
 def pipe_peak_within(frequency: float, *, tolerance: float = 0.03,
@@ -563,6 +612,11 @@ def main(argv: list[str] | None = None) -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--convergence", action="store_true",
                         help="graded meshes at one frequency")
+    parser.add_argument("--pipe-peak", nargs=3, type=float,
+                        metavar=("START", "STOP", "STEP"),
+                        help="sweep and fit the pipe resonance")
+    parser.add_argument("--pipe-stations", type=int, default=16)
+    parser.add_argument("--lip-mm", type=float, default=WALLS_MM[0])
     parser.add_argument("--pipe-sweep", nargs=3, type=float,
                         metavar=("START", "STOP", "STEP"),
                         help="|Z| of the uniform pipe oracle")
@@ -582,7 +636,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not (args.convergence or args.wall_sensitivity or args.solver_check
             or args.stage_a
-            or args.triangulation or args.pipe_sweep):
+            or args.triangulation or args.pipe_sweep or args.pipe_peak):
         parser.error("choose --convergence, --wall-sensitivity, --solver-check or "
                          "--stage-a")
 
@@ -617,6 +671,25 @@ def main(argv: list[str] | None = None) -> int:
         return measured
 
     sides = [int(n) for n in args.sides.split(",") if n.strip()][0]
+    if args.pipe_peak:
+        built = _pipe_built(sides, args.lip_mm, args.pipe_stations)
+        length = pipe_length_from_mesh(built)
+        print(f"pipe mesh: {len(built.tris)} triangles, stations "
+              f"{args.pipe_stations}, rings {4 * sides}, lip {args.lip_mm:g} mm")
+        print(f"piston face to lip face: {length:.4f} m (1.499 expected), "
+              f"c = {C_AIR:g} m/s, rho = {RHO_AIR:g} kg/m3")
+        result = pipe_peak(*args.pipe_peak, k=sides, wall_mm=args.lip_mm,
+                           stations=args.pipe_stations,
+                           solve=lambda f: _pipe_solve(f, mesh=built))
+        for point_frequency, magnitude in result["points"]:
+            print(f"{point_frequency:8.2f} Hz  |Z| {magnitude:12.1f}", flush=True)
+        prediction = end_correction_prediction(args.lip_mm)
+        delta = C_AIR / (4.0 * result["peak"]) - length
+        peak_hz = result["peak"]
+        grid_hz = result["at_grid"]
+        print(f"peak {peak_hz:.2f} Hz (grid {grid_hz:.2f}), "
+              f"delta {delta:.4f} m, delta/a {delta / PIPE_RADIUS:.3f} "
+              f"against {prediction:.3f}")
     if args.pipe_sweep:
         start, stop, step = args.pipe_sweep
         built = pipe_mesh(k=sides)

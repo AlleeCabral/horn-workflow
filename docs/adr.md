@@ -500,6 +500,33 @@ the physics and the oracle's constant is what needs a decision. The test that pi
 stays green while the gap is on the record, and the full sweep is
 `python3 -m hornflow.bem_validate --pipe-sweep 44 60 2`.
 
+**The pipe, against Dalmont, Nederveen and Joly (2001).** The finite-lip end correction
+is delta/a = 0.821 - 0.13 (w/a + 0.42) ** -0.54, with w the lip width. The exponent is
+reconstructed from the two published limits (0.613 for a thin lip, 0.821 for an infinite
+flange) rather than copied from the paper's table, and that reconstruction is the caveat
+on every number below. For a = 0.130 m, L = 1.499 m, c = 343 m/s the prediction is
+54.08 Hz at w = 40 mm, 53.96 Hz at 80 mm and 53.83 Hz at 160 mm. The earlier 1 percent
+margin was stricter than the theory supports, so the band is 3 percent around 53.96 Hz,
+that is 52.3 to 55.6 Hz, and the lip series is read against delta/a = 0.667, 0.693, 0.722.
+
+The mesh reports piston face to lip face 1.4990 m and the solve uses c = 343 m/s,
+rho = 1.205 kg/m3, so the length and the medium are not the explanation.
+
+| mesh | peak (parabola on a 0.5 Hz sweep) | delta/a | predicted |
+|---|---|---|---|
+| rings 12, 16 stations | 52.93 Hz | 0.93 | 0.693 |
+| rings 20, 16 stations | 52.26 Hz | 1.09 | 0.693 |
+| rings 20, 32 stations | 52.63 Hz | 1.00 | 0.693 |
+
+**Reading: not a pass yet, and not the "keeps falling" mode.** The peak hovers between
+52.3 and 53.0 Hz instead of falling monotonically, and it sits at or just below the lower
+edge of the band; but delta/a is 0.24 to 0.40 above the finite-lip prediction on every
+mesh, by the same amount, which is the owner's third error mode: a systematic set-up
+offset, not discretisation. The lip series (40 and 160 mm) and the 64-station level were
+not finished, so the comparison that would show the offset is constant across lips is
+still to run. The offset is about 0.3 a, that is 39 mm of effective length, on a pipe
+whose length, medium and mouth plane are all as specified.
+
 **The pipe oracle, both mesh levels (2026-12-01).** 12 segments per ring: |Z| rises
 through 150 504 at 50 Hz to 423 623 at 53.00 Hz and falls to 306 403 at 54.00 Hz, so
 the peak is 53.00 Hz, inside the 52.9 to 54.9 Hz band. 20 segments per ring, sampled at
