@@ -46,7 +46,7 @@ def report(data: dict, *, now: datetime | None = None) -> str:
     branches = list(data.get("branches") or [])
     issues = dict(data.get("issues") or {})
     open_prs = [pr for pr in prs if str(pr.get("state") or "OPEN") == "OPEN"]
-    merged = [pr for pr in prs if pr.get("merged") or pr.get("state") == "MERGED"]
+    merged = [pr for pr in prs if pr.get("merged") or pr.get("mergedAt") or pr.get("state") == "MERGED"]
     old = [pr for pr in open_prs if _age_days(pr.get("createdAt"), now) > OLD_DAYS]
     stale = [b for b in branches
              if any(pr.get("headRefName") == b.get("name") for pr in merged)]
@@ -74,14 +74,16 @@ def plan(data: dict, *, now: datetime | None = None) -> dict:
     prs = list(data.get("prs") or [])
     branches = list(data.get("branches") or [])
     issues = dict(data.get("issues") or {})
-    merged = [pr for pr in prs if pr.get("merged") or pr.get("state") == "MERGED"]
+    merged = [pr for pr in prs if pr.get("merged") or pr.get("mergedAt") or pr.get("state") == "MERGED"]
     stale = [b.get("name") for b in branches
              if any(pr.get("headRefName") == b.get("name") for pr in merged)]
     move = set()
     for pr in merged:
         text = f"{pr.get('title') or ''} {pr.get('headRefName') or ''}"
         found = re.search(r"HORN-\d+", text)
-        if found and str(issues.get(found.group(0), "")).lower() != DONE.lower():
+        status = issues.get(found.group(0)) if found else None
+        # no Jira data (a missing secret) is not "not Done": it moves nothing
+        if found and status and str(status).lower() != DONE.lower():
             move.add(found.group(0))
     open_prs = [pr for pr in prs if str(pr.get("state") or "OPEN") == "OPEN"]
     old = [pr.get("number") for pr in open_prs
@@ -144,6 +146,11 @@ def _jira_move(key: str, status: str) -> None:
 
     import jira_sync
 
+    missing = next((name for name in jira_sync.SECRETS
+                    if not str(os.environ.get(name) or "").strip()), None)
+    if missing:
+        print(f"skipped: secret {missing} not set")
+        return
     jira_sync.move(urllib.request.urlopen, os.environ, key, status)
 
 
@@ -199,7 +206,7 @@ def main_from_file(path: Path, *, fix: bool, env=None) -> int:
         "prs": [], "branches": []}
     keys = set()
     for pr in data.get("prs") or []:
-        if pr.get("merged") or pr.get("state") == "MERGED":
+        if pr.get("merged") or pr.get("mergedAt") or pr.get("state") == "MERGED":
             found = re.search(r"HORN-\d+", f"{pr.get('title') or ''} "
                               f"{pr.get('headRefName') or ''}")
             if found:

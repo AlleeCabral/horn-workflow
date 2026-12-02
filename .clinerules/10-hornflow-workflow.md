@@ -28,10 +28,20 @@
   `main`. `tools/task land --batch` runs the checks once, rebases a stack onto main, arms
   auto-merge bottom-up and drops each worktree.
 
-## Checks
-- `tools/check.sh --fast` while working: preflight, then the tests that touch your modules.
-- `tools/task ship` refuses unless that fast check is green; `tools/task land` runs
-  `tools/check.sh` once on the batch tip; the full suite and the revert proof run in CI.
+## Checks and reviews
+Three layers, no duplicates:
+- **CI on every pull request**: `test` (the whole suite), `proof` (the revert proof and the
+  preflight) and, for a UI pull request, the `ui-shots` artifact and its one comment. Never
+  re-run the full suite or the proof locally during a phase.
+- **Batch self-review** before `tools/task land --batch`: the batch diff against its plan
+  tasks and spec, plus `ponytail-review`; no tests, findings into the ledger. `land`
+  refuses a batch whose ledger has no `batch <X> self-review` entry and a pull request
+  whose `test` or `proof` failed.
+- **Phase end**: `thermo-nuclear-code-quality-review` on the phase diff, then the owner's
+  reviewer.
+- While working: `tools/check.sh --fast` (preflight, then the tests that touch your
+  modules); `tools/task ship` refuses unless it is green. `tools/check.sh` stays the
+  manual full check for the owner and for the phase end on `main`.
 - Python 3.12 only (decision D13): `.venv/bin/python3`, never the system interpreter.
   Reports are at most 10 lines.
 - The guard enforces what used to be prose (`tools/events/agent_guard.py`): the raw

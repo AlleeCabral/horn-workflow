@@ -63,6 +63,15 @@ def test_a_merged_pr_with_an_open_issue_is_listed_and_moved(capsys):
     assert ("move", "HORN-7", "Done") in actions.calls
 
 
+def test_an_absent_jira_status_moves_nothing():
+    """No Jira data (a missing secret) must not read as "not Done"."""
+    data = {"prs": [_pr(7, "feat/HORN-7-x", state="MERGED", merged=True)],
+            "branches": [], "issues": {}}
+    actions = _Actions()
+    hygiene.main(data, fix=True, actions=actions)
+    assert [call for call in actions.calls if call[0] == "move"] == []
+
+
 def test_the_weekly_run_deletes_only_merged_branches():
     data = {"prs": [_pr(1, "feat/HORN-1-a", state="MERGED", merged=True),
                     _pr(2, "feat/HORN-2-b")],

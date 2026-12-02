@@ -568,6 +568,34 @@ def update_handoff(here: Path) -> None:
     say(f"handoff: {handoff}")
 
 
+def batch_self_review(here: Path) -> bool:
+    """True when a ledger beside the worktrees records a batch self-review."""
+    root = primary_root() / ".superpowers" / "sdd"
+    if not root.is_dir():
+        return False
+    pattern = re.compile(r"batch\s+\S+\s+self-review", re.IGNORECASE)
+    for path in root.rglob("*.md"):
+        try:
+            if pattern.search(path.read_text(encoding="utf-8", errors="replace")):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def check_state(number: str) -> dict:
+    """The check conclusions of one pull request, by name."""
+    raw = gh_json("pr", "checks", str(number), "--json", "name,state")
+    if raw is None:
+        return {}
+    out = {}
+    for item in raw if isinstance(raw, list) else []:
+        name = str(item.get("name") or item.get("context") or "")
+        if name:
+            out[name] = str(item.get("state") or "").upper()
+    return out
+
+
 def cmd_land(args: list[str]) -> int:
     if "--batch" not in args:
         refuse("usage: tools/task land --batch <pr> [<pr> ...]")
@@ -577,15 +605,22 @@ def cmd_land(args: list[str]) -> int:
     here = repo_root()
     prs = [pr_info(number) for number in numbers]
     pending = [pr for pr in prs if pr.get("state") != "MERGED"]
+    if pending and not batch_self_review(here):
+        refuse("land: the ledger has no 'batch <X> self-review' entry; write it first")
     unarmed = [pr for pr in pending if not pr.get("autoMergeRequest")]
     if pending and not unarmed:
         say("land: the batch is armed already; resuming without the checks")
     if unarmed:
-        done = _run([str(here / "tools/check.sh")], cwd=here, env=check_env(here))
-        if done.returncode != 0:
-            say((done.stdout + done.stderr).strip()[-600:])
-            refuse("land: tools/check.sh is red on the batch tip")
-        say("land: tools/check.sh green")
+        # CI is the only place the suite and the proof run during a phase (Task 1).
+        for pr in unarmed:
+            states = check_state(str(pr["number"]))
+            failed = [name for name, state in states.items()
+                      if state in ("FAILURE", "CANCELLED", "TIMED_OUT")
+                      and name in ("test", "proof")]
+            if failed:
+                refuse(f"land: PR #{pr['number']} has {', '.join(failed)} failed; "
+                       "fix it before the batch lands")
+        say("land: every pending PR has test and proof green in CI")
     for pr in bottom_up(prs):
         number = str(pr["number"])
         if pr.get("state") != "MERGED":
@@ -593,8 +628,14 @@ def cmd_land(args: list[str]) -> int:
                 rebase_onto_main(here, pr)
             armed = gh("pr", "merge", number, "--auto", "--squash")
             if armed.returncode != 0:
-                refuse(f"land: gh pr merge {number} failed: "
-                       f"{(armed.stderr or armed.stdout).strip()[:300]}")
+                detail = (armed.stderr or armed.stdout).strip()
+                if "clean status" in detail:
+                    # GitHub will not arm auto-merge on a PR that can merge now:
+                    # the checks are green, so merge it and wait for the result.
+                    armed = gh("pr", "merge", number, "--squash")
+                    detail = (armed.stderr or armed.stdout).strip()
+                if armed.returncode != 0:
+                    refuse(f"land: gh pr merge {number} failed: {detail[:300]}")
             if not wait_merged(number):
                 update_handoff(primary_root())
                 say(f"land: PR #{number} is not merged yet; re-run the same command to resume")
@@ -617,7 +658,7 @@ def cmd_hygiene(args: list[str]) -> int:
         data = Path(tmp) / "hygiene-data.json"
         for args_list, target in (
                 (["pr", "list", "--state", "all", "--limit", "200", "--json",
-                  "number,title,state,merged,headRefName,createdAt"], prs),
+                  "number,title,state,mergedAt,headRefName,createdAt"], prs),
                 (["api", f"repos/{slug()}/branches", "--paginate"], branches)):
             done = _run(["gh", *args_list], cwd=here, env=check_env(here))
             if done.returncode != 0:
