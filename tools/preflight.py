@@ -19,6 +19,9 @@ paragraph in `.clinerules`, so it cannot be forgotten and it costs nothing to ru
   task      the task lifecycle is `tools/task`.  A copied `gh pr merge`, `git
             worktree` or `jira.py` in the rules or the Cline handoff skips the
             cap, the branch key and the board move.
+  context   a rule or a Cline note that plans around a context budget.  Cline
+            compacts the context itself, so such a line only brings back a stop
+            that costs a whole task.
 
 Usage:
     tools/preflight.py                  exit 1 if any rule breaks
@@ -145,6 +148,23 @@ def rule_task_tool(files: list[str]) -> list[str]:
                  "a task-lifecycle command outside tools/task")
 
 
+CONTEXT_BUDGET = re.compile(r"context rule|percent of context|context passes|"
+                            r"context full", re.IGNORECASE)
+
+
+def rule_context(files: list[str]) -> list[str]:
+    """A session that stops to save context costs a whole task.
+
+    Cline compacts the context itself, so the rule is to work to the end of the
+    part; a line that plans around a context budget brings the stop back.
+    """
+    return _scan(files,
+                 lambda p: p.startswith((".clinerules/", "docs/cline/"))
+                 and p.endswith(".md"),
+                 lambda row: bool(CONTEXT_BUDGET.search(row)),
+                 "a plan around the context size")
+
+
 def rule_history(files: list[str]) -> list[str]:
     """A comment that retells the review teaches nothing at the call site.
 
@@ -191,7 +211,7 @@ def main() -> int:
     files = tracked_files()
     checks = (("paths", rule_paths), ("counts", rule_counts),
               ("dashes", rule_dashes), ("absolute", rule_absolute),
-              ("history", rule_history),
+              ("context", rule_context), ("history", rule_history),
               ("plotting", rule_plotting), ("colours", rule_colours),
               ("task", rule_task_tool))
     failed = 0
