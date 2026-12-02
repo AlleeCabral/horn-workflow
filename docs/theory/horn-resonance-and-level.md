@@ -114,8 +114,48 @@ volume of air pushed; no driver model involved) tests geometry and solver. *Coup
 (electrical impedance, sound level, cone excursion) adds the driver, its box and the drive
 conventions.
 
+## 5. Why the 3-D answer can be trusted
+
+A 3-D number is worth what the model and the solve behind it are worth. Four things decide
+that.
+
+**The surface has to be watertight.** The 3-D solver (BEM) turns the horn into a surface
+and solves for the air on it. A gap in that surface lets the air leak through, and the
+answer is quietly wrong: an 80 mm annular gap at each end made the test pipe of
+section 1.1 resonate 3 percent low, which at 54 Hz is almost 2 Hz. The body HornFlow solves
+on is therefore closed: the inner face of the wall, its outer face, the lip at the mouth,
+the back plate at the throat, and the driven disk at the throat. The JBL body at the coarse
+level is 5 184 triangles with no boundary edge, no edge shared by three triangles, and a
+signed volume of 0.3379 m3: the wall solid the area law gives (0.3378 m3) plus the 2 mm
+driven cap. A mesh that fails any of those is refused before it is solved
+(`require_sound_mesh`), because the failure is invisible in the answer itself.
+
+**The driven disk is a small body of its own.** Welding the piston into the back plate
+leaves three faces on the bore rim, and a surface like that cannot be trusted. It is a
+2 mm cap whose face sits exactly on the throat plane, so the bore keeps its length:
+`bore_length_m` reads 1.499 m from the mesh, and a cap that drifts forward would shorten
+the bore and show up there.
+
+**The solve has to suit the size.** Up to about 8 000 unknowns HornFlow factorises the
+fully populated matrix directly (dense LU): no tolerance, no risk of stopping early, the
+same answer on every run. Above that the matrix stops fitting comfortably in memory and
+factorising it is too slow, so the solve becomes iterative (GMRES), which never forms the
+matrix and needs a handful of passes over the surface. Every solve prints which one it
+used, so a run's log says what the minutes went on.
+
+**The formulation has a known blind spot.** The equation HornFlow solves (a single layer of
+sources on the surface) is exact outside the horn, but it can invent a spurious peak at a
+frequency where the surface would resonate with an *interior* of its own, the "irregular
+frequencies". The cure is the Burton-Miller combination: the same equation with a fraction
+of its partner added, paid for with one more operator per frequency. HornFlow probes for
+those spurious peaks before switching the combination on, because the combination costs
+real time and is only worth it where the single layer is wrong.
+
 ## References
 
+- Burton, A. J., Miller, G. F. (1971). The application of integral equation methods to the
+  numerical solution of some exterior boundary value problems. Proc. R. Soc. Lond. A 323,
+  201-210.
 - Dalmont, J.-P., Nederveen, C. J., Joly, N. (2001). Radiation impedance of tubes with
   different flanges: numerical and experimental investigations. J. Sound Vib. 244(3), 505-534.
 - Levine, H., Schwinger, J. (1948). On the radiation of sound from an unflanged circular pipe.
