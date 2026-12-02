@@ -239,7 +239,7 @@ def _space_dp1(mesh):
     api = _api()
     grid = grid_from_surface(mesh)
     configure_quadrature()
-    return api, grid, api.function_space(grid, "P", 1, discontinuous=True)
+    return api, grid, api.function_space(grid, "DP", 1)
 
 
 def _dp1_element_values(space, boundary_value) -> np.ndarray:
