@@ -603,12 +603,13 @@ def test_ci_log_prints_the_failing_test_ids_and_the_log_tail(tmp_path):
         "2026-12-02T10:00:03.0Z 2 failed, 24 passed in 3.10s",
     ])
     prs = {"117": {"number": 117, "state": "OPEN", "baseRefName": "main",
-                   "headRefName": "feat/HORN-131-example", "auto": False, "polls": 0}}
+                   "headRefName": "feat/HORN-131-example", "headRefOid": "aaa111",
+                   "auto": False, "polls": 0}}
     env = _env(tmp_path, _stubs(tmp_path),
                _state(tmp_path, prs=prs,
                       runs=[{"databaseId": 42, "conclusion": "failure",
                              "workflowName": "checks", "headBranch": "feat/HORN-131-example",
-                             "createdAt": "2026-12-02T10:00:00Z"}],
+                             "headSha": "aaa111", "createdAt": "2026-12-02T10:00:00Z"}],
                       failed_log=log))
 
     result = _run(repo, ["ci-log", "117"], env)
@@ -619,12 +620,40 @@ def test_ci_log_prints_the_failing_test_ids_and_the_log_tail(tmp_path):
     assert "2 failed, 24 passed" in result.stdout
     calls = _calls(tmp_path / "gh.log")
     assert ["run", "view", "42", "--log-failed"] in calls, calls
+    listing = [call for call in calls if call[:2] == ["run", "list"]]
+    assert listing and "--branch" not in listing[0], \
+        f"the run list is filtered by branch, which answered nothing: {listing}"
+
+
+def test_ci_log_picks_the_red_run_of_the_head_commit(tmp_path):
+    """Two runs on the commit: the red one is the one worth reading."""
+    repo = _repo(tmp_path)
+    prs = {"120": {"number": 120, "state": "OPEN", "baseRefName": "main",
+                   "headRefName": "feat/HORN-131-example", "headRefOid": "aaa111",
+                   "auto": False, "polls": 0}}
+    env = _env(tmp_path, _stubs(tmp_path),
+               _state(tmp_path, prs=prs,
+                      runs=[{"databaseId": 50, "conclusion": "success",
+                             "headBranch": "feat/HORN-131-example", "headSha": "aaa111"},
+                            {"databaseId": 42, "conclusion": "failure",
+                             "headBranch": "feat/HORN-131-example", "headSha": "aaa111"},
+                            {"databaseId": 41, "conclusion": "failure",
+                             "headBranch": "feat/HORN-999-other", "headSha": "ccc333"}],
+                      failed_log="FAILED tests/test_x.py::test_y - boom\n"))
+
+    result = _run(repo, ["ci-log", "120"], env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = _calls(tmp_path / "gh.log")
+    assert ["run", "view", "42", "--log-failed"] in calls, calls
+    assert "tests/test_x.py::test_y" in result.stdout
 
 
 def test_ci_log_says_so_when_the_branch_has_no_run(tmp_path):
     repo = _repo(tmp_path)
     prs = {"118": {"number": 118, "state": "OPEN", "baseRefName": "main",
-                   "headRefName": "feat/HORN-132-example", "auto": False, "polls": 0}}
+                   "headRefName": "feat/HORN-132-example", "headRefOid": "bbb222",
+                   "auto": False, "polls": 0}}
     env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path, prs=prs, runs=[]))
 
     result = _run(repo, ["ci-log", "118"], env)

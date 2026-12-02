@@ -118,7 +118,7 @@ def open_prs() -> list[dict]:
 
 def pr_info(number: str) -> dict:
     return gh_json("pr", "view", str(number), "--json",
-                   "number,state,baseRefName,headRefName,autoMergeRequest") or {}
+                   "number,state,baseRefName,headRefName,headRefOid,autoMergeRequest") or {}
 
 
 def ci_ruleset(owner: str) -> dict | None:
@@ -517,16 +517,27 @@ def failing_ids(log: str) -> list[str]:
     return found
 
 
-def latest_run(branch: str) -> dict:
-    """The newest CI run on a branch, preferring one that is not green."""
-    runs = gh_json("run", "list", "--branch", branch, "--limit", "10", "--json",
-                   "databaseId,conclusion,status,workflowName,headBranch,createdAt") or []
-    if not runs:
+def latest_run(pr: dict) -> dict:
+    """The newest run of this pull request's head commit, preferring a red one.
+
+    `gh run list --branch` answered an empty list for a feature branch whose two
+    runs exist (seen 2026-12-02; `--commit` behaved the same), so the list is
+    unfiltered and matched here, by head SHA and then by head branch.
+    """
+    head = str(pr.get("headRefOid") or "")
+    branch = str(pr.get("headRefName") or "")
+    runs = gh_json("run", "list", "--limit", "40", "--json",
+                   "databaseId,conclusion,status,workflowName,headBranch,headSha,"
+                   "createdAt") or []
+    mine = [run for run in runs
+            if (head and str(run.get("headSha") or "") == head)
+            or (branch and str(run.get("headBranch") or "") == branch)]
+    if not mine:
         return {}
-    for run in runs:
+    for run in mine:
         if str(run.get("conclusion") or "").lower() not in ("success", ""):
             return run
-    return runs[0]
+    return mine[0]
 
 
 def cmd_ci_log(args: list[str]) -> int:
@@ -538,7 +549,7 @@ def cmd_ci_log(args: list[str]) -> int:
     if not pr:
         refuse(f"ci-log: PR #{number} does not exist")
     branch = str(pr.get("headRefName") or "")
-    run = latest_run(branch) if branch else {}
+    run = latest_run(pr)
     if not run:
         refuse(f"ci-log: no run on {branch or 'that branch'} yet")
     log = gh("run", "view", str(run["databaseId"]), "--log-failed")
