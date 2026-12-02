@@ -391,7 +391,8 @@ Not fixable in the harness, and the subject of the next measurement: the 640-tri
 quarter model against the 5 104-triangle whole body, and the interior/exterior mouth
 interface against an open mouth in one exterior domain.
 
-**The D1 model check passes (1-D against 3-D, 3 dB).** Straight JBL cavity, 60 Hz, the
+**The D1 model check passes (1-D against 3-D, 3 dB).** (open annulus, superseded: see
+"The watertight body and the four reruns" below.) Straight JBL cavity, 60 Hz, the
 single-layer exterior body against the 1-D Webster throat impedance of the same design
 with the configured mouth termination (`piston_infinite_baffle`, `568.7 + 5314.9 j`):
 
@@ -407,7 +408,8 @@ discretisation. The same reference at coarser meshes read 2.98, 1.73 and 1.31 at
 called `568.7 + 5314.9 j` a rigid-mouth value and that was wrong: it is the
 `piston_infinite_baffle` value, the termination the configuration asks for.
 
-**The D1 solver check (3-D against AKABAK, 1 to 2 dB).** `python3 -m hornflow.bem_validate
+**The D1 solver check (3-D against AKABAK, 1 to 2 dB)** (open annulus, superseded: see the
+rerun below). `python3 -m hornflow.bem_validate
 --solver-check` solves the 24 exact `Rad1_23Sept26` frequencies and compares three
 channels: the throat impedance against `RadImp1`, the on-axis SPL at the mic against
 `Mic1`, and the excursion against `LE1`. The two negative controls reuse the same 3-D
@@ -415,6 +417,7 @@ dataset against the wrong design (`Jbl1200B_horn_19Sept26`, `Rad1_22Sept26`), be
 check that cannot reject them proves nothing.
 
 **Measured, 2026-12-01, 5 104-element body, single-layer exterior, 24 frequencies.**
+(open annulus, superseded: see the rerun below.)
 Differences are 3-D against AKABAK, in dB; the impedance is the magnitude ratio.
 
 | frequency | |Z| | SPL | excursion |
@@ -469,7 +472,8 @@ the single-layer exterior with no Burton-Miller, so an interior eigenfrequency n
 coarse end, which the model check does not vouch for at 100 Hz. The 1 to 2 dB target
 stands and no 3-D number is presented as validated until this closes.
 
-**Triangulation, 2026-12-01: which of the three is the odd one out.** Acoustics only,
+**Triangulation, 2026-12-01 (open annulus, superseded): which of the three is the odd one
+out.** Acoustics only,
 free-standing 4 pi, all 24 frequencies, no driver model. (a) the 1-D Webster model with
 `half_space` off, (b) the headless 3-D solve, (c) AKABAK. The frequency of the |Z| peak:
 
@@ -529,7 +533,65 @@ clean solution. The rerun of the open pipe did not produce a peak inside the tim
 with the surface closed, a solve at the resonance now takes minutes instead of seconds,
 which is the interior eigenvalue problem (task 3.7) arriving in force.
 
-**The closed-closed split (2026-12-01).** The same pipe, 1.499 m, piston cap at one end
+**The body closed, and what that did to the pipe (2026-12-02).** `exterior_body_mesh` now
+returns a closed body: the inner face, the outer face, the lip at the mouth, the back plate
+at the throat and the driven disk at the throat. `edge_manifold_report` counts 0 boundary
+edges (it counted 60 while the two rims were missing), the normals are consistently outward
+from the wall solid, and the signed volume is 0.337805 m3, the wall volume the area law
+gives, at k = 4 and 5 184 triangles (relative error 6e-15; the driven disk is a membrane
+and adds no volume). `bore_length_m` reads the piston face to the lip face straight off the
+mesh, 1.499 m, and the piston plane sits at z = 0, so a cap that drifts forward cannot
+shorten the duct without the number moving. That is the guard against the shortening bug.
+
+**The driven weld is the one junction that cannot be a 2-manifold.** The bore rim ring
+carries three faces, the driven disk, the back plate and the bore's first row. No winding
+gives it two, and the reason is geometric rather than a coding slip: a driven membrane that
+seals a tube's opening is a line contact of a surface with a solid. A closed driven cap of
+its own was built, measured and rejected: the pipe's |Z_throat| collapsed from 133 601 to 54
+Pa s/m3 at 53.5 Hz (81 with the back plate wound the other way), that is the free-field
+value of a bare piston, and the wall stopped reflecting for the solver at every frequency
+tried. `require_sound_mesh` therefore refuses boundary edges, an inward signed volume and
+any non-manifold edge except this ring, and it requires that ring to be the only one.
+
+**Dense LU below 8 000 unknowns, GMRES above.** `bempp.solve_strategy` picks the linear
+solve from the unknown count and every solve prints the choice (`bempp: 1 281 unknowns,
+dense LU`). LU is direct, gives the same answer on every run, and costs O(n^3) time and
+O(n^2) memory; above about 8 000 unknowns the factorisation stops fitting. On the 780 to
+5 000-unknown cases here it is the faster of the two as well, because a resonance makes
+GMRES stall while LU does not: the closed-closed pipe sweep below (9 frequencies, 642
+unknowns each) runs in about two minutes end to end.
+
+**The open pipe on the closed body, and it still misses (2026-12-02).** Uniform pipe,
+0.05309 m2, 1.499 m, driven at the throat, 80 mm acoustic wall, rings 20 / 32 stations,
+2 580 triangles, 1 281 unknowns. A 0.5 Hz sweep from 52 to 62 Hz puts the first |Z| peak
+at 55.87 Hz, and a 0.1 Hz parabola fit around it (55.70 to 56.00 Hz, |Z| 321 184, 324 291,
+324 587, 322 047) lands on **55.86 Hz**, 3.5 percent above 53.96 Hz for the finite-lip
+correction (0.693 a) and 2.7 percent above 54.38 Hz for the thin-wall 0.6 a, so the oracle
+still fails, and it fails on the other side now: on the open-annulus body the same pipe
+peaked at 52.6 to 53.0 Hz, 2 to 3 percent low. The solve implies delta/a = 0.278, under the
+0.613 a of a thin unflanged lip, and no plain opening carries less than that; a mouth that
+radiates from a partly blocked aperture would. The
+axial step at the lip is 1.499 / 31 = 48 mm against a 90 mm end correction, and that corner
+is exactly where the field turns, so the next lever is the 64-station level the earlier
+reading listed and never ran, not another constant. Nothing in the geometry moved:
+`bore_length_m` reads 1.499 m, the piston plane is at z = 0, c = 343 m/s and rho = 1.205
+kg/m3.
+
+**The closed-closed pipe still passes.** The same 1.499 m pipe with a rigid lid instead of
+the open mouth, rings 20 / 32 stations, 1 280 triangles, 642 unknowns, dense LU: a 0.5 Hz
+sweep from 113 to 117 Hz and a parabola fit put the first |Z| peak on **114.91 Hz**, +0.44
+percent against c/2L = 114.41 Hz, inside the 0.5 percent band. Closing the body left it
+unchanged, which is what it is for: it pins the throat end and the length, so neither the
+1.499 m nor the piston plane is where the open pipe's error lives.
+
+**The four reruns wait on the pipe.** The model check, the Stage A table, the wall
+sensitivity and the 24-frequency solver check are not re-run on the closed body yet, because
+the pipe oracle above has to pass first: each of those numbers would be measured on a body
+whose mouth is not radiating the way the model assumes. The numbers above from before
+2026-12-02 are marked open annulus and superseded, and they stay in place, unreplaced,
+until the pipe closes. No D1 value is claimed from them.
+
+
 and a rigid lid at the other, so the problem is an interior one with no end correction
 whatever: the first |Z| peak must be c/2L = 114.41 Hz. Rings 20, 32 stations, 1280
 triangles, watertight, signed volume 0.078284 m3 against 0.078281 analytic. A 0.5 Hz

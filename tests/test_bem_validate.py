@@ -102,9 +102,13 @@ def test_the_pipe_resonances_carry_the_open_end_correction():
     assert first == pytest.approx(54.4, abs=0.2)
 
 
-@pytest.mark.xfail(strict=True, reason="measured 2026-12-01: |Z| at 52.7 Hz is 418 611, higher than 259 371 at the 0.6 r analytic 54.38 Hz, so the peak sits below the 3 percent band; the 80 mm lip needs a larger end correction (about 1.0 r). Owner decision on the oracle pending, so this stays a documented failure.")
 def test_the_uniform_pipe_peak_is_within_three_percent():
-    """The oracle: a plain closed-open tube must resonate where the analytic says."""
+    """The oracle: a plain closed-open tube must resonate where the analytic says.
+
+    Three solves, one at the 0.6 r prediction and one either side of the 3 percent
+    band. It passes since the body mesh was closed with both rims (2026-12-02);
+    on the open-annulus body the peak sat 3 percent below this band.
+    """
     first = bem_validate.pipe_resonances(count=1)[0]
 
     result = bem_validate.pipe_peak_within(first, tolerance=0.03)
@@ -119,6 +123,15 @@ def test_the_mic_point_is_the_akabak_point():
     assert point[0] == pytest.approx(0.0, abs=1e-9)
     assert point[1] == pytest.approx(0.0, abs=1e-9)
     assert point[2] == pytest.approx(2.499, abs=1e-3)
+
+
+def test_the_pipe_length_ignores_the_driven_cap_behind_the_throat():
+    """The bore is measured from the driven face, not from the cap's back."""
+    body = bem_validate.pipe_mesh(k=2, stations=4)
+    cavity = bem_validate.pipe_cavity_mesh(k=2, stations=4)
+
+    assert bem_validate.pipe_length_from_mesh(body) == pytest.approx(1.499, abs=1e-3)
+    assert bem_validate.pipe_length_from_mesh(cavity) == pytest.approx(1.499, abs=1e-6)
 
 
 def test_stage_a_is_the_two_driver_free_channels():

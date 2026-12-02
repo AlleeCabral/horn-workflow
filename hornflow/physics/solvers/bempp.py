@@ -62,9 +62,13 @@ def mesh_fingerprint(mesh, frequency: float, c: float) -> dict:
 def require_sound_mesh(mesh) -> dict:
     """Refuse a surface the single-layer formulation cannot be applied to.
 
-    A boundary edge leaks the exterior domain, a non-manifold edge is a place
-    where the surface is not a surface, and inward normals invert the jump. The
-    mouth annulus that was missing until 2026-12-01 is exactly the first case.
+    A boundary edge leaks the exterior domain, an inward normal inverts the jump.
+    The one tolerated defect is the driven weld: where the driven disk seals the
+    bore's opening, the rim ring carries three faces, the disk, the back plate and
+    the bore's first row, because a membrane welded into a tube's opening is a
+    line contact. A closed cap on its own would fix the count and was measured on
+    2026-12-02 to break the solve instead (|Z_throat| 54 against 133 601 Pa s/m3
+    at 53.5 Hz), so the joint stays and is required to be no wider than one ring.
     """
     from ...manufacturing.meshbuild import edge_manifold_report
 
@@ -72,8 +76,11 @@ def require_sound_mesh(mesh) -> dict:
     problems = []
     if report.get("boundary_edges"):
         problems.append(f"{report['boundary_edges']} boundary edges")
-    if report.get("nonmanifold_edges"):
-        problems.append(f"{report['nonmanifold_edges']} non-manifold edges")
+    allowed = (4 * int(mesh.meta.get("sides_per_ring", 0))
+               if mesh.meta.get("welded_drive") else 0)
+    if report.get("nonmanifold_edges", 0) > allowed:
+        problems.append(f"{report['nonmanifold_edges']} non-manifold edges, "
+                        f"{allowed} allowed at the driven weld")
     nodes = np.asarray(mesh.nodes, dtype=float)
     volume = 0.0
     for n0, n1, n2, _tag in mesh.tris:
@@ -81,6 +88,7 @@ def require_sound_mesh(mesh) -> dict:
     if volume <= 0.0:
         problems.append(f"signed volume {volume:.6g} is not outward")
     report["signed_volume_m3"] = volume
+    report["welded_drive_edges"] = allowed
     if problems:
         raise ValueError("the mesh is not a closed, outward, manifold surface: "
                          + ", ".join(problems))
@@ -108,6 +116,37 @@ def _tag_values(mesh, values: dict) -> np.ndarray:
     return coeff
 
 
+LU_MAX_UNKNOWNS = 8000
+
+
+def solve_strategy(unknowns: int) -> str:
+    """Dense LU up to ``LU_MAX_UNKNOWNS`` unknowns, GMRES above it.
+
+    LU is direct: no tolerance, no stagnation, the same answer every run. Its
+    cost is O(n^3) in time and O(n^2) in memory, and 8 000 unknowns (about a
+    1 GB factorisation) is where that stops fitting a laptop. Above it GMRES
+    re-applies the operator on demand and converges in a handful of iterations
+    on these surfaces.
+    """
+    return "dense LU" if int(unknowns) <= LU_MAX_UNKNOWNS else "GMRES"
+
+
+def _log(text: str) -> None:
+    """One unbuffered line per solve: a 25 minute run has to say what it is doing."""
+    print(f"bempp: {text}", flush=True)
+
+
+def _solve_linear(api, operator, rhs, space):
+    """The one place the linear solve is chosen, so a run records which it got."""
+    unknowns = int(space.global_dof_count)
+    strategy = solve_strategy(unknowns)
+    _log(f"{unknowns} unknowns, {strategy}")
+    if strategy == "dense LU":
+        return api.linalg.lu(operator, rhs)
+    sigma, _info = api.gmres(operator, rhs, tol=1e-8)
+    return sigma
+
+
 def _solve_single_layer(mesh, k: float, boundary_value: np.ndarray, interior: bool):
     """Solve p = S sigma with the jump relation for the chosen domain."""
     api, _grid, space = _space(mesh)
@@ -115,7 +154,7 @@ def _solve_single_layer(mesh, k: float, boundary_value: np.ndarray, interior: bo
     adjoint = api.operators.boundary.helmholtz.adjoint_double_layer(space, space, space, k)
     operator = (0.5 * identity + adjoint) if interior else (-0.5 * identity + adjoint)
     rhs = api.GridFunction(space, coefficients=np.asarray(boundary_value, dtype=complex))
-    sigma, _info = api.gmres(operator, rhs, tol=1e-8)
+    sigma = _solve_linear(api, operator, rhs, space)
     return api, space, sigma
 
 

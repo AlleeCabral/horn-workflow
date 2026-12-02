@@ -373,7 +373,17 @@ def closed_pipe_peak(start: float, stop: float, step: float, *, k: int = 5,
 
 
 def pipe_length_from_mesh(mesh) -> float:
-    """Piston face to lip face, measured on the mesh nodes."""
+    """Piston face to lip face, measured on the mesh nodes.
+
+    The exterior body carries a driven cap two millimetres behind the throat
+    plane, so its plain coordinate range is longer than the bore: the face of
+    that cap is what the acoustics sees, and ``bore_length_m`` measures that.
+    The closed cavity has no such cap and its range is the length.
+    """
+    if mesh.meta.get("kind") == "exterior-body":
+        from .manufacturing import meshbuild
+
+        return meshbuild.bore_length_m(mesh)
     z = np.asarray(mesh.nodes, dtype=float)[:, 2]
     return float(z.max() - z.min())
 
@@ -749,10 +759,15 @@ def main(argv: list[str] | None = None) -> int:
               f"against c/2L {result['expected']:.2f} Hz: "
               f"{100.0 * (result['peak'] - result['expected']) / result['expected']:+.2f} percent")
     if args.pipe_peak:
+        from .manufacturing import meshbuild
+
         built = _pipe_built(sides, args.lip_mm, args.pipe_stations)
         length = pipe_length_from_mesh(built)
+        plane, normal = meshbuild.throat_plane(built)
         print(f"pipe mesh: {len(built.tris)} triangles, stations "
               f"{args.pipe_stations}, rings {4 * sides}, lip {args.lip_mm:g} mm")
+        print(f"piston face at {plane[2]:+.4f} m along z, normal "
+              f"({normal[0]:+.2f}, {normal[1]:+.2f}, {normal[2]:+.2f})")
         print(f"piston face to lip face: {length:.4f} m (1.499 expected), "
               f"c = {C_AIR:g} m/s, rho = {RHO_AIR:g} kg/m3")
         result = pipe_peak(*args.pipe_peak, k=sides, wall_mm=args.lip_mm,

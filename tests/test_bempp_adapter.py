@@ -83,6 +83,13 @@ def test_grid_and_fingerprint_follow_the_surface():
     assert 0.0 < fp["max_edge_over_lambda"] < 1.0
 
 
+def test_the_linear_solve_is_dense_lu_up_to_eight_thousand_unknowns():
+    """A small system gets the direct solve; a big one gets GMRES."""
+    assert adapter.solve_strategy(642) == "dense LU"
+    assert adapter.solve_strategy(8000) == "dense LU"
+    assert adapter.solve_strategy(8001) == "GMRES"
+
+
 def test_one_response_call_equals_the_two_single_purpose_ones():
     """The harness gets the impedance and the field from one solve; they must agree."""
     sphere = _sphere(0.3, subdivisions=2)
