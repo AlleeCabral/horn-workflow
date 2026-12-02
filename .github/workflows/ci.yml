@@ -36,7 +36,7 @@ jobs:
         run: python3 -m pytest tests/test_baseline.py -q
 
       - name: Full pytest suite
-        run: python3 -m pytest tests/ -q
+        run: python3 -m pytest tests/ -q -n 4
 
       - name: Run the pipeline on the shipped example
         run: python3 run_pipeline.py params/horn_jbl_1200b.yaml --out /tmp/ci-runs

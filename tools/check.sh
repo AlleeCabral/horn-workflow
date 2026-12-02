@@ -11,8 +11,9 @@
 # theory count to tools/preflight.py, which is why --fast does not check the counts
 # in the docs.
 #
-# pytest-xdist is used when it is installed. It is deliberately NOT in
-# requirements-dev.txt, and it is not used in CI: see the process review.
+# pytest-xdist is in requirements-dev.txt and CI runs the suite with -n 4. The
+# session run is shared between workers (tests/conftest.py: one folder, one file
+# lock), so parallel workers do not each pay for the pipeline.
 set -u
 cd "$(dirname "$0")/.." || exit 2
 

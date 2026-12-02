@@ -26,6 +26,7 @@ import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 
+import fcntl
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +58,26 @@ def _in_repo_root():
         os.chdir(previous)
 
 
+SHARED_RUN = "shared-run"
+
+
+@contextmanager
+def _exclusive(path: Path):
+    """One worker at a time: the rest block here, then reuse the run."""
+    with open(path, "a+", encoding="utf-8") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def shared_root(factory) -> Path:
+    """The base temp folder every worker sees: one level above a worker's own."""
+    base = Path(factory.getbasetemp())
+    return base.parent if os.environ.get("PYTEST_XDIST_WORKER") else base
+
+
 @pytest.fixture(scope="session")
 def pipeline_run(tmp_path_factory) -> Path:
     """One real run of the shipped example, in a temp folder.
@@ -64,11 +85,21 @@ def pipeline_run(tmp_path_factory) -> Path:
     The pipeline writes a complete run directory (state, stages, deliverables),
     so any test that needs a run gets the same shape the app sees in production,
     and the repository never needs a ``runs/`` folder.
+
+    Under ``pytest-xdist`` every worker gets its own base temp folder, so the
+    run lives in the one they share, behind a file lock: the first worker to
+    arrive computes it and the rest reuse it instead of running the pipeline
+    four times over.
     """
-    out_root = tmp_path_factory.mktemp("runs")
-    with _in_repo_root():
-        summary = run_pipeline(BASE_DEFINITION, out_root=out_root)
-    run_dir = Path(summary["run_dir"])
+    root = shared_root(tmp_path_factory)
+    with _exclusive(root / f"{SHARED_RUN}.lock"):
+        runs = sorted((root / "runs").glob("run_*")) if (root / "runs").is_dir() else []
+        if not runs or not (runs[-1] / "state.json").is_file():
+            shutil.rmtree(root / "runs", ignore_errors=True)
+            with _in_repo_root():
+                run_pipeline(BASE_DEFINITION, out_root=root / "runs")
+            runs = sorted((root / "runs").glob("run_*"))
+    run_dir = runs[-1]
     assert (run_dir / "state.json").is_file(), "the fixture run has no state"
     return run_dir
 
