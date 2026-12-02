@@ -375,10 +375,11 @@ def closed_pipe_peak(start: float, stop: float, step: float, *, k: int = 5,
 def pipe_length_from_mesh(mesh) -> float:
     """Piston face to lip face, measured on the mesh nodes.
 
-    The exterior body carries a driven cap two millimetres behind the throat
-    plane, so its plain coordinate range is longer than the bore: the face of
-    that cap is what the acoustics sees, and ``bore_length_m`` measures that.
-    The closed cavity has no such cap and its range is the length.
+    The exterior body closes behind the throat plane with the plug's back, so its
+    plain coordinate range runs longer than the bore by the plug's depth: the
+    driven face at the throat plane is what the acoustics sees, and
+    ``bore_length_m`` measures from that face.  The closed cavity has no plug and
+    its range is the length.
     """
     if mesh.meta.get("kind") == "exterior-body":
         from .manufacturing import meshbuild

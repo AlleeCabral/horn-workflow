@@ -261,7 +261,8 @@ def exterior_body_mesh(candidate, acoustic_wall_mm: float = 80.0, k: int = 4,
         k = max(int(k), int(math.ceil(widest / step)))
     thickness = max(float(acoustic_wall_mm) * 1e-3,
                     (0.3 * float(max_edge_m)) if max_edge_m else 0.0)
-    depth = float(plug_depth_m) if plug_depth_m else thickness
+    depth = (float(plug_depth_m) if plug_depth_m is not None
+             else thickness)
     n_ring = 4 * int(k)
     first = stations[0]
     back_point = (np.asarray(cl.points[first], dtype=float)
@@ -329,11 +330,11 @@ def throat_plane(m: SurfaceMesh) -> tuple:
 def bore_length_m(m: SurfaceMesh) -> float:
     """Piston face to the far end, measured on the mesh along the throat axis.
 
-    The plain z range of the exterior body reads 1.501 m for a 1.499 m bore,
-    because the driven cap sits ``piston_mm`` behind the throat plane.  What the
+    The plain z range of the exterior body reads longer than the bore by the
+    plug's depth, because the plug closes behind the throat plane.  What the
     acoustics sees is the distance from the driven face to the mouth lip, so that
-    is what this reports and what the guard asserts: a cap that drifts forward
-    shortens the bore and the number moves.
+    is what this reports and what the guard asserts: a driven face that drifts
+    forward shortens the bore and the number moves.
     """
     centre, normal = throat_plane(m)
     nodes = np.asarray(m.nodes, dtype=float)

@@ -554,15 +554,19 @@ and adds no volume). `bore_length_m` reads the piston face to the lip face strai
 mesh, 1.499 m, and the piston plane sits at z = 0, so a cap that drifts forward cannot
 shorten the duct without the number moving. That is the guard against the shortening bug.
 
-**The driven weld is the one junction that cannot be a 2-manifold.** The bore rim ring
-carries three faces, the driven disk, the back plate and the bore's first row. No winding
-gives it two, and the reason is geometric rather than a coding slip: a driven membrane that
-seals a tube's opening is a line contact of a surface with a solid. A closed driven cap of
-its own was built, measured and rejected: the pipe's |Z_throat| collapsed from 133 601 to 54
-Pa s/m3 at 53.5 Hz (81 with the back plate wound the other way), that is the free-field
-value of a bare piston, and the wall stopped reflecting for the solver at every frequency
-tried. `require_sound_mesh` therefore refuses boundary edges, an inward signed volume and
-any non-manifold edge except this ring, and it requires that ring to be the only one.
+**The throat is a solid plug, so the surface is a 2-manifold (2026-12-02, HORN-142).** The welded
+membrane left one ring carrying three faces: the bore wall, the membrane and the wall's back
+annulus, and no winding gives that ring two. The plug removes the third face from that ring by
+moving the wall's back a plug depth (80 mm) behind the throat plane and closing it with a disk of
+its own; the driven face stays at the throat plane. `edge_manifold_report` now reads 0 boundary
+edges and 0 non-manifold edges, `require_sound_mesh` refuses any non-manifold edge with no
+exception, and the signed volume is the wall plus one outer profile times the plug depth (the
+plug's slab is solid, and the acoustics never sees it).
+
+The rejected shape stays on the record: a closed driven cap of its own was built and measured on
+2026-12-02 and the pipe's |Z_throat| collapsed from 133 601 to 54 Pa s/m3 at 53.5 Hz, the
+free-field value of a bare piston, because that cap closed the air and left the wall solid open.
+The plug closes the solid, not the air.
 
 **Dense LU below 8 000 unknowns, GMRES above.** `bempp.solve_strategy` picks the linear
 solve from the unknown count and every solve prints the choice (`bempp: 1 281 unknowns,

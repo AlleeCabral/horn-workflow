@@ -112,17 +112,17 @@ def _space(mesh):
     return api, grid, api.function_space(grid, SPACE, DEGREE)
 
 
-def configure_quadrature(order: int = None) -> int:
-    """The regular quadrature order the assembly uses, recorded in the run.
+def configure_quadrature(order: int = None) -> None:
+    """Set the regular quadrature order every assembly in this process uses.
 
-    bempp's default is 4; a driven face whose element size is a fraction of the
-    end-correction length needs more (HORN-142, ADR-0018).
+    bempp keeps the order in one global; its default is 4, and a driven face whose
+    element size is a fraction of the end-correction length needs more
+    (HORN-142, ADR-0018).  ``_space`` sets it on every solve, so a caller that
+    changes it cannot leave a run recorded at an order it did not use.
     """
     api = _api()
-    wanted = QUADRATURE_ORDER if order is None else int(order)
-    previous = int(api.GLOBAL_PARAMETERS.quadrature.regular)
-    api.GLOBAL_PARAMETERS.quadrature.regular = int(wanted)
-    return previous
+    api.GLOBAL_PARAMETERS.quadrature.regular = (QUADRATURE_ORDER if order is None
+                                               else int(order))
 
 
 def _element_values(mesh, values: dict) -> np.ndarray:

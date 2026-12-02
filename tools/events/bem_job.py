@@ -94,8 +94,14 @@ def _jbl_default() -> dict:
             "frequencies": [round(float(f), 2)
                             for f in comparison.get("frequencies") or []],
             "result": {"status": three_d.get("status"),
+                       "badge": three_d.get("badge"),
                        "mean_spl_diff_db": comparison.get("mean_spl_diff_db"),
-                       "worst_spl_diff_db": comparison.get("worst_spl_diff_db")}}
+                       "worst_spl_diff_db": comparison.get("worst_spl_diff_db"),
+                       "mean_z_diff_db": comparison.get("mean_z_diff_db"),
+                       "worst_z_diff_db": comparison.get("worst_z_diff_db"),
+                       "band_hz": comparison.get("band_hz"),
+                       # the 1-D against 3-D offset the badge reports
+                       "offset": comparison.get("offset")}}
 
 
 TABLE = {"validate": _validate, "convergence": _convergence,
