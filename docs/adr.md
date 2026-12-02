@@ -615,9 +615,10 @@ holds about two copies, so the factorisation may take 0.4 of the memory: the lim
 `min(20 000, floor(sqrt(0.4 * mem / 16)))`, which is 20 000 on the 16 GB runner and 14 654 on an
 8 GB laptop. LU is direct, gives the same answer on every run, and is the faster of the two near a
 resonance, where GMRES stalls. DP0 has one unknown per element, so the count is the element count
-and a mesh that was cheap in P1 is not cheap here: 20 x 32 is 10 400 unknowns and 32 x 64 is
-33 024, so the second level runs GMRES on the runner and both are recorded per frequency in the
-bem summaries.
+and a mesh that was cheap in P1 is not cheap here: the pipe's 20 x 32 level is 2 600 unknowns and
+32 x 64 is 8 256, so both fit dense LU on the runner and on an 8 GB laptop, where the 8 000
+threshold this replaces sent the second level to GMRES. The bem summaries record the count and the
+method per frequency.
 
 **The reruns on the fixed body (2026-12-02, HORN-142).** `tools/task remote` runs each measurement
 on GitHub from the branch under test, and every `summary.json` carries `measured_sha`, the commit
