@@ -243,7 +243,7 @@ def exterior_body_mesh(candidate, acoustic_wall_mm: float = 80.0, k: int = 4,
     # gap at each end, the exterior domain leaks into the wall, and the open end
     # radiates from an annulus instead of the bore (measured: the pipe
     # resonance sat 3 percent low until these two faces existed).
-    _add_ring_quads(verts, tris, inner[0], outer[0], n_ring, 2, flip=True)
+    _add_ring_quads(verts, tris, inner[0], outer[0], n_ring, 2, flip=False)
     _add_ring_quads(verts, tris, inner[-1], outer[-1], n_ring, 2, flip=False)
     m = SurfaceMesh()
     m.nodes = verts

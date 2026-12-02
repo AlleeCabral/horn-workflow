@@ -59,6 +59,34 @@ def mesh_fingerprint(mesh, frequency: float, c: float) -> dict:
             "max_edge_over_lambda": longest / (c / float(frequency))}
 
 
+def require_sound_mesh(mesh) -> dict:
+    """Refuse a surface the single-layer formulation cannot be applied to.
+
+    A boundary edge leaks the exterior domain, a non-manifold edge is a place
+    where the surface is not a surface, and inward normals invert the jump. The
+    mouth annulus that was missing until 2026-12-01 is exactly the first case.
+    """
+    from ...manufacturing.meshbuild import edge_manifold_report
+
+    report = edge_manifold_report(mesh)
+    problems = []
+    if report.get("boundary_edges"):
+        problems.append(f"{report['boundary_edges']} boundary edges")
+    if report.get("nonmanifold_edges"):
+        problems.append(f"{report['nonmanifold_edges']} non-manifold edges")
+    nodes = np.asarray(mesh.nodes, dtype=float)
+    volume = 0.0
+    for n0, n1, n2, _tag in mesh.tris:
+        volume += float(np.dot(nodes[n0], np.cross(nodes[n1], nodes[n2]))) / 6.0
+    if volume <= 0.0:
+        problems.append(f"signed volume {volume:.6g} is not outward")
+    report["signed_volume_m3"] = volume
+    if problems:
+        raise ValueError("the mesh is not a closed, outward, manifold surface: "
+                         + ", ".join(problems))
+    return report
+
+
 def _space(mesh):
     api = _api()
     grid = grid_from_surface(mesh)
