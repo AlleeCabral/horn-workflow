@@ -118,15 +118,18 @@ def _reference(freqs, spl):
 # --------------------------------------------------------------------------- #
 def test_state_machine_is_legal_and_terminal():
     s = manual.ManualSolveState
-    assert manual.advance(s.INPUTS_GENERATED.value, s.GUI_REQUIRED.value) == "GUI_REQUIRED"
-    assert manual.can_advance(s.MANUAL_SOLVE_PENDING.value, s.MANUAL_SOLVE_COMPLETED.value)
+    assert manual.advance(s.GUI_REQUIRED.value, s.MANUAL_SOLVE_PENDING.value) == \
+        "MANUAL_SOLVE_PENDING"
+    # the import is the step that leaves the pending state: no manual "I exported it"
+    # state stands between the two any more (3.9 retired it)
+    assert manual.can_advance(s.MANUAL_SOLVE_PENDING.value, s.VIPS_IMPORTED.value)
     # a comparison can end either way
     assert manual.can_advance(s.BEM_COMPARISON_COMPLETED.value, s.BEM_VALIDATED.value)
     assert manual.can_advance(s.BEM_COMPARISON_COMPLETED.value, s.BEM_REJECTED.value)
     # a decided state only ever goes back to "a fresh import" (never sideways)
     assert manual.ALLOWED_TRANSITIONS[s.BEM_VALIDATED.value] == ("VIPS_IMPORTED",)
     assert manual.ALLOWED_TRANSITIONS[s.BEM_REJECTED.value] == ("VIPS_IMPORTED",)
-    assert manual.ALLOWED_TRANSITIONS[s.MANUAL_SOLVE_PENDING.value] == ("MANUAL_SOLVE_COMPLETED",)
+    assert manual.ALLOWED_TRANSITIONS[s.MANUAL_SOLVE_PENDING.value] == ("VIPS_IMPORTED",)
     assert manual.is_complete(s.BEM_REJECTED.value) and manual.is_validated(s.BEM_VALIDATED.value)
     # a relaxed tolerance decides, but is never "validated" (decision D1)
     assert manual.can_advance(s.BEM_COMPARISON_COMPLETED.value,
@@ -143,7 +146,7 @@ def test_reimport_edge_is_reachable():
     assert _path_to("BEM_REJECTED", "BEM_VALIDATED") == [
         "VIPS_IMPORTED", "BEM_COMPARISON_COMPLETED", "BEM_VALIDATED"]
     assert _path_to("GUI_REQUIRED", "VIPS_IMPORTED") == [
-        "MANUAL_SOLVE_PENDING", "MANUAL_SOLVE_COMPLETED", "VIPS_IMPORTED"]
+        "MANUAL_SOLVE_PENDING", "VIPS_IMPORTED"]
     assert _path_to("MANUAL_SOLVE_PENDING", "MANUAL_SOLVE_PENDING") == []
     # the relaxed-tolerance acceptance is reachable and can be superseded too
     assert _path_to("BEM_ACCEPTED_WITH_TOLERANCE", "BEM_VALIDATED") == [
@@ -163,10 +166,10 @@ def test_unknown_state_and_unreachable_target_are_errors():
 
 def test_illegal_transition_is_rejected():
     s = manual.ManualSolveState
-    # cannot jump straight from generated inputs to validated
-    assert not manual.can_advance(s.INPUTS_GENERATED.value, s.BEM_VALIDATED.value)
+    # cannot jump straight from a pending export to validated
+    assert not manual.can_advance(s.GUI_REQUIRED.value, s.BEM_VALIDATED.value)
     try:
-        manual.advance(s.INPUTS_GENERATED.value, s.BEM_VALIDATED.value)
+        manual.advance(s.GUI_REQUIRED.value, s.BEM_VALIDATED.value)
         assert False, "expected ValueError"
     except ValueError as exc:
         assert "illegal" in str(exc)
@@ -174,9 +177,29 @@ def test_illegal_transition_is_rejected():
 
 def test_state_chain_is_the_documented_order():
     assert list(manual.STATE_CHAIN) == [
-        "INPUTS_GENERATED", "GUI_REQUIRED", "MANUAL_SOLVE_PENDING",
-        "MANUAL_SOLVE_COMPLETED", "VIPS_IMPORTED", "BEM_COMPARISON_COMPLETED",
-        "BEM_VALIDATED"]
+        "GUI_REQUIRED", "MANUAL_SOLVE_PENDING", "VIPS_IMPORTED",
+        "BEM_COMPARISON_COMPLETED", "BEM_VALIDATED"]
+
+
+def test_the_two_unreachable_states_are_gone_from_the_machine():
+    """3.9: the pipeline never entered them, so they are not states any more."""
+    retired = ("INPUTS_GENERATED", "MANUAL_SOLVE_COMPLETED")
+    for name in retired:
+        assert not hasattr(manual.ManualSolveState, name), name
+        assert name not in manual.STATE_CHAIN
+        assert name not in manual.ALLOWED_TRANSITIONS
+        for targets in manual.ALLOWED_TRANSITIONS.values():
+            assert name not in targets
+
+
+def test_a_stored_retired_state_migrates_in_memory():
+    """A run written before 2026-12-01 still reads, and its file is never rewritten."""
+    assert manual.migrate("INPUTS_GENERATED") == "GUI_REQUIRED"
+    assert manual.migrate("MANUAL_SOLVE_COMPLETED") == "VIPS_IMPORTED"
+    assert manual.migrate("BEM_VALIDATED") == "BEM_VALIDATED"
+    assert manual.migrate(None) == ""           # a missing state stays empty for the caller
+    # the mapping is a reading, not a rewrite: the enum still holds no retired names
+    assert set(manual.LEGACY_STATES) == {"INPUTS_GENERATED", "MANUAL_SOLVE_COMPLETED"}
 
 
 # --------------------------------------------------------------------------- #

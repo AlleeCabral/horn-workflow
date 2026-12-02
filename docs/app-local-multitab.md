@@ -191,7 +191,7 @@ W4 BLOCKING QUESTIONS 5 wave-A rows: prompt · value · status chip · provenanc
                       wave B: 3/9 answered · wave C: 2 defaults to confirm
                       [ Save draft ]  [ Freeze brief ]
 W5 MANUAL AKABAK      (opens at GUI_REQUIRED)
-   CHECKPOINT         GUI_REQUIRED → MANUAL_SOLVE_PENDING → MANUAL_SOLVE_COMPLETED
+   CHECKPOINT         GUI_REQUIRED → MANUAL_SOLVE_PENDING
                       → [VIPS_IMPORTED comes from the import, not from here]
                       why manual (verbatim) · solver · exact paths
                       ☐ start AKABAK  ☐ build the project  ☐ verify BEM tree
@@ -212,6 +212,12 @@ W8 RERUN              [ Re-run from <STAGE> ]  [ Re-run (new revision) ]
                       keeps: brief, decision record
                       regenerates: run id, all artifacts
 ```
+
+**AKABAK is a cross-check, not the gate** (decision D1 as amended on 2026-12-01,
+ADR-0018). The D1 solver check is the closed-form cases (pulsating sphere, closed and open
+pipe, rigid piston in a baffle); the recipe in `deliverables/bem/akabak_recipe.md` and the
+checklist in W5 are an appendix for an independent cross-check, and an import that
+disagrees records the difference in the validation block without blocking the design.
 
 ## 5. W1 — current-state block
 
@@ -332,7 +338,7 @@ first match wins (the same table as `docs/archive/jira-issue-flow.md` §7, minus
 | 5 | a stage failed, `recoverable: false` | `Review the failure` | Acoustics |
 | 6 | a stage failed, `recoverable: true` | `Re-run from <STAGE>` | Acoustics |
 | 7 | `bem_state == GUI_REQUIRED` | `Copy AKABAK checklist` + `Open export folder` | Builder |
-| 8 | `bem_state ∈ {MANUAL_SOLVE_PENDING, MANUAL_SOLVE_COMPLETED}` | `Import & validate (.vips)` | Builder |
+| 8 | `bem_state == MANUAL_SOLVE_PENDING` | `Import & validate (.vips)` | Builder |
 | 9 | `outcome.bem == BEM_REJECTED` | `Re-export and retry` *or* `Accept as unvalidated` | Builder → Owner |
 | 10 | critic has a `reject` finding | `Re-run from <STAGE>` | Acoustics |
 | 11 | validated + `hard_gates` true, no decision | `Mark decided` | Owner |
@@ -347,7 +353,7 @@ reproduces it.
 
 Opens when `manual_bem` exists. Content:
 
-* **State tracker** — `GUI_REQUIRED → MANUAL_SOLVE_PENDING → MANUAL_SOLVE_COMPLETED`
+* **State tracker** — `GUI_REQUIRED → MANUAL_SOLVE_PENDING`
   with the current one highlighted, plus the note that the next hop,
   `VIPS_IMPORTED`, comes from the import in W6 — **not** from this panel.
 * **Why this is manual** — verbatim from HornFlow: *"AKABAK Free 3.3.2 b144 runs
@@ -490,21 +496,17 @@ any button that consumes a file names the file type — that is the step people 
 ## 16. Transition rules (the eight states)
 
 ```
-INPUTS_GENERATED ─▶ GUI_REQUIRED ─▶ MANUAL_SOLVE_PENDING ─▶ MANUAL_SOLVE_COMPLETED
-                                                                      │
-                        ┌─────────────────────────────────────────────┘
-                        ▼
-                  VIPS_IMPORTED ─▶ BEM_COMPARISON_COMPLETED ─┬─▶ BEM_VALIDATED
+GUI_REQUIRED ─▶ MANUAL_SOLVE_PENDING ─▶ VIPS_IMPORTED ─▶ BEM_COMPARISON_COMPLETED
+                                                            │
+                                                            ├─▶ BEM_VALIDATED
                                                              └─▶ BEM_REJECTED
      BEM_VALIDATED / BEM_REJECTED ──(re-import)──▶ VIPS_IMPORTED
 ```
 
 | from | to | triggered by | UI effect |
 |---|---|---|---|
-| `INPUTS_GENERATED` | `GUI_REQUIRED` | `THREE_DIMENSIONAL_VERIFICATION` wrote mesh + LE script + manifest + checklist | W5 opens; W2 → `Copy AKABAK checklist` |
-| `GUI_REQUIRED` | `MANUAL_SOLVE_PENDING` | the import attempt begins | W6 opens |
-| `MANUAL_SOLVE_PENDING` | `MANUAL_SOLVE_COMPLETED` | import reached the files | — |
-| `MANUAL_SOLVE_COMPLETED` | `VIPS_IMPORTED` | import ran **and all hard validation checks passed** | W7 opens with the 8-check table |
+| `GUI_REQUIRED` | `MANUAL_SOLVE_PENDING` | `THREE_DIMENSIONAL_VERIFICATION` wrote mesh + LE script + manifest + checklist, so the export is expected | W5 opens; W2 → `Copy AKABAK checklist`; W6 opens |
+| `MANUAL_SOLVE_PENDING` | `VIPS_IMPORTED` | import ran **and all hard validation checks passed** | W7 opens with the 8-check table |
 | `VIPS_IMPORTED` | `BEM_COMPARISON_COMPLETED` | the on-axis curve was compared with the 1-D reference | W7 shows mean/worst Δ vs tolerance |
 | `BEM_COMPARISON_COMPLETED` | `BEM_VALIDATED` | `worst |Δ| ≤ bem_tolerance_db` | green banner |
 | `BEM_COMPARISON_COMPLETED` | `BEM_REJECTED` | `worst |Δ| > tolerance` | amber banner + two exits |
@@ -512,9 +514,10 @@ INPUTS_GENERATED ─▶ GUI_REQUIRED ─▶ MANUAL_SOLVE_PENDING ─▶ MANUAL_S
 
 **Implementation note the UI must respect.** `--bem-import` walks the legal chain
 itself (`workflow/bem_import.py::_walk_to`): `GUI_REQUIRED → MANUAL_SOLVE_PENDING →
-MANUAL_SOLVE_COMPLETED → VIPS_IMPORTED → BEM_COMPARISON_COMPLETED → …`. So the
-middle two states are *bookkeeping the import traverses*, not steps the user must
-satisfy separately. The `I exported the files` click is a **convenience** that
+VIPS_IMPORTED → BEM_COMPARISON_COMPLETED → …`. The pending state is *bookkeeping the
+import traverses*, not a step the user must satisfy separately. `INPUTS_GENERATED` and
+`MANUAL_SOLVE_COMPLETED` were retired on 2026-12-02 (task 3.9): the pipeline never
+entered them, and a run written before that day reads with them migrated in memory. The `I exported the files` click is a **convenience** that
 enables the Import button early; it never sets state. The only transitions a real
 import cannot skip are the last two.
 

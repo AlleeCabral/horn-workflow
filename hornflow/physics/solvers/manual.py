@@ -89,8 +89,13 @@ LEGACY_STATES = {
 
 
 def migrate(state) -> str:
-    """A stored manual-solve state as the current machine spells it."""
-    value = str(state)
+    """A stored manual-solve state as the current machine spells it.
+
+    A run from before 2026-12-01 may carry either retired name.  This is a reading:
+    the state file is never rewritten, so an old run keeps its own bytes and only the
+    view and the import path see the migrated name.
+    """
+    value = str(state or "")
     return LEGACY_STATES.get(value, value)
 
 

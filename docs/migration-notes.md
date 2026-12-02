@@ -141,9 +141,17 @@ feature. Verified environment (authoritative, do not re-litigate):
 ### Manual-solve state machine
 
 ```
-INPUTS_GENERATED -> GUI_REQUIRED -> MANUAL_SOLVE_PENDING -> MANUAL_SOLVE_COMPLETED
-  -> VIPS_IMPORTED -> BEM_COMPARISON_COMPLETED -> BEM_VALIDATED | BEM_REJECTED
+GUI_REQUIRED -> MANUAL_SOLVE_PENDING -> VIPS_IMPORTED -> BEM_COMPARISON_COMPLETED
+  -> BEM_VALIDATED | BEM_REJECTED
 ```
+
+Two states were retired on 2026-12-02 (task 3.9): `INPUTS_GENERATED` and
+`MANUAL_SOLVE_COMPLETED`. The pipeline never entered either (the verification stage jumps
+straight to `GUI_REQUIRED`, and an import goes from the pending state to `VIPS_IMPORTED`),
+so they were bookkeeping a user never saw. A run written before that date still loads: the
+state is migrated in memory on read (`physics/solvers/manual.py::migrate`),
+`INPUTS_GENERATED` reading as `GUI_REQUIRED` and `MANUAL_SOLVE_COMPLETED` as
+`VIPS_IMPORTED`, and the state file is never rewritten.
 
 The two decided states may only return to `VIPS_IMPORTED` (an explicit
 **re-import** edge: a fresh export supersedes an earlier decision, and the old

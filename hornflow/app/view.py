@@ -46,6 +46,22 @@ def _bem_state(bem) -> str:
 
     return migrate((bem or {}).get("state") or "GUI_REQUIRED")
 
+
+def _chain(bem) -> list:
+    """The display order of the states: the stored one, migrated, retired names dropped.
+
+    A run written before 2026-12-02 may carry a chain with the two retired states in
+    it; the page shows the machine it is running under, not the one it was written by.
+    """
+    from ..physics.solvers.manual import migrate
+
+    stored = [migrate(name) for name in ((bem or {}).get("chain") or BEM_STATES)]
+    seen: list = []
+    for name in stored:
+        if name in BEM_STATES and name not in seen:
+            seen.append(name)
+    return seen
+
 # The chip class the page gives each BEM state (HORN-67).  The class is a model
 # decision: special-casing one state in the page would render every other state
 # unstyled, so a state with no entry is a bug, not a blank chip.
@@ -682,7 +698,7 @@ def _manual_bem(bem: dict, stages: dict, exports: dict) -> dict:
                 "exported_files": exports["count"],
                 "newest_export_utc": exports["newest_utc"], "chain": list(BEM_STATES)}
     return {
-        "state": bem.get("state"),
+        "state": _bem_state(bem),
         "available": True,
         "reason": bem.get("reason"),
         "solver": bem.get("solver"),
@@ -691,7 +707,7 @@ def _manual_bem(bem: dict, stages: dict, exports: dict) -> dict:
         "export_dir": bem.get("export_dir"),
         "manifest": bem.get("manifest"),
         "recipe": _recipe_path(bem),
-        "chain": list(bem.get("chain") or BEM_STATES),
+        "chain": _chain(bem),
         "checklist": list(CHECKLIST_ITEMS),
         "exported_files": exports["count"],
         "newest_export_utc": exports["newest_utc"],
@@ -739,7 +755,7 @@ def _import_panel(bem: dict, state: dict, export_dir, project_root=None) -> dict
         "available": False,            # static host: no mutation (M4 adds /api/import)
         "ready": bem_state in ("MANUAL_SOLVE_PENDING",),
         "state": bem_state,
-        "enabled_when_state": "VIPS_IMPORTED",
+        "enabled_when_state": "MANUAL_SOLVE_PENDING",
         "export_dir": export,
         "last_source": bem.get("source"),
         "last_utc": bem.get("imported_utc"),
