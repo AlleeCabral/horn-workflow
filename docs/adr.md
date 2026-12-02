@@ -830,6 +830,18 @@ Two candidate causes are already on this record and neither is decided here: the
 measured on 2026-12-02 (-0.72, -0.59, -0.28 dB at 5 152, 10 304 and 20 608 elements) says the
 mesh is a candidate, and the interior-eigenvalue behaviour ADR-0018 named for the single-layer
 formulation near 100 Hz is the other, which is why the five failures sit in that band. The 3 dB
+
+The **acoustic wall** is a modelling assumption, not a gate: the 3-D body is built with an 80 mm
+wall and the check asks what the SPL and the throat impedance do when it is thicker. Run
+46971628549 on `734232a` measured 80 against 120 mm on the 24 reference frequencies (two solves
+per frequency, 5 152 unknowns, dense LU): +0.29 dB mean on |Z| (worst 0.83 dB) and +0.30 dB mean
+on the SPL (worst 0.84 dB). Run 46973309230 on `734232a` repeated it at 160 mm: +0.45 dB mean on
+|Z| (worst 1.49 dB) and +0.52 dB mean on the SPL (worst 1.54 dB). The 0.5 dB envelope ADR-0018
+assumed at three frequencies does not hold at 24 frequencies, so both cases report fail at their
+worst point. They check a modelling assumption and are not a D1 gate, so they enter no badge
+verdict; what they say is that 80 mm is a real choice with a level effect of about half a decibel
+at the thick end.
+
 tolerance is unchanged, no frequency is set aside, and HORN-142 stays open, parked, with every 3-D
 number on the badge "3-D BEM, not validated".
 
