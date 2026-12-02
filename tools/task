@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""One command for the task lifecycle: doctor, start, ship, land, remote.
+"""One command for the task lifecycle: doctor, start, ship, land, remote, hygiene.
 
     tools/task doctor [--fix]
     tools/task start HORN-<n> <type> <slug>
     tools/task ship
     tools/task land --batch <pr> [<pr> ...]
     tools/task remote <command> [--ref R]
+    tools/task hygiene [--fix]
 
 Every Git and GitHub step of a task goes through here, so the open-PR cap, the
 branch key, the clean tree and the bottom-up order are checked once. The Jira board
@@ -646,6 +647,43 @@ def cmd_land(args: list[str]) -> int:
     return 0
 
 
+def cmd_hygiene(args: list[str]) -> int:
+    """`tools/task hygiene [--fix]`: the weekly report, run when the owner asks."""
+    import tempfile
+
+    here = repo_root()
+    with tempfile.TemporaryDirectory() as tmp:
+        prs = Path(tmp) / "prs.json"
+        branches = Path(tmp) / "branches.json"
+        data = Path(tmp) / "hygiene-data.json"
+        for args_list, target in (
+                (["pr", "list", "--state", "all", "--limit", "200", "--json",
+                  "number,title,state,merged,headRefName,createdAt"], prs),
+                (["api", f"repos/{slug()}/branches", "--paginate"], branches)):
+            done = _run(["gh", *args_list], cwd=here, env=check_env(here))
+            if done.returncode != 0:
+                refuse(f"hygiene: gh {' '.join(args_list[:2])} failed: "
+                       f"{(done.stderr or done.stdout).strip()[:300]}")
+            target.write_text(done.stdout, encoding="utf-8")
+        try:
+            pr_list = json.loads(prs.read_text(encoding="utf-8") or "[]")
+            branch_list = [{"name": b["name"]}
+                           for b in json.loads(branches.read_text(encoding="utf-8") or "[]")]
+        except (ValueError, KeyError):
+            refuse("hygiene: gh returned something that is not JSON")
+        data.write_text(json.dumps({"prs": pr_list, "branches": branch_list}),
+                        encoding="utf-8")
+        script = Path(__file__).resolve().parent / "events" / "hygiene.py"
+        command = [sys.executable, str(script), str(data)]
+        if "--fix" in args:
+            command.append("--fix")
+        done = _run(command, cwd=here, env=check_env(here))
+        print(done.stdout, end="")
+        if done.stderr:
+            print(done.stderr, end="", file=sys.stderr)
+        return done.returncode
+
+
 def cmd_remote(args: list[str]) -> int:
     """`tools/task remote <command> [--ref R]`: one heavy job, on GitHub, downloaded."""
     if not args:
@@ -676,6 +714,8 @@ def main(argv: list[str]) -> int:
         return cmd_land(rest)
     if command == "remote":
         return cmd_remote(rest)
+    if command == "hygiene":
+        return cmd_hygiene(rest)
     raise SystemExit(f"task: unknown command {command!r}\n{__doc__}")
 
 
