@@ -1,0 +1,31 @@
+name: jira
+
+# The board follows the code: a task branch, a pull request and a merge are the
+# events that move the issue. Nothing is polled, and the workflow never merges.
+# A missing secret is a green skip with a summary line, never a red run.
+on:
+  create:
+  pull_request:
+    types: [opened, reopened, closed]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Jira follows the event
+        env:
+          JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/events/jira_sync.py

@@ -41,6 +41,7 @@ repository with `tools/check.sh`.
 ### Docker, for a colleague without Python
 
 ```bash
+docker compose pull            # the published image, for colleagues
 docker compose build
 docker compose run --rm app          # opens http://127.0.0.1:8765
 docker compose run --rm check        # the full check, in the same image
