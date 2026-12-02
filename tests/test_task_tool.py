@@ -2,7 +2,10 @@
 
 The tool is exercised the way the shell runs it: a throwaway repository, a fake `gh`
 and a fake `jira` at the front of PATH, each recording every call. The tests assert
-the order the tool works in, not only what it prints.
+the order the tool works in, not only what it prints. The board is not the tool's
+business any more: start, ship and land make no Jira call, because the branch, the
+pull request and the merge drive `.github/workflows/jira.yml` (Task 2 of the
+automation plan).
 
 Run standalone:   python3 tests/test_task_tool.py
 Run under pytest: python3 -m pytest tests/test_task_tool.py -q
@@ -341,8 +344,7 @@ def test_ship_checks_with_the_primary_interpreter(tmp_path):
     assert logged[-1] == str(venv), "check.sh did not get the primary interpreter"
     created = [call for call in _calls(tmp_path / "gh.log") if call[:2] == ["pr", "create"]]
     assert len(created) == 1, "the pull request was not opened"
-    done = json.loads((tmp_path / "jira_state.json").read_text(encoding="utf-8"))
-    assert done["done"] == []
+    assert _calls(tmp_path / "jira.log") == [], "ship still moves the board itself"
 
 
 def test_ship_updates_the_open_pull_request_instead_of_failing(tmp_path):
@@ -363,24 +365,18 @@ def test_ship_updates_the_open_pull_request_instead_of_failing(tmp_path):
     assert "pull/7" in result.stdout
 
 
-def test_the_jira_helper_is_found_in_the_primary_worktree(tmp_path):
-    """`.superpowers/` is local scratch and lives beside the task worktree.
-
-    The primary worktree is asked first, so a scratch helper there wins over any copy
-    that happens to sit next to the tool (the tool is run from the repository, the
-    worktree is the scratch directory's neighbour).
-    """
+def test_start_ship_and_land_never_call_jira(tmp_path):
+    """The workflow owns the four transitions; the tool needs no Jira helper."""
     repo, worktree = _task_worktree(tmp_path, "HORN-131", "HORN-131 feat: the change")
-    _write(repo / ".superpowers" / "sdd" / "phase0" / "jira.py", JIRA)
     stubs = _stubs(tmp_path)
     env = _env(tmp_path, stubs, _state(tmp_path))
     (stubs / "jira").unlink()
 
-    result = _run(worktree, ["ship"], env)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    moves = [call for call in _calls(tmp_path / "jira.log") if call[:2] == ["move", "HORN-131"]]
-    assert moves == [["move", "HORN-131", "In Review"]], "the board did not move"
+    started = _run(repo, ["doctor", "--fix"], env)
+    assert started.returncode == 0, started.stdout + started.stderr
+    started = _run(repo, ["start", "HORN-132", "feat", "example"], env)
+    assert started.returncode == 0, started.stdout + started.stderr
+    assert _calls(tmp_path / "jira.log") == []
 
 
 def _stack(tmp_path: Path) -> tuple[Path, Path, Path]:
@@ -433,7 +429,7 @@ def test_land_orders_a_two_deep_stack_bottom_up_and_resumes(tmp_path):
     assert not first.exists(), "the merged worktree survived"
     assert second.exists(), "the worktree of an unmerged PR was removed"
     done = json.loads((tmp_path / "jira_state.json").read_text(encoding="utf-8"))["done"]
-    assert done == ["HORN-131"]
+    assert done == [], "land still moves the board itself"
     checks = (tmp_path / "checks.log").read_text(encoding="utf-8").splitlines()
     assert checks.count("revert_proof") == 0, "the proof moved to CI (the proof check)"
     assert len([line for line in checks if line.startswith("check.sh")]) == 1
@@ -456,7 +452,7 @@ def test_land_orders_a_two_deep_stack_bottom_up_and_resumes(tmp_path):
     main_tip = _git(repo, "rev-parse", "origin/main").stdout.strip()
     assert parent == main_tip, "132 was not rebased onto main before it merged"
     done = json.loads((tmp_path / "jira_state.json").read_text(encoding="utf-8"))["done"]
-    assert done == ["HORN-131", "HORN-132"]
+    assert done == [], "the resumed land moved the board itself"
     assert not (tmp_path / "checks.log").exists(), "the resumed run repeated the checks"
     handoff = (repo / "HANDOFF.md").read_text(encoding="utf-8")
     assert "Open pull requests" in handoff and "Next task" in handoff
