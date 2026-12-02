@@ -54,7 +54,9 @@ Where to read next:
 
 - the design and decisions: [`docs/superpowers/specs/2026-11-26-hornflow-roadmap-design.md`](docs/superpowers/specs/2026-11-26-hornflow-roadmap-design.md);
 - the roadmap and every phase plan: [`docs/superpowers/plans/`](docs/superpowers/plans/);
-- the UI mockups: [`docs/ui/mockups/`](docs/ui/mockups/).
+- the UI mockups: [`docs/ui/mockups/`](docs/ui/mockups/);
+- what sets a bass horn's resonances and its level, in plain words:
+  [`docs/theory/horn-resonance-and-level.md`](docs/theory/horn-resonance-and-level.md).
 
 ## What you can do today
 
