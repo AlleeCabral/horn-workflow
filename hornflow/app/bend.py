@@ -130,25 +130,15 @@ def ground_view(state: dict) -> dict:
                 "badge_class": None, "difference": None, "verdict": None,
                 "cases": []}
     band = comparison.get("band_hz") or [0.0, 0.0]
-    check = comparison.get("model_check") or {}
+    offset = comparison.get("offset") or {}
     difference = (
         f"Ground reads {comparison['mean_spl_diff_db']:+.1f} dB at the mic against "
         f"free-standing over {band[0]:.0f} to {band[1]:.0f} Hz (worst "
         f"{comparison['worst_spl_diff_db']:.1f} dB), and the throat impedance moves "
         f"{comparison['mean_z_diff_db']:+.1f} dB. Both cases share one mesh.")
-    if check.get("verdict") == "closed":
-        verdict = (f"Closed: the -8.6 dB offset was the free-standing comparison. The "
-                   f"ground case is within {check['tolerance_db']:.0f} dB of the 1-D "
-                   f"half-space model on all {comparison['n_frequencies']} frequencies "
-                   f"(worst {check['worst_db']:.1f} dB).")
-    elif check.get("verdict") == "kept":
-        verdict = (f"Open: the image moves the mic level by only "
-                   f"{comparison['mean_spl_diff_db']:+.1f} dB mean, so the offset is not "
-                   f"a placement effect; the ground case is still up to "
-                   f"{check['worst_db']:.1f} dB from the 1-D half-space model "
-                   f"(mean {check['mean_db']:+.1f} dB).")
-    else:
-        verdict = "Not checked: this run has no 1-D fold result to compare against."
+    # The question stays open while HORN-142 keeps the 3-D answer unvalidated:
+    # the numbers above are evidence, and this line is the only conclusion.
+    verdict = (f"Not decided: {offset.get('reason', '3-D BEM not validated (HORN-142)')}.")
     cases = []
     for name, what in (("ground", "stands on the ground"),
                        ("free", "free-standing")):
@@ -168,7 +158,7 @@ def ground_view(state: dict) -> dict:
             "evidence": EvidenceLabel.BEM_SIMULATION.value,
             "difference": difference,
             "verdict": {"question": "-8.6 dB offset",
-                        "state": check.get("verdict"), "text": verdict},
+                        "state": "not decided", "text": verdict},
             "cases": cases}
 
 

@@ -427,18 +427,27 @@ def mesh_report(m: SurfaceMesh) -> dict:
     }
 
 
-def ground_image_mesh(m: SurfaceMesh, axis: int = 1, at: float = None) -> SurfaceMesh:
+def ground_image_mesh(m: SurfaceMesh, axis: int = 0, at: float = None) -> SurfaceMesh:
     """The body plus its mirror image in the ground plane (decision D7a).
 
-    A rigid plane at ``at`` (default: the body's lowest point on ``axis``, which
-    is y, the up axis) reflects sound the way a counterweight of equal strength
-    does, so solving the pair in free space gives the half-space answer without
-    a half-space Green's function.  The mirror reverses the winding, because a
-    reflection turns an outward normal inward, and keeps the physical groups so
-    the image of the driven patch stays driven: it is the same source.
+    **The assumed orientation.**  The x-z plane is the fold's own plane, so x is
+    up, z is the horn axis (the mouth fires along -z) and y is the width; the
+    horn stands on its foot, and the ground is the horizontal plane through the
+    lowest point of the air body, ``x = min(nodes[:, 0])`` (for the JBL U fold
+    1.218 m below the throat plane, which is the outer lip of the mouth).  The
+    throat plane ``z = 0`` is not the ground: both ends of a fold lie in it, and
+    mirroring there would put a second horn in front of the mouth.
+
+    A rigid plane at ``at`` reflects sound the way an image source of equal
+    strength does, so solving the pair in free space gives the half-space answer
+    without a half-space Green's function.  The mirror reverses the winding,
+    because a reflection turns an outward normal inward, and keeps the physical
+    groups so the driven patch stays driven.
 
     ``meta["ground_images"] = 2`` is what tells the adapter the throat area it
-    sees covers two sources, and ``meta["ground_plane_m"]`` records the plane.
+    sees covers two sources of the same strength (only the real throat carries
+    the drive; the image moves with the same velocity), and
+    ``meta["ground_plane_m"]`` records the plane's coordinate.
     """
     nodes = np.asarray(m.nodes, dtype=float)
     plane = float(nodes[:, axis].min() if at is None else at)
@@ -453,6 +462,7 @@ def ground_image_mesh(m: SurfaceMesh, axis: int = 1, at: float = None) -> Surfac
     out.meta = dict(m.meta)
     out.meta.update({"kind": "ground-image", "ground_images": 2,
                      "ground_plane_m": plane, "ground_axis": int(axis),
+                     "ground_plane": f"{'xyz'[int(axis)]} = {plane:.3f} m",
                      "image_of": float(nodes[:, axis].min())})
     return out
 

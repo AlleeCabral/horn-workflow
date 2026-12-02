@@ -950,14 +950,15 @@ def _ground_state():
             "free": {"n_elements": 2704, "max_edge_over_lambda": 0.19,
                      "radiation_condition": "free-standing, open mouth (exterior domain)"},
             "ground": {"n_elements": 5408, "max_edge_over_lambda": 0.19,
-                       "radiation_condition": "ground, image mesh in the plane y = -0.880 m"},
+                       "radiation_condition": "ground, image mesh in the plane x = -1.218 m"},
         },
         "comparison": {
             "band_hz": [60.0, 200.0], "n_frequencies": 24,
             "mean_spl_diff_db": 1.4, "worst_spl_diff_db": 6.4,
             "mean_z_diff_db": 1.2, "badge": "3-D BEM, not validated",
-            "model_check": {"tolerance_db": 3.0, "passed": True, "verdict": "closed",
-                            "mean_db": -1.9, "worst_db": 2.4},
+            "offset": {"question": "-8.6 dB offset", "verdict": "not decided",
+                       "reason": "3-D BEM not validated (HORN-142)",
+                       "tolerance_db": 3.0, "mean_db": -1.9, "worst_db": 2.4},
         },
     }
     return _state(**{"validation.three_d": three_d})
@@ -973,9 +974,11 @@ def test_the_ground_block_carries_both_cases_the_difference_and_the_badge():
     assert "Ground reads +1.4 dB" in g["difference"]
     assert "worst 6.4 dB" in g["difference"]
     assert "throat impedance moves +1.2 dB" in g["difference"]
-    assert g["verdict"]["state"] == "closed"
+    assert g["verdict"]["state"] == "not decided"
     assert g["verdict"]["question"] == "-8.6 dB offset"
-    assert "was the free-standing comparison" in g["verdict"]["text"]
+    assert g["verdict"]["text"] == "Not decided: 3-D BEM not validated (HORN-142)."
+    for word in ("Closed", "stands", "Open"):
+        assert word not in g["verdict"]["text"]
     assert [c["key"] for c in g["cases"]] == ["ground", "free"]
     assert g["cases"][0]["what"] == "stands on the ground"
     assert g["cases"][0]["mesh"] == "5408 elements, longest edge lambda/5.3"
@@ -983,14 +986,18 @@ def test_the_ground_block_carries_both_cases_the_difference_and_the_badge():
     assert json.loads(V.to_json(V.build_view(_ground_state(), now=FIXED_NOW)))["ground"]
 
 
-def test_the_ground_verdict_can_stay_open():
+def test_no_verdict_text_appears_while_the_validation_is_parked():
+    """HORN-142: the block keeps both cases and the difference, and decides nothing."""
     state = _ground_state()
-    state["validation"]["three_d"]["comparison"]["model_check"] = {
-        "tolerance_db": 3.0, "passed": False, "verdict": "kept",
-        "mean_db": -5.1, "worst_db": 9.2}
+    # a stale run written before this fix still carried a verdict; the view must
+    # not print it, whatever the record says
+    state["validation"]["three_d"]["comparison"]["offset"]["verdict"] = "closed"
     g = V.build_view(state, now=FIXED_NOW)["ground"]
-    assert g["verdict"]["state"] == "kept"
-    assert "still up to 9.2 dB" in g["verdict"]["text"]
+    text = " ".join(str(v) for v in (g["difference"], g["verdict"]["text"])).lower()
+    for word in ("closed", "kept", "stands", "is not a placement"):
+        assert word not in text
+    assert "Not decided" in g["verdict"]["text"]
+    assert len(g["cases"]) == 2 and "Ground reads" in g["difference"]
 
 
 def test_a_run_without_a_ground_comparison_says_nothing():

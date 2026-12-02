@@ -686,3 +686,31 @@ The phase does not loosen the 1 to 2 dB D1 target.
 `--solver-check` (the solver check and the two negative controls) and
 `--wall-sensitivity` (80 against 120 mm at three frequencies). The 1 Hz 100 to 130 Hz
 sweep with and without Burton-Miller is task 3.7 (`python3 -m hornflow.bem_probe`).
+
+**The ground image, checked (3.8 follow-up, 2026-12-02).** #104 shipped the ground case with
+the mirror in the wrong plane: it mirrored about the lowest point on *y*, which is a side
+plane, so the "ground" behaved like a wall beside the mouth and the comparison read +0.78 dB
+where a floor should give about +6 dB. The assumed orientation, now stated in
+`mesh.ground_image_mesh` and pinned by its test: the x-z plane is the fold's own plane, so
+**x is up**, z is the horn axis (the mouth fires along -z) and y is the width; the horn
+stands on its foot. The ground is the horizontal plane through the lowest point of the air
+body, **x = -1.218 m** for the JBL U fold, the outer lip of the mouth. The throat plane
+z = 0 is not the ground: both ends of a fold lie in it, and mirroring there would put a
+second horn in front of the mouth.
+
+The drive counts the real throat only: the image throat moves with the same velocity, so the
+Neumann data is normalised per patch (`meta["ground_images"]`) instead of being spread over
+the doubled area. Sharing it costs exactly the ground gain, 6.02 dB, measured before the fix.
+
+The exact oracle: a pulsating sphere of radius 0.3 m with its centre 0.5 m above the plane,
+mic 1 m from the centre, at 60 and 120 Hz, against the sum of the two analytic monopoles,
+within 1 dB (`test_the_ground_image_matches_two_analytic_monopoles`). Either error above
+misses it by decibels, so the oracle is what keeps them fixed.
+
+Rerun of 3.8 with the plane corrected, JBL U fold, 24 frequencies from 60 to 200 Hz, one
+1 424-triangle body mesh for both cases (2 848 with the image), whole pipeline 338.7 s:
+**ground against free-standing +6.95 dB mean, +6.32 dB at 60 Hz, worst 10.08 dB** at the mic,
+and **+0.04 dB mean on the throat impedance**: the mouth already stands on the floor, so the
+ground moves the radiated level far more than the loading. The 1-D against 3-D ground offset
+is +14.92 dB mean and 22.19 dB worst; it is recorded and **not decided**, because HORN-142
+keeps every 3-D number unvalidated and no verdict may be drawn from one.
