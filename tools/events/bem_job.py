@@ -24,12 +24,25 @@ COMMANDS = ("validate", "convergence", "irregular", "jbl-default")
 
 
 def _validate() -> dict:
-    """The D1 solver check: 3-D BEM against ``Rad1_23Sept26`` on its 24 frequencies."""
+    """The D1 solver check, the Stage A cross-check and the wall sensitivity.
+
+    Three measurements ride one job because each one is the same solve tree: the
+    3-D body against ``Rad1_23Sept26`` on its 24 frequencies (the gate), the
+    driver-free Stage A table (a cross-check only) and the 80 against 120 and 160
+    mm acoustic wall (the modelling assumption).
+    """
     import numpy as np
 
     from hornflow import bem_validate as bv
 
     out = bv.solver_check()
+    stage = bv.stage_a()
+    sensitivity = {
+        "80_against_120": bv.wall_sensitivity(bv.STAGE_A_FREQUENCIES[:2],
+                                              walls=(80.0, 120.0)),
+        "80_against_160": bv.wall_sensitivity(bv.STAGE_A_FREQUENCIES[:2],
+                                              walls=(80.0, 160.0)),
+    }
     return {"elements": [int(e) for e in out.get("elements") or []],
             "frequencies": [round(float(f), 2)
                             for f in np.asarray(out.get("frequency", [])).ravel()],
@@ -37,7 +50,10 @@ def _validate() -> dict:
                        "worst": {k: round(float(v), 2)
                                  for k, v in (out.get("worst") or {}).items()},
                        "controls": {k: (v.get("verdict") if isinstance(v, dict) else v)
-                                    for k, v in (out.get("controls") or {}).items()}}}
+                                    for k, v in (out.get("controls") or {}).items()},
+                       "stage_a": {"rows": stage["rows"], "worst": stage["worst"],
+                                   "verdict": stage["verdict"]},
+                       "wall_sensitivity": sensitivity}}
 
 
 def _convergence() -> dict:

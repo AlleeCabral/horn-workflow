@@ -122,6 +122,32 @@ def test_remote_reports_a_failed_run_as_non_zero():
     assert code == 1
 
 
+def test_validate_carries_the_stage_a_table_and_the_wall_sensitivity(tmp_path, monkeypatch):
+    """One validate job: the 24-frequency gate, the cross-check and the wall rows."""
+    import hornflow.bem_validate as bv
+
+    monkeypatch.setattr(bv, "solver_check", lambda **kwargs: {
+        "frequency": [60.0], "elements": [5104], "seconds": [1.0],
+        "worst": {"z_db": 15.46}, "verdict": "outside", "controls": {}})
+    monkeypatch.setattr(bv, "stage_a", lambda **kwargs: {
+        "rows": [{"frequency": 60.0, "z_db": -1.0, "pq_db": 0.5}],
+        "worst": {"z_db": 1.0, "pq_db": 0.5}, "verdict": "inside"})
+    monkeypatch.setattr(bv, "wall_sensitivity",
+                        lambda freqs, walls=(): [{"frequency": 60.0,
+                                                  "impedance_db": 0.1,
+                                                  "spl_db": 0.2}])
+
+    code = bem_job.main("validate", tmp_path)
+
+    assert code == 0
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["frequencies"] == [60.0]
+    assert summary["result"]["stage_a"]["verdict"] == "inside"
+    assert set(summary["result"]["wall_sensitivity"]) == {"80_against_120",
+                                                          "80_against_160"}
+    assert summary["result"]["wall_sensitivity"]["80_against_160"][0]["spl_db"] == 0.2
+
+
 def test_the_irregular_command_is_the_pipe_oracle_at_both_levels(tmp_path, monkeypatch):
     """`irregular` is the oracle the review measured: 20 x 32 and 32 x 64 against 53.96."""
     import hornflow.bem_validate as bv
