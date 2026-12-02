@@ -629,8 +629,10 @@ the job checked out, so a number can be placed. All of these were measured on `b
 | `jbl-default` | the whole 3-D stage on the shipped example: 24 frequencies, 2 880 elements, 736.5 s | status passed; ground against free-standing at the mic: **4.04 dB mean, 8.94 dB worst** over 60 to 200 Hz; throat impedance moves -0.33 dB mean. Measured on `bb6e2ca`, not validated | run 46935242310 | bb6e2ca |
 | `validate` | the 24-frequency D1 solver check against `Rad1_23Sept26`, the Stage A table and the wall rows | not measured: the job passed its 120-minute limit on 2026-12-02 and was stopped before it wrote its summary | run 46935239363 | bb6e2ca |
 | `convergence`, mesh convergence | the 1-D against 3-D magnitude ratio at 60 Hz on three graded meshes, 1 255.7 s | 5 152 elements: **-0.72 dB**; 10 304: **-0.59 dB**; 20 608: **-0.28 dB**, against the 1-D Webster value of the same design. This is the solver against itself, a mesh convergence result, and not the 24-frequency check | run 46935240873 | bb6e2ca |
-| `irregular`, 20 x 32 | the pipe oracle at 20 x 32, 52 to 58 Hz at 1 Hz, parabola fit | **54.88 Hz, +1.70 percent** against 53.96 Hz | laptop | bb6e2ca |
+| `irregular`, 20 x 32 | the pipe oracle at 20 x 32, 52 to 58 Hz at 1 Hz, parabola fit | **54.88 Hz, +1.70 percent** against 53.96 Hz. Superseded by the 0.25 Hz matrix sweep, 54.69 Hz | laptop | bb6e2ca |
 | `irregular`, 32 x 64 | the pipe oracle at 32 x 64 | not measured: the job passed its 120-minute limit on 2026-12-02 | run 46935237984 | bb6e2ca |
+| `pipe-20x32` matrix | 52 to 56 Hz at 0.25 Hz, 2 600 unknowns | **54.69 Hz, +1.35 percent** | run 46964038794 | fecaef1 |
+| `pipe-32x64` matrix | 52 to 56 Hz at 0.25 Hz, 8 256 unknowns | **53.55 Hz, -0.77 percent** | run 46964779006 | fecaef1 |
 
 **The 3.8 numbers, measured on `bb6e2ca` and not validated.** Ground against free-standing
 differs by 4.04 dB mean at the mic over the band, worst 8.94 dB, and the throat impedance moves
@@ -746,6 +748,44 @@ the open end; that is the first thing to test.
 
 **Geometry sanity of the headless body, 5 104 elements.** Throat patch 0.053093 m2
 against St 0.05309, mouth opening 1.59875 m2 against Sm 1.59875, and the bore sliced at
+
+**The validation matrix, 2026-12-03 (HORN-142).** The 120-minute GitHub limit that stopped the
+2026-12-02 runs is a job setting now, not a property of the measurement: `bem.yml` prints a case
+as a matrix of one-frequency jobs under a 350-minute limit, and one collect job fits, judges, or
+refuses. The collect refuses a missing point (and names the frequencies), a point that names no
+commit, points measured on different commits, and a |Z| maximum that sits on the sweep edge. Every
+number below is a `summary.json` from the run it names, on the commit it names, and the
+per-frequency table in the artifact carries the DP0 unknown count and the linear method of each
+solve.
+
+The pipe oracle, 52 to 56 Hz at 0.25 Hz, 20 x 32 mesh (2 600 DP0 unknowns, dense LU), run
+46964038794 on `fecaef1`. The parabola through 54.5, 54.75 and 55 Hz puts the peak on **54.69 Hz**,
++1.35 percent against 53.96 Hz and inside the 3 percent band:
+
+| frequency | 52 | 52.25 | 52.5 | 52.75 | 53 | 53.25 | 53.5 | 53.75 |
+|---|---|---|---|---|---|---|---|---|
+| \|Z\| Pa s/m3 | 79 015 | 87 230 | 97 336 | 110 072 | 126 613 | 148 958 | 180 789 | 229 681 |
+
+| frequency | 54 | 54.25 | 54.5 | 54.75 | 55 | 55.25 | 55.5 | 55.75 | 56 |
+|---|---|---|---|---|---|---|---|---|---|
+| \|Z\| Pa s/m3 | 313 951 | 490 254 | 1 000 354 | 1 230 245 | 563 865 | 343 923 | 245 510 | 190 492 | 155 489 |
+
+The magnitudes at 52, 53, 54, 55 and 56 Hz are the laptop's own from `bb6e2ca` to the last digit,
+so the runner reproduces the laptop and the peak is a property of the mesh, not of the machine.
+
+The same sweep on the **32 x 64** mesh (8 256 DP0 unknowns, dense LU, about 300 s a solve), run
+46964779006 on `fecaef1`: the peak is on **53.55 Hz** (grid 53.5, |Z| 1 391 179), -0.77 percent
+against 53.96 Hz, inside the band. The finer ring moves the peak 1.14 Hz down, so the two levels
+bracket the prediction: +1.35 percent at 20 x 32 and -0.77 percent at 32 x 64, and the mesh
+refines toward it rather than away.
+
+| frequency | 52 | 52.75 | 53.25 | 53.5 | 53.75 | 54.25 | 55 | 56 |
+|---|---|---|---|---|---|---|---|---|
+| \|Z\| Pa s/m3, 32 x 64 | 136 926 | 257 787 | 605 520 | 1 391 179 | 1 033 418 | 321 657 | 153 382 | 90 043 |
+
+Both pipe levels are inside the 3 percent band on one commit, each number from its own run.
+
+
 0, 25, 50, 75 and 100 percent within 2.1 percent of the area law. The outer ring sits
 outside the inner one at every station (0.018 to 0.083 m at the throat), so the 80 mm
 acoustic wall is added outward and the bore is unchanged.
