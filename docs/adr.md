@@ -596,7 +596,40 @@ DP0 has one unknown per element, so the count is the element count and a mesh th
 P1 is not cheap here: 20 x 32 is 2 600 unknowns and 32 x 64 is over 10 000, which is why the
 second level runs GMRES and a coarser sweep step.
 
-**The open pipe on the closed body, and it still misses (2026-12-02).** Uniform pipe,
+**The reruns on the fixed body (2026-12-02, HORN-142).** `tools/task remote` runs each measurement
+on GitHub from the branch under test, and every `summary.json` carries `measured_sha`, the commit
+the job checked out, so a number can be placed. All of these were measured on `bb6e2ca`.
+
+| measurement | what it did | numbers |
+|---|---|---|
+| `jbl-default` | the whole 3-D stage on the shipped example: 24 frequencies, 2 880 elements, 736.5 s | status passed; ground against free-standing at the mic: **4.04 dB mean, 8.94 dB worst** over 60 to 200 Hz; throat impedance moves -0.33 dB mean |
+| `validate` | the 24-frequency D1 solver check against `Rad1_23Sept26`, the Stage A table and the wall rows | not measured: the job passed its 120-minute limit on 2026-12-02 and was stopped before it wrote its summary |
+| `convergence` | the 1-D against 3-D model check at 60 Hz on three graded meshes, 1 255.7 s | 5 152 elements: **-0.72 dB**; 10 304: **-0.59 dB**; 20 608: **-0.28 dB**, against the 1-D Webster value of the same design |
+| `irregular` | the pipe oracle at 20 x 32 and 32 x 64 | 20 x 32 on this laptop, commit `bb6e2ca`: **54.88 Hz, +1.70 percent**; 32 x 64 not measured: the job passed its 120-minute limit |
+
+**The 3.8 conclusion, from these numbers and not from a target.** Ground against free-standing
+differs by 4.04 dB mean at the mic over the band, worst 8.94 dB, and the throat impedance moves
+by -0.33 dB: a horn on the floor is not the free-standing horn, and the difference is larger than
+the 3 dB band at its worst. The old "-8.6 dB" line was the 3-D-against-1-D question; measured, the
+3-D ground case reads **+2.71 dB mean above the 1-D model, worst 15.21 dB**, so the 1-D level is
+not off by a constant that a placement change explains.
+
+**Parked again, 2026-12-02 (HORN-142, second attempt), and the badge does not move.** The solid
+plug, DP0 and quadrature 8 fix what the first attempt diagnosed: the surface is a 2-manifold, the
+drive sits on the throat's own elements, and the pipe oracle's peak is inside the 3 percent band at
+both levels that finished (55.01 Hz at 12 x 16 and 54.88 Hz at 20 x 32, against 53.96 Hz), while
+the 1-D against 3-D model check tightened from 1.05 and 1.18 dB to 0.72, 0.59 and 0.28 dB on
+graded meshes. What did not finish is what the badge needs: the 32 x 64 pipe level and the
+24-frequency D1 job each passed their 120-minute GitHub limit without writing a summary, and a
+measurement that did not complete is not a pass. So every 3-D number keeps the badge
+"3-D BEM, not validated", no `BEM_VALIDATED` state is written, and HORN-142 stays open.
+
+Next, in this order: one job per level (the tool now refuses two `bem.yml` runs at once, so a job
+cannot print another's numbers), the 32 x 64 pipe level on its own, and then the 24-frequency D1
+job split into the gate and the two cross-checks. Nothing about a tolerance changes.
+
+**The open pipe on the closed body, and it still misses (2026-12-02, superseded by HORN-142).**
+Uniform pipe,
 0.05309 m2, 1.499 m, driven at the throat, 80 mm acoustic wall, rings 20 / 32 stations,
 2 580 triangles, 1 281 unknowns. A 0.5 Hz sweep from 52 to 62 Hz puts the first |Z| peak
 at 55.87 Hz, and a 0.1 Hz parabola fit around it (55.70 to 56.00 Hz, |Z| 321 184, 324 291,
