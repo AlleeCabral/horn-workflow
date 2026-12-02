@@ -342,6 +342,14 @@ def test_the_pipe_command_is_the_oracle_at_both_levels(tmp_path, monkeypatch):
     assert summary["result"]["pass"] is True
 
 
+def test_the_plan_needs_no_third_party_import(monkeypatch):
+    """The plan job prints the matrix before pip runs, so naming it needs no numpy."""
+    monkeypatch.setitem(sys.modules, "numpy", None)
+    assert bem_job.case_frequencies("model-check")[0] == 60.0
+    assert len(bem_job.case_frequencies("ground-3.8")) == 24
+    assert bem_job.case_frequencies("walls-120")[-1] == 200.0
+
+
 def test_the_pipe_cases_measure_the_oracle_mesh_levels():
     """The case name says the level: 20 x 32 is the 20-segment ring, k=5, not k=20."""
     import hornflow.bem_validate as bv

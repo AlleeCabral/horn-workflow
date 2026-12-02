@@ -49,11 +49,13 @@ class Refused(Exception):
 
 
 def _band() -> list[float]:
-    """The 24 reference frequencies: 60 to 200 Hz, logarithmic, as the D1 work states them."""
-    import numpy as np
+    """The 24 reference frequencies: 60 to 200 Hz, logarithmic, as the D1 work states them.
 
-    return [round(float(f), 3)
-            for f in np.geomspace(BAND_HZ[0], BAND_HZ[1], REFERENCE_POINTS)]
+    Pure arithmetic on purpose: the plan job prints this list before any dependency is
+    installed, and a matrix that needs numpy to be named would fail where it must not.
+    """
+    ratio = (BAND_HZ[1] / BAND_HZ[0]) ** (1.0 / (REFERENCE_POINTS - 1))
+    return [round(BAND_HZ[0] * ratio ** index, 3) for index in range(REFERENCE_POINTS)]
 
 
 def case_frequencies(case: str) -> list[float]:
