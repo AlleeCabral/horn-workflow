@@ -105,15 +105,37 @@ def test_the_pipe_resonances_carry_the_open_end_correction():
 def test_the_uniform_pipe_peak_is_within_three_percent():
     """The oracle: a plain closed-open tube must resonate where the analytic says.
 
-    Three solves, one at the 0.6 r prediction and one either side of the 3 percent
-    band. It passes since the body mesh was closed with both rims (2026-12-02);
-    on the open-annulus body the peak sat 3 percent below this band.
+    Three solves around the peak on the coarse mesh.  The reference is the
+    finite-lip (Dalmont) prediction, 53.96 Hz, and the band is 3 percent; on the
+    welded-membrane body the peak sat at 55.86 Hz, above the band (ADR-0018).
     """
-    first = bem_validate.pipe_resonances(count=1)[0]
+    expected = bem_validate.pipe_oracle(levels=())["expected_hz"]
 
-    result = bem_validate.pipe_peak_within(first, tolerance=0.03)
+    result = bem_validate.pipe_peak(54.5, 55.5, 0.5, k=3, stations=16)
 
-    assert result["within"], result
+    assert abs(result["peak"] - expected) <= 0.03 * expected, result
+
+
+def test_the_pipe_oracle_reports_each_level_against_the_finite_lip_prediction(monkeypatch):
+    """20 x 32 and 32 x 64, each with its own peak, error and verdict."""
+    calls = []
+
+    def fake_peak(start, stop, step, *, k=3, stations=16, solve=None, mesh=None):
+        calls.append((start, stop, step, k, stations))
+        return {"peak": 53.96 * (1.0 + 0.002 * len(calls)), "at_grid": 53.96,
+                "magnitude": 1.0, "points": [], "elements": 100 * k,
+                "sides_per_ring": 4 * k, "stations": stations}
+
+    monkeypatch.setattr(bem_validate, "pipe_peak", fake_peak)
+
+    result = bem_validate.pipe_oracle()
+
+    assert result["expected_hz"] == pytest.approx(53.96, abs=0.02)
+    assert [(row["sides_per_ring"], row["stations"]) for row in result["levels"]] == \
+        [(20, 32), (32, 64)]
+    assert all(row["within"] for row in result["levels"]), result
+    assert result["pass"] is True
+    assert [call[3:] for call in calls] == [(5, 32), (8, 64)]
 
 
 def test_the_mic_point_is_the_akabak_point():

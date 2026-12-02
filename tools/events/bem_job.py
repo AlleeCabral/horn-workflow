@@ -1,7 +1,7 @@
 """Heavy BEM solves on demand, off the laptop: one command, one summary, one artifact.
 
 Called by ``.github/workflows/bem.yml`` (``workflow_dispatch``) and by the laptop
-through ``tools/task remote``.  The four commands map to the measurement functions the
+through ``tools/task remote``.  The five commands map to the measurement functions the
 3-D work already exposes; nothing here guesses a number and nothing merges.
 
 Run standalone (the workflow does this):
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-COMMANDS = ("validate", "convergence", "irregular", "jbl-default")
+COMMANDS = ("validate", "convergence", "irregular", "pipe", "jbl-default")
 
 
 def _validate() -> dict:
@@ -61,6 +61,18 @@ def _irregular() -> dict:
                        "expected": round(float(out["expected"]), 2)}}
 
 
+def _pipe() -> dict:
+    """The pipe oracle at 20 x 32 and 32 x 64, against the finite-lip prediction."""
+    from hornflow import bem_validate as bv
+
+    out = bv.pipe_oracle()
+    rows = out["levels"]
+    return {"elements": [int(row["elements"]) for row in rows],
+            "frequencies": [],
+            "result": {"expected_hz": out["expected_hz"], "levels": rows,
+                       "pass": out["pass"]}}
+
+
 def _jbl_default() -> dict:
     """The shipped example with the whole 3-D stage: the run the owner usually asks for."""
     import tempfile
@@ -83,7 +95,7 @@ def _jbl_default() -> dict:
 
 
 TABLE = {"validate": _validate, "convergence": _convergence,
-         "irregular": _irregular, "jbl-default": _jbl_default}
+         "irregular": _irregular, "pipe": _pipe, "jbl-default": _jbl_default}
 
 
 def _step_summary(summary: dict, env) -> None:

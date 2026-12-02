@@ -390,13 +390,14 @@ def pipe_length_from_mesh(mesh) -> float:
 
 def pipe_peak(start: float, stop: float, step: float, *, k: int = 3,
               wall_mm: float = WALLS_MM[0], stations: int = 16,
-              solve=None) -> dict:
+              solve=None, mesh=None) -> dict:
     """Sweep the band, then fit a parabola to the three points around the maximum.
 
     A grid maximum is quantised to the step; the vertex of the parabola through the
     best point and its two neighbours is the resonance with sub-step precision.
     """
-    solve = solve or (lambda f: _pipe_solve(f, mesh=_pipe_built(k, wall_mm, stations)))
+    built = mesh if mesh is not None else _pipe_built(k, wall_mm, stations)
+    solve = solve or (lambda f: _pipe_solve(f, mesh=built))
     points = []
     frequency = float(start)
     while frequency <= float(stop) + 1e-9:
@@ -412,7 +413,10 @@ def pipe_peak(start: float, stop: float, step: float, *, k: int = 3,
         if curvature < 0.0:
             peak = x1 + (x1 - x0) * (y0 - y2) / (2.0 * curvature)
     return {"peak": float(peak), "at_grid": float(points[best][0]),
-            "magnitude": float(value), "points": points}
+            "magnitude": float(value), "points": points,
+            "elements": int(len(built.tris)),
+            "sides_per_ring": 4 * int(built.meta.get("sides_per_ring") or k),
+            "stations": int(built.meta.get("stations") or stations)}
 
 
 def _pipe_built(k: int, wall_mm: float, stations: int):
@@ -443,6 +447,33 @@ def pipe_peak_within(frequency: float, *, tolerance: float = 0.03,
     high = abs(pipe_impedance(frequency * (1.0 + tolerance), solve=solve))
     return {"frequency": float(frequency), "low": low, "centre": centre, "high": high,
             "within": bool(centre > low and centre > high)}
+
+
+def pipe_oracle(start: float = 52.0, stop: float = 58.0, step: float = 0.5,
+                levels=((5, 32), (8, 64)), tolerance: float = 0.03) -> dict:
+    """The pipe oracle on the mesh levels the review measured (HORN-142).
+
+    ``levels`` are (k, stations), so 5 is the 20-segment ring and 8 the 32-segment
+    one.  The reference is the finite-lip (Dalmont) prediction for the pipe's 80 mm
+    acoustic wall, 53.96 Hz; the band is 3 percent around it.
+    """
+    radius = math.sqrt(PIPE_AREA / math.pi)
+    delta = end_correction_prediction(WALLS_MM[0]) * radius
+    expected = C_AIR / (4.0 * (PIPE_LENGTH + delta))
+    rows = []
+    for k, stations in levels:
+        out = pipe_peak(start, stop, step, k=int(k), stations=int(stations))
+        peak = float(out["peak"])
+        rows.append({"sides_per_ring": int(out["sides_per_ring"]),
+                     "stations": int(out["stations"]),
+                     "elements": int(out["elements"]),
+                     "peak_hz": round(peak, 2),
+                     "at_grid_hz": round(float(out["at_grid"]), 2),
+                     "magnitude": round(float(out["magnitude"])),
+                     "error_pct": round(100.0 * (peak - expected) / expected, 2),
+                     "within": bool(abs(peak - expected) <= tolerance * expected)})
+    return {"expected_hz": round(expected, 2), "tolerance": float(tolerance),
+            "levels": rows, "pass": all(row["within"] for row in rows)}
 
 
 PISTON_RADIUS = 0.13            # [m], the JBL throat radius

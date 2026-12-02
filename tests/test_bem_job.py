@@ -1,7 +1,7 @@
 """Heavy BEM solves on demand: one command, one summary, one artifact.
 
 `tools/events/bem_job.py` is the job `bem.yml` runs and the same module the laptop
-calls through `tools/task remote`.  The four commands map to the measurement
+calls through `tools/task remote`.  The five commands map to the measurement
 functions the 3-D work already exposes; nothing is guessed and nothing is merged.
 Every solver call is injected in these tests, so no BEM runs here.
 
@@ -39,7 +39,7 @@ def _table():
 def test_an_unknown_command_is_refused_and_the_choices_are_named(capsys):
     assert bem_job.main("something", Path("/tmp/x"), table={}) == 2
     out = capsys.readouterr()
-    for choice in ("validate", "convergence", "irregular", "jbl-default"):
+    for choice in ("validate", "convergence", "irregular", "pipe", "jbl-default"):
         assert choice in out.out + out.err
 
 
@@ -122,14 +122,40 @@ def test_remote_reports_a_failed_run_as_non_zero():
     assert code == 1
 
 
-def test_the_workflow_is_on_demand_with_four_choices():
+def test_the_pipe_command_reports_both_mesh_levels(tmp_path, monkeypatch):
+    """`pipe` is the oracle the review measured: 20 x 32 and 32 x 64 against 53.96."""
+    import hornflow.bem_validate as bv
+
+    def fake_oracle(**_kwargs):
+        return {"expected_hz": 53.96, "tolerance": 0.03, "pass": True,
+                "levels": [{"sides_per_ring": 20, "stations": 32, "elements": 2580,
+                            "peak_hz": 54.56, "at_grid_hz": 54.5, "magnitude": 1,
+                            "error_pct": 1.11, "within": True},
+                           {"sides_per_ring": 32, "stations": 64, "elements": 10304,
+                            "peak_hz": 53.49, "at_grid_hz": 53.5, "magnitude": 1,
+                            "error_pct": -0.87, "within": True}]}
+
+    monkeypatch.setattr(bv, "pipe_oracle", fake_oracle)
+
+    code = bem_job.main("pipe", tmp_path)
+
+    assert code == 0
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["elements"] == [2580, 10304]
+    assert summary["result"]["expected_hz"] == 53.96
+    assert [row["peak_hz"] for row in summary["result"]["levels"]] == [54.56, 53.49]
+    assert summary["result"]["pass"] is True
+
+
+def test_the_workflow_is_on_demand_with_five_choices():
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "bem.yml")
                         .read_text(encoding="utf-8"))
     triggers = wf.get("on") or wf.get(True)
     assert "workflow_dispatch" in triggers
     inputs = triggers["workflow_dispatch"]["inputs"]
     assert set(inputs["command"]["options"]) == {"validate", "convergence",
-                                                 "irregular", "jbl-default"}
+                                                 "irregular", "pipe",
+                                                 "jbl-default"}
     assert wf["jobs"]["bem"]["timeout-minutes"] == 120
     text = json.dumps(wf["jobs"])
     assert "tools/events/bem_job.py" in text

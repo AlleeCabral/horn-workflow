@@ -36,6 +36,12 @@ def _ring3d(centreline, i: int, sec, k: int, wall: float = 0.0) -> np.ndarray:
     return np.array([p + u * bv + v * nv for (u, v) in pts])
 
 
+def _ring_at(point, sec, normal, binormal, k: int, wall: float = 0.0) -> np.ndarray:
+    """The same ring, placed at a point that is not a centreline station."""
+    pts = ring_local(sec, k, wall)
+    return np.array([point + u * binormal + v * normal for (u, v) in pts])
+
+
 def _add_ring_quads(verts, tris, r0, r1, k, tag, flip=False):
     for j in range(k):
         a = r0[j]; b = r0[(j + 1) % k]
@@ -216,33 +222,31 @@ def body_mesh(candidate, wall_mm: float = 18.0, k: int = 4,
 
 
 def exterior_body_mesh(candidate, acoustic_wall_mm: float = 80.0, k: int = 4,
-                       max_edge_m: float = None, stride: int = 1) -> SurfaceMesh:
+                       max_edge_m: float = None, stride: int = 1,
+                       plug_depth_m: float = None) -> SurfaceMesh:
     """The closed thick-wall body for the exterior BEM (owner decision, 2026-12-01).
 
     The horn bore is part of the exterior air, so this is the boundary of the
-    air: the inner face, the outer face, the lip at the mouth and the back plate
-    at the throat (all rigid ``wall``), plus the driven disk at the throat
-    (``throat``).  Both rims are wanted: without them the surface has a 80 mm
-    annular gap at each end, the exterior domain leaks into the wall, and the
-    open end radiates from an annulus instead of the bore (measured: the pipe
-    resonance sat 3 percent low until the two rim faces existed).
+    air: the inner face, the outer face, the lip at the mouth and the throat end
+    (all rigid ``wall``), plus the driven face of the throat plug (``throat``).
+    Both rims are wanted: without them the surface has a 80 mm annular gap at
+    each end, the exterior domain leaks into the wall, and the open end radiates
+    from an annulus instead of the bore (measured: the pipe resonance sat 3
+    percent low until the two rim faces existed).
 
-    The throat end is one flat face: the fan from the axis to the inner ring
-    (the driven disk) and the annulus out to the outer ring (rigid wall).  That
-    junction is the one place where this surface is not a 2-manifold: the bore
-    rim ring carries three faces, the driven disk, the back plate and the bore's
-    first row, and no winding can give it two.  It cannot be avoided either: a
-    driven membrane that seals a tube's opening is a line contact of a surface
-    with a solid.  Building the driven disk as a separate closed cap instead was
-    measured on 2026-12-02 and it breaks the solve: the pipe's |Z_throat| fell
-    from 133 601 to 54 Pa s/m3 at 53.5 Hz, the free-field value of a bare
-    piston, so the wall stopped reflecting for the solver.  ``require_sound_mesh``
-    therefore tolerates exactly this junction and nothing else.
+    The throat end is a **solid plug**: the driven face seals the bore at the
+    throat plane, and the wall solid continues ``plug_depth_m`` behind that plane
+    and closes with a rigid back disk.  A thin membrane welded into the bore's
+    rim cannot be a 2-manifold: the bore wall, the membrane and the wall's back
+    meet on one ring and no winding gives that ring two faces.  With the plug the
+    back of the solid is a disk of its own, so every edge carries two faces and
+    ``require_sound_mesh`` is strict (HORN-142).
 
     The acoustic wall is thicker than the built one so the two faces are not
     nearly coincident: the BEM near-singular integrals need about 0.3 x
-    max_edge.  ``meta["acoustic_wall_m"]`` records the thickness used, and
-    ``bore_length_m`` reads the bore back off the mesh.
+    max_edge.  ``meta["acoustic_wall_m"]`` records the thickness used,
+    ``meta["plug_depth_m"]`` the plug, and ``bore_length_m`` reads the bore back
+    off the mesh.
     """
     cl = candidate.centreline
     sections = candidate.sections
@@ -257,7 +261,11 @@ def exterior_body_mesh(candidate, acoustic_wall_mm: float = 80.0, k: int = 4,
         k = max(int(k), int(math.ceil(widest / step)))
     thickness = max(float(acoustic_wall_mm) * 1e-3,
                     (0.3 * float(max_edge_m)) if max_edge_m else 0.0)
+    depth = float(plug_depth_m) if plug_depth_m else thickness
     n_ring = 4 * int(k)
+    first = stations[0]
+    back_point = (np.asarray(cl.points[first], dtype=float)
+                  - depth * np.asarray(cl.tangents[first], dtype=float))
     verts: list = []
     tris: list = []
     inner, outer = [], []
@@ -265,17 +273,23 @@ def exterior_body_mesh(candidate, acoustic_wall_mm: float = 80.0, k: int = 4,
         inner.append([_add_vertex(verts, p) for p in _ring3d(cl, i, sections[i], int(k), 0.0)])
         outer.append([_add_vertex(verts, p)
                       for p in _ring3d(cl, i, sections[i], int(k), thickness)])
+    # the back ring of the plug: the same section and wall, one depth behind
+    back = [_add_vertex(verts, p) for p in
+            _ring_at(back_point, sections[first], cl.normals[first],
+                     cl.binormals[first], int(k), thickness)]
     for i in range(len(inner) - 1):
         # out of the wall into the air: inner face inward, outer face outward
         _add_ring_quads(verts, tris, inner[i], inner[i + 1], n_ring, 2, flip=False)
         _add_ring_quads(verts, tris, outer[i], outer[i + 1], n_ring, 2, flip=True)
-    # the two rims that close the wall solid: the back plate around the driven
-    # disk, and the lip at the mouth
-    _add_ring_quads(verts, tris, inner[0], outer[0], n_ring, 2, flip=False)
+    # the outer face runs back to the plug's back plane, so the wall solid closes
+    _add_ring_quads(verts, tris, back, outer[0], n_ring, 2, flip=True)
+    # the rim that closes the wall solid at the mouth
     _add_ring_quads(verts, tris, inner[-1], outer[-1], n_ring, 2, flip=False)
-    # the driven disk, welded to the bore's first ring (the documented junction)
-    _flat_cap(verts, tris, inner[0], np.asarray(cl.points[stations[0]], dtype=float),
+    # the driven face of the plug, at the throat plane
+    _flat_cap(verts, tris, inner[0], np.asarray(cl.points[first], dtype=float),
               1, flip=True)
+    # the plug's rigid back, one depth behind the driven face
+    _flat_cap(verts, tris, back, back_point, 2, flip=False)
     m = SurfaceMesh()
     m.nodes = verts
     m.tris = tris
@@ -283,7 +297,7 @@ def exterior_body_mesh(candidate, acoustic_wall_mm: float = 80.0, k: int = 4,
     m.meta = {"kind": "exterior-body", "wall_mm": float(acoustic_wall_mm),
               "acoustic_wall_m": float(thickness), "sides_per_ring": int(k),
               "stations": len(inner), "mesh_edge_m": float(max_edge_m or step),
-              "welded_drive": True,
+              "plug_depth_m": float(depth), "plug": "solid, driven face at the throat",
               "mouth": "closed by the lip"}
     m.meta["bore_length_m"] = bore_length_m(m)
     return m
