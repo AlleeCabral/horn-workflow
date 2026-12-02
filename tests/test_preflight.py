@@ -71,6 +71,43 @@ def test_the_task_tool_rule_is_wired_into_main():
     assert '("task", rule_task_tool)' in text
 
 
+def test_a_plan_around_the_context_size_is_reported(tmp_path, monkeypatch):
+    """A session that stops to save context costs a whole task.
+
+    Cline compacts the context itself, so a line that budgets for it, in the
+    rules or in the Cline notes, brings the stop back into the run.
+    """
+    (tmp_path / ".clinerules").mkdir()
+    (tmp_path / ".clinerules" / "rules.md").write_text(
+        "Stop when the conversation is at 80 percent of context.\n"
+        "Never stop because of context size: Cline compacts the context itself.\n",
+        encoding="utf-8")
+    (tmp_path / "docs" / "cline").mkdir(parents=True)
+    (tmp_path / "docs" / "cline" / "HANDOFF.md").write_text(
+        "The context rule stopped the last run here.\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(preflight, "ROOT", tmp_path)
+
+    found = preflight.rule_context([".clinerules/rules.md", "docs/cline/HANDOFF.md",
+                                    "HANDOFF.md", "README.md"])
+
+    assert len(found) == 2, found
+    assert found[0].startswith(".clinerules/rules.md:1")
+    assert found[1].startswith("docs/cline/HANDOFF.md:1")
+
+
+def test_the_context_rule_is_wired_into_main():
+    text = (ROOT / "tools" / "preflight.py").read_text(encoding="utf-8")
+    assert '("context", rule_context)' in text
+
+
+def test_the_rules_state_it_and_do_not_budget_for_context():
+    text = (ROOT / ".clinerules" / "10-hornflow-workflow.md").read_text(encoding="utf-8")
+    assert "Never stop because of context size: Cline compacts the context itself." in text
+    assert preflight.rule_context([".clinerules/10-hornflow-workflow.md",
+                                   "docs/cline/HANDOFF.md"]) == []
+
+
 def test_a_stale_theory_count_is_reported(monkeypatch):
     monkeypatch.setenv("HORNFLOW_THEORY_LINE", "theory: 999/999 checks passed")
 

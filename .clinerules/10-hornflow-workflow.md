@@ -51,6 +51,8 @@ Three layers, no duplicates:
   `timeout 28 bash -c 'until grep -q ...; do sleep 2; done'`, one numbered echo per
   call, and never wait for CI.
 - A fresh Cline task starts each batch; `HANDOFF.md` and Jira carry the state.
+- Never stop because of context size: Cline compacts the context itself. `HANDOFF.md` is
+  written at part or phase boundaries only.
 
 ## Logins
 Never guess or skip a credential: stop and ask the owner, then wait. Never write a token
