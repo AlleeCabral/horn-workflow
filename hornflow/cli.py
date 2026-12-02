@@ -51,8 +51,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--quiet", action="store_true", help="print only the summary")
     p.add_argument("--run-3d", dest="run_3d", action="store_true",
                    help="also solve the 3-D stage (headless BEM, ground and "
-                        "free-standing, 24 frequencies): about 11 minutes on the "
-                        "JBL U fold, and the field map and event are solved after it")
+                        "free-standing, 24 frequencies, 48 solves): about 5 minutes "
+                        "on the JBL U fold, and the field map and the event are read "
+                        "off the same solves")
     p.add_argument("--emit-ui", nargs="?", const="", default=None, metavar="RUN_DIR",
                    help="re-render the UI shell (Viewer/Workflow/Results tabs) for a run "
                         "without re-running the pipeline; with no value, the newest run "

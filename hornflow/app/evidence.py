@@ -97,8 +97,11 @@ def field_view(state: dict) -> dict:
                 "frequency_hz": None, "legend": [], "polar": None, "note": None,
                 "key": None, "conditions": None}
     mouth = field.get("mouth") or {}
-    lo = float(mouth.get("min_db") or 0.0)
-    hi = float(mouth.get("max_db") or 0.0)
+    scale = field.get("scale") or {}
+    lo = float(scale.get("min_db") if scale.get("min_db") is not None
+               else (mouth.get("min_db") or 0.0))
+    hi = float(scale.get("max_db") if scale.get("max_db") is not None
+               else (mouth.get("max_db") or 0.0))
     stops = []
     for i in range(LEGEND_STOPS):
         db = hi - (hi - lo) * i / float(LEGEND_STOPS - 1)
@@ -118,12 +121,12 @@ def field_view(state: dict) -> dict:
                  {"label": label, "db": row} for label, row
                  in zip(labels, field.get("vertical") or [])]}}
     bands = [v for key in ("horizontal", "vertical") for row in field.get(key) or []
-             for v in row]
+             for v in row if v is not None]
     polar["min_db"] = round(min(bands), 1) if bands else 0.0
     polar["max_db"] = round(max(bands), 1) if bands else 0.0
     return {"available": True,
             "label": _named(f"The mouth plane at {float(field.get('frequency_hz') or 0):.0f} Hz",
-                            _volts(field), _arcs(field), "on the ground"),
+                            _volts(field), "on the ground"),
             "badge": field.get("badge") or "3-D BEM, not validated",
             "badge_class": "attention",
             "frequency_hz": field.get("frequency_hz"),
@@ -136,44 +139,6 @@ def field_view(state: dict) -> dict:
                      f"{_arcs(field) or 'at the model radius'} from the mouth; the grid "
                      "is inset from the lip, where one element length is too coarse to "
                      "read. 3-D BEM, not validated.")}
-
-
-def _event_block(state: dict) -> dict:
-    """The 3.11 sub-view: the map from above, the floor, the two distance curves.
-
-    Every cell, the floor's rectangle and the key figures are the model's
-    (`physics.field_map.event`); the page draws them and computes nothing.
-    """
-    event = (state.get("validation") or {}).get("event") or {}
-    if not event.get("available"):
-        return {"available": False, "label": None, "badge": None, "legend": [],
-                "map": None, "distance": None, "figures": [], "polar": None}
-    distance = event.get("distance") or {}
-    freq = float(event.get("frequency_hz") or 0.0)
-    series = [{"label": "on the ground", "y": distance.get("ground_db") or []},
-              {"label": "free-standing", "y": distance.get("free_db") or []}]
-    field = _field_block(state)
-    return {
-        "available": True,
-        "label": f"From above, ear height 1.6 m, {freq:.0f} Hz",
-        "badge": event.get("badge") or "3-D BEM, not validated",
-        "badge_class": "attention",
-        "legend": event.get("legend") or [],
-        "map": {"cells": (event.get("map") or {}).get("cells") or [],
-                "shape": event.get("shape"),
-                "floor": event.get("floor"),
-                "extent_m": event.get("extent_m"),
-                "label": ("Bass level around the horn on the ground; the horn is at "
-                          "the bottom centre and the map runs to the top")},
-        "distance": {"x": distance.get("distances_m") or [],
-                     "series": series,
-                     "min_db": distance.get("min_db"),
-                     "max_db": distance.get("max_db"),
-                     "title": "Level over distance, straight ahead"},
-        "figures": event.get("figures") or [],
-        "polar": field.get("polar"),
-        "note": ("Both cases are 3-D BEM, not validated (HORN-142), and the map and "
-                 "the key share one scale.")}
 
 
 def event_view(state: dict) -> dict:

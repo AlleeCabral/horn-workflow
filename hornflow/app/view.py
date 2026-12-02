@@ -155,6 +155,8 @@ FIRST_RUN_QUESTIONS = (
              "enum": None, "path": None},
             {"name": "measurement_distance_m", "type": "number", "unit": "m",
              "enum": None, "path": None},
+            {"name": "dance_floor_m", "type": "pair", "unit": "m",
+             "enum": None, "path": None},
         ),
     },
     {
@@ -219,6 +221,7 @@ FIELD_LABELS = {
     "f_max_hz": "Highest required frequency",
     "spl_continuous_db": "Continuous SPL target",
     "measurement_distance_m": "Measuring distance",
+    "dance_floor_m": "Dance floor size",
     "max_width_mm": "Maximum width",
     "max_height_mm": "Maximum height",
     "max_depth_mm": "Maximum depth",
@@ -229,7 +232,8 @@ FIELD_LABELS = {
 
 # Fields that never block completion because a required sibling already bounds
 # them (W/H/D bound the volume) or because they are genuinely optional.
-OPTIONAL_FIELDS = frozenset({"transport_orientation", "max_external_volume_m3"})
+OPTIONAL_FIELDS = frozenset({"transport_orientation", "max_external_volume_m3",
+                             "dance_floor_m"})
 
 FIELD_HELP = {
     "deployment": "One line, e.g. 'club subwoofer in a corner'.",
@@ -243,6 +247,9 @@ FIELD_HELP = {
     "max_depth_mm": "The outside depth of the finished horn: box depth when "
                     "folded, total extended length when straight. It is not the "
                     "horn's path length.",
+    "dance_floor_m": "Optional, width then depth in metres, e.g. 10, 8. The "
+                     "floor the sound-at-the-event map draws; two positive "
+                     "numbers, default 10 x 8 m.",
 }
 # ---------------------------------------------------------------------------
 #  the nine progressive stages (docs/app-local-multitab.md §4)

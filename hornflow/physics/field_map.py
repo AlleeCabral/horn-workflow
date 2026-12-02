@@ -110,68 +110,130 @@ def condition_text(params, *, case: str, radius_m: float = None,
     return ", ".join(parts)
 
 
+def _field_point_set(candidate, *, shape=MOUTH_GRID, radius=ARC_RADIUS_M,
+                     n_arc=ARC_POINTS, up_axis=None) -> dict:
+    """The mouth grid and the two arcs, in one array and one order per stage."""
+    mouth = mouth_points(candidate, shape, up_axis=up_axis)
+    horizontal = arc_points(candidate, radius=radius, n=n_arc, plane="horizontal",
+                            up_axis=up_axis)
+    vertical = arc_points(candidate, radius=radius, n=n_arc, plane="vertical",
+                          up_axis=up_axis)
+    return {"mouth": mouth, "horizontal": horizontal, "vertical": vertical,
+            "points": np.vstack([mouth, horizontal, vertical]),
+            "count": len(mouth) + len(horizontal) + len(vertical),
+            "n_mouth": len(mouth), "n_arc": len(horizontal),
+            "shape": (int(shape[0]), int(shape[1])),
+            "radius_m": float(radius)}
+
+
+def polar_rows(frequencies, count: int = POLAR_FREQUENCIES) -> list:
+    """``count`` rows of the band grid, spread geometrically across it.
+
+    The polars are drawn at the solver's own frequencies instead of a second
+    grid, so one solve answers the whole stage (should-fix 9).
+    """
+    n = len(frequencies)
+    if n <= count:
+        return list(range(n))
+    return sorted({int(round(i)) for i in np.linspace(0, n - 1, int(count))})
+
+
+def nearest_row(frequencies, target: float) -> int:
+    """The band row nearest ``target``: the event's frequency is one of the band's."""
+    f = np.asarray(frequencies, dtype=float)
+    return int(np.argmin(np.abs(f - float(target))))
+
+
+def field_block(params, candidate, run, *, plan, case: str = "ground",
+                rows=None) -> dict:
+    """The 3.10 block from a run already solved at the plan's points.
+
+    ``rows`` selects which of the run's frequencies the polars draw.  The mouth
+    grid, the key, the legend and the scene read one scale, at the frequency the
+    map shows (should-fix 4); in the ground case an arc point below the floor has
+    no level and is emitted as ``None`` (should-fix 5).
+    """
+    points = plan["field"]
+    f = np.asarray(getattr(run, "frequency_hz", []), dtype=float)
+    p = np.asarray(run.p_obs, dtype=complex)
+    if p.ndim == 1 and len(f) and p.size % len(f) == 0:
+        p = p.reshape(len(f), -1)       # a solver that returned one point per row
+    if p.ndim != 2 or p.shape[0] != len(f) or p.shape[1] < points["count"]:
+        return {"available": False,
+                "reason": "the solver returned no field at the grid",
+                "detail": f"p_obs is {p.shape}, the grid is {points['count']} points"}
+    rows = list(range(len(f))) if rows is None else list(rows)
+    f = f[rows]
+    p = p[rows, :points["count"]]
+    spl = 20.0 * np.log10(np.maximum(np.abs(p), 1e-12) / P_REF)
+    ground_case = str(case) == "ground"
+    below = np.zeros(points["count"], dtype=bool)
+    if ground_case and plan.get("floor") is not None:
+        floor = float(plan["floor"])
+        below = np.asarray(points["points"], dtype=float)[:, orientation.GROUND_AXIS] < floor
+    spl[:, below] = np.nan             # under the floor: no level, not a low one
+    n_mouth, n_arc_points = points["n_mouth"], points["n_arc"]
+    mouth_spl = spl[:, :n_mouth]
+    shown = int(len(f) // 2) if len(f) else 0
+    shown_hz = round(float(f[shown]), 2) if len(f) else 0.0
+    shown_mouth = mouth_spl[shown] if len(f) else np.array([])
+    finite = shown_mouth[np.isfinite(shown_mouth)]
+    lo = round(float(np.min(finite)), 2) if finite.size else 0.0
+    hi = round(float(np.max(finite)), 2) if finite.size else 0.0
+    return {
+        "available": True,
+        "case": case,
+        "badge": "3-D BEM, not validated",
+        "drive_v": drive_voltage(params),
+        "conditions": condition_text(params, case=case, radius_m=points["radius_m"],
+                                     plane="the mouth grid is on the mouth plane"),
+        "key": (f"dB SPL at {drive_voltage(params):.2f} V, {shown_hz:.0f} Hz, "
+                f"{case_text(case)}"),
+        "frequencies_hz": [round(float(v), 2) for v in f],
+        "frequency_hz": shown_hz,
+        "scale": {"frequency_hz": shown_hz, "min_db": lo, "max_db": hi},
+        "radius_m": points["radius_m"],
+        "pose": orientation.pose_record(candidate, plan.get("up_axis")),
+        "angles_deg": angles_deg(n_arc_points),
+        "mouth": {"shape": [points["shape"][0], points["shape"][1]],
+                  "spl_db": [_db_row(row) for row in mouth_spl],
+                  "min_db": lo, "max_db": hi},
+        "horizontal": [_db_row(row)
+                       for row in spl[:, n_mouth:n_mouth + n_arc_points]],
+        "vertical": [_db_row(row) for row in spl[:, n_mouth + n_arc_points:]],
+        "solver": run.solver,
+        "n_elements": run.n_elements,
+        "max_edge_over_lambda": run.max_edge_over_lambda,
+        "mesh_sha256": run.mesh_sha256,
+    }
+
+
 def evaluate(params, candidate, *, master=None, frequencies=None,
              case: str = "ground", radius: float = ARC_RADIUS_M,
-             shape=MOUTH_GRID, n_arc: int = ARC_POINTS) -> dict:
-    """Solve the field at the mouth grid and the two arcs, one solve per frequency.
+             shape=MOUTH_GRID, n_arc: int = ARC_POINTS, body=None,
+             floor: float = None) -> dict:
+    """The field at the mouth grid and the two arcs, one solve per frequency.
 
-    ``spl_db`` is the model's own conversion of the pressure it solved; the page
-    prints it and computes nothing.  The mouth grid's colours and the legend's
-    scale come from the same array, so the map and the key cannot disagree.
+    The stage reads this block off its own band solve (``stage_points``); this
+    wrapper is for a caller that needs the field alone and starts a solve here.
     """
     from .solvers import registry
 
     f = np.asarray(frequencies if frequencies is not None
                    else band_frequencies(params), dtype=float)
     up_axis = orientation.up_axis_for(params)
-    mouth = mouth_points(candidate, shape, up_axis=up_axis)
-    horizontal = arc_points(candidate, radius=radius, n=n_arc, plane="horizontal",
-                            up_axis=up_axis)
-    vertical = arc_points(candidate, radius=radius, n=n_arc, plane="vertical",
-                          up_axis=up_axis)
-    points = np.vstack([mouth, horizontal, vertical])
+    if case == "ground" and floor is None:
+        floor = ground_height(candidate, up_axis, body=body)
+    field = _field_point_set(candidate, shape=shape, radius=radius, n_arc=n_arc,
+                             up_axis=up_axis)
+    plan = {"field": field, "floor": floor, "up_axis": up_axis}
     run, skipped = registry.solve(params, master=master, candidate=candidate,
                                   frequencies=f, ground=(case == "ground"),
-                                  observation_points=points)
+                                  observation_points=field["points"], body=body)
     if run is None:
         return {"available": False, "reason": skipped.get("reason"),
                 "detail": skipped.get("detail")}
-    p = np.asarray(run.p_obs, dtype=complex)
-    if p.ndim == 1 and len(f) and p.size % len(f) == 0:
-        p = p.reshape(len(f), -1)       # a solver that returned one point per row
-    if p.ndim != 2 or p.shape != (len(f), len(points)):
-        return {"available": False,
-                "reason": "the solver returned no field at the grid",
-                "detail": f"p_obs is {p.shape}, the grid is {len(points)} points"}
-    spl = 20.0 * np.log10(np.maximum(np.abs(p), 1e-12) / P_REF)
-    n_mouth, n_arc_points = len(mouth), len(horizontal)
-    mouth_spl = spl[:, :n_mouth]
-    return {
-        "available": True,
-        "case": case,
-        "badge": "3-D BEM, not validated",
-        "drive_v": drive_voltage(params),
-        "conditions": condition_text(params, case=case, radius=radius,
-                                     plane="the mouth grid is on the mouth plane"),
-        "key": f"dB SPL at {drive_voltage(params):.2f} V, {case_text(case)}",
-        "frequencies_hz": [round(float(v), 2) for v in f],
-        "frequency_hz": round(float(f[len(f) // 2]), 2),
-        "radius_m": float(radius),
-        "pose": orientation.pose_record(candidate, up_axis),
-        "angles_deg": angles_deg(n_arc),
-        "mouth": {"shape": [int(shape[0]), int(shape[1])],
-                  "spl_db": [[round(float(v), 2) for v in row] for row in mouth_spl],
-                  "min_db": round(float(np.min(mouth_spl)), 2),
-                  "max_db": round(float(np.max(mouth_spl)), 2)},
-        "horizontal": [[round(float(v), 2) for v in row]
-                       for row in spl[:, n_mouth:n_mouth + n_arc_points]],
-        "vertical": [[round(float(v), 2) for v in row]
-                     for row in spl[:, n_mouth + n_arc_points:]],
-        "solver": run.solver,
-        "n_elements": run.n_elements,
-        "max_edge_over_lambda": run.max_edge_over_lambda,
-        "mesh_sha256": run.mesh_sha256,
-    }
+    return field_block(params, candidate, run, plan=plan, case=case)
 # ---------------------------------------------------------------- 3.11 event
 EVENT_FREQUENCY_HZ = 80.0        # the bass frequency the mockup picks
 EAR_HEIGHT_M = 1.6               # ear height above the ground
@@ -181,21 +243,23 @@ MAP_FLOOR_FROM_M = 10.0          # the dance floor's near edge, ahead on the axi
 DISTANCES_M = (1.0, 2.0, 4.0, 8.0, 10.0, 12.0, 20.0, 30.0, 40.0)
 DANCE_FLOOR_M = (10.0, 8.0)      # width across the axis, depth along it
 WIDTH_DROP_DB = 3.0              # how far down the "good bass" band reaches
+WIDTH_COLUMNS = 121              # samples across the 10 m row, 0.25 m apart
 
 
-def ground_height(candidate, up_axis=None) -> float:
+def ground_height(candidate, up_axis=None, *, body=None) -> float:
     """The floor the horn stands on: the lowest point of the body in its pose.
 
     The body is built in the playing pose (``domain.orientation``) and the floor
     is the horizontal plane through its lowest point, so the plane is parallel to
-    the mouth axis under the foot for a straight, a J and a U fold.  Passing a
-    ``floor`` down to the point builders is what keeps this one body mesh per
-    stage instead of one per point.
+    the mouth axis under the foot for a straight, a J and a U fold.  Passing the
+    body down (``body``) is what keeps this one body mesh per stage instead of one
+    per point.
     """
-    from ..manufacturing.meshbuild import exterior_body_mesh
+    if body is None:
+        from ..manufacturing.meshbuild import exterior_body_mesh
 
-    posed = orientation.playing_candidate(candidate, up_axis)
-    body = exterior_body_mesh(posed, acoustic_wall_mm=80.0, k=4, stride=2)
+        posed = orientation.playing_candidate(candidate, up_axis)
+        body = exterior_body_mesh(posed, acoustic_wall_mm=80.0, k=4, stride=2)
     return float(np.asarray(body.nodes, dtype=float)[:, orientation.GROUND_AXIS].min())
 
 
@@ -226,14 +290,40 @@ def distance_points(candidate, distances=DISTANCES_M, *, up_axis=None,
                      for d in distances])
 
 
+def width_points(candidate, *, up_axis=None, floor: float = None,
+                 extent=MAP_EXTENT_M, columns: int = WIDTH_COLUMNS) -> np.ndarray:
+    """A cross row at exactly the floor's near edge, at ear height (3.11).
+
+    The map's own rows are about 3 m apart, so a level read off the nearest map
+    row is not the level at 10 m; this row is solved at 10 m and the two 3 dB
+    crossings are interpolated along it (Phase 3 review, should-fix 6).
+    """
+    floor = ground_height(candidate, up_axis) if floor is None else float(floor)
+    centre, axis, width, _up = _frame(candidate, up_axis)
+    side = np.linspace(-float(extent[1]) / 2.0, float(extent[1]) / 2.0, int(columns))
+    return np.array([_at_ear_height(centre + float(MAP_FLOOR_FROM_M) * axis + s * width,
+                                    floor) for s in side])
+
+
 def dance_floor(params) -> tuple:
-    """The floor's size from the brief, defaulting to 10 x 8 m (width x depth)."""
+    """The floor's size from the brief: two positive finite metres, else 10 x 8.
+
+    Strict on purpose (should-fix 8): a string, a negative or a third number is
+    not a size and never reaches the map, whatever wrote it.
+    """
     brief = ((getattr(params, "raw", None) or {}).get("brief") or {})
     size = brief.get("dance_floor_m")
-    try:
-        return float(size[0]), float(size[1])
-    except (TypeError, ValueError, IndexError, KeyError):
-        return DANCE_FLOOR_M
+    if isinstance(size, (list, tuple)) and len(size) == 2:
+        values = list(size)
+        if all(isinstance(v, (int, float)) and not isinstance(v, bool)
+               and math.isfinite(float(v)) and float(v) > 0.0 for v in values):
+            return float(values[0]), float(values[1])
+    return DANCE_FLOOR_M
+
+
+def _db_row(row) -> list:
+    """Round a row for the page; a point with no level (under the floor) is ``None``."""
+    return [None if not math.isfinite(float(v)) else round(float(v), 2) for v in row]
 
 
 def _cell_class(value: float, lo: float, hi: float) -> str:
@@ -242,50 +332,96 @@ def _cell_class(value: float, lo: float, hi: float) -> str:
     return f"heat-{min(max(index, 0), LEGEND_STOPS - 1)}"
 
 
-def _widest_run(flags) -> int:
-    best = run = 0
-    for flag in flags:
-        run = run + 1 if flag else 0
-        best = max(best, run)
-    return best
-def event(params, candidate, *, master=None, frequency: float = EVENT_FREQUENCY_HZ,
-          shape=MAP_SHAPE, extent=MAP_EXTENT_M) -> dict:
-    """The sound at the event (3.11): one map from above, two cases, one frequency.
+def _crossing_width(values, positions, drop_db: float) -> tuple:
+    """The span between the two crossings of ``max - drop_db``, interpolated.
 
-    The map and the distance line come from two solves (ground and free-standing)
-    of one body mesh; the polar coverage is 3.10's.  Every number and every cell
-    colour is derived here, so the page only draws what it was given.
+    Walks out from the peak on each side to the first sample below the target and
+    interpolates the crossing between the two samples.  A side with no crossing
+    inside the map is reported as the map edge, never as a number the map does
+    not contain.  Returns ``(width_m, limited_sides)``.
     """
-    from .solvers import registry
+    v = np.asarray(values, dtype=float)
+    x = np.asarray(positions, dtype=float)
+    finite = np.isfinite(v)
+    if not finite.any():
+        return 0.0, ["left", "right"]
+    target = float(np.nanmax(v)) - float(drop_db)
+    peak = int(np.nanargmax(v))
 
-    shape = (int(shape[0]), int(shape[1]))
-    rows, cols = shape
-    up_axis = orientation.up_axis_for(params)
-    ground_m = ground_height(candidate, up_axis)
-    grid = map_points(candidate, shape, extent, up_axis=up_axis, floor=ground_m)
-    line = distance_points(candidate, up_axis=up_axis, floor=ground_m)
-    points = np.vstack([grid, line])
+    def crossing(step: int) -> float:
+        j = peak
+        while 0 <= j + step < len(v):
+            k = j + step
+            if np.isfinite(v[j]) and np.isfinite(v[k]) and v[k] < target:
+                span = float(v[j] - v[k])
+                part = (float(v[j]) - target) / span if span else 0.0
+                return float(x[j] + part * (x[k] - x[j]))
+            j = k
+        return None
+
+    left, right = crossing(-1), crossing(1)
+    limited = []
+    if left is None:
+        left = float(x[0])
+        limited.append("left")
+    if right is None:
+        right = float(x[-1])
+        limited.append("right")
+    return float(right - left), limited
+
+
+def _event_point_set(candidate, *, up_axis, floor: float, shape=MAP_SHAPE,
+                     extent=MAP_EXTENT_M, columns: int = WIDTH_COLUMNS) -> dict:
+    """The map grid, the distance line and the 10 m cross row, once per stage."""
+    grid = map_points(candidate, shape, extent, up_axis=up_axis, floor=floor)
+    line = distance_points(candidate, up_axis=up_axis, floor=floor)
+    width = width_points(candidate, up_axis=up_axis, floor=floor, extent=extent,
+                         columns=columns)
+    return {"grid": grid, "line": line, "width": width,
+            "points": np.vstack([grid, line, width]),
+            "count": len(grid) + len(line) + len(width),
+            "n_grid": len(grid), "n_line": len(line), "n_width": len(width),
+            "shape": (int(shape[0]), int(shape[1])),
+            "extent": (float(extent[0]), float(extent[1])),
+            "columns": int(columns), "offset": 0}
+
+
+def event_block(params, candidate, ground_run, free_run, *, plan,
+                frequency: float = None, row: int = None) -> dict:
+    """The 3.11 block from the two runs the stage already solved.
+
+    The event frequency is one of the band's own rows, the one nearest the
+    mockup's 80 Hz, so the map costs no solve of its own (should-fix 9).  The
+    3 dB-down width is interpolated on the row at 10 m (should-fix 6).
+    """
+    points = plan["event"]
+    f = np.asarray(getattr(ground_run, "frequency_hz", []), dtype=float)
+    if row is None:
+        row = nearest_row(f, EVENT_FREQUENCY_HZ if frequency is None else frequency)
     cases = {}
-    for case in ("ground", "free"):
-        run, skipped = registry.solve(params, master=master, candidate=candidate,
-                                      frequencies=[float(frequency)],
-                                      ground=(case == "ground"),
-                                      observation_points=points)
-        if run is None:
-            return {"available": False, "badge": "3-D BEM, not validated",
-                    "reason": skipped.get("reason"), "detail": skipped.get("detail")}
+    for name, run in (("ground", ground_run), ("free", free_run)):
         p = np.asarray(run.p_obs, dtype=complex)
-        if p.ndim == 1 and len(p) == len(points):
-            p = p.reshape(1, -1)       # a solver that returned one row of points
-        if p.ndim != 2 or p.shape != (1, len(points)):
+        if p.ndim == 1 and len(f) and p.size % len(f) == 0:
+            p = p.reshape(len(f), -1)
+        off = int(points.get("offset", 0))
+        if p.ndim != 2 or p.shape[0] <= int(row) or p.shape[1] < off + points["count"]:
             return {"available": False, "badge": "3-D BEM, not validated",
                     "reason": "the solver returned no field at the grid",
-                    "detail": f"p_obs is {p.shape}, the grid is {len(points)} points"}
-        spl = 20.0 * np.log10(np.maximum(np.abs(p[0]), 1e-12) / P_REF)
-        cases[case] = {"map": spl[:len(grid)], "line": spl[len(grid):],
+                    "detail": (f"p_obs is {p.shape}, the event needs "
+                               f"{off + points['count']} points")}
+        row_values = p[int(row), off:off + points["count"]]
+        spl = 20.0 * np.log10(np.maximum(np.abs(row_values), 1e-12) / P_REF)
+        cases[name] = {"map": spl[:points["n_grid"]],
+                       "line": spl[points["n_grid"]:points["n_grid"] + points["n_line"]],
+                       "width": spl[points["n_grid"] + points["n_line"]:],
                        "n_elements": run.n_elements,
                        "max_edge_over_lambda": run.max_edge_over_lambda}
     ground, free = cases["ground"], cases["free"]
+    rows, cols = points["shape"]
+    extent = points["extent"]
+    up_axis = plan.get("up_axis")
+    ground_m = float(plan.get("floor") or 0.0)
+    event_hz = float(f[int(row)])
     lo = float(min(ground["map"].min(), free["map"].min()))
     hi = float(max(ground["map"].max(), free["map"].max()))
     stops = []
@@ -311,31 +447,31 @@ def event(params, candidate, *, master=None, frequency: float = EVENT_FREQUENCY_
     ground_db = [round(float(v), 2) for v in ground["line"]]
     free_db = [round(float(v), 2) for v in free["line"]]
     at_ten = distances.index(10.0)
-    row = int(np.argmin(np.abs(ahead - MAP_FLOOR_FROM_M)))
-    row_values = np.asarray(ground["map"][row * cols:(row + 1) * cols], dtype=float)
-    width = (_widest_run(row_values >= float(row_values.max()) - WIDTH_DROP_DB)
-             * float(side[1] - side[0]))
+    width_along = np.linspace(-float(extent[1]) / 2.0, float(extent[1]) / 2.0,
+                              int(points["n_width"]))
+    width, limited = _crossing_width(ground["width"], width_along, WIDTH_DROP_DB)
     drive = drive_voltage(params)
     where = (f"10 m ahead, ear height {EAR_HEIGHT_M:.1f} m, "
-             f"{float(frequency):.0f} Hz, {drive:.2f} V")
+             f"{event_hz:.0f} Hz, {drive:.2f} V")
     figures = [
         {"label": f"Level, {case_text('ground')}, {where}",
          "value": f"{ground_db[at_ten]:.0f} dB"},
         {"label": f"Ground against free-standing, {where}",
          "value": f"{ground_db[at_ten] - free_db[at_ten]:+.1f} dB"},
         {"label": f"Width {WIDTH_DROP_DB:.0f} dB down, {case_text('ground')}, "
-                  f"{where}", "value": f"{width:.0f} m"},
+                  f"{where}",
+         "value": (f"> {width:.0f} m" if limited else f"{width:.0f} m")},
     ]
     return {
         "available": True,
         "badge": "3-D BEM, not validated",
-        "frequency_hz": float(frequency),
+        "frequency_hz": event_hz,
         "drive_v": drive,
         "ear_height_m": float(EAR_HEIGHT_M),
         "conditions": condition_text(params, case="ground",
                                      ear_height_m=EAR_HEIGHT_M),
         "key": (f"dB SPL at {drive:.2f} V, ear height {EAR_HEIGHT_M:.1f} m, "
-                f"{float(frequency):.0f} Hz"),
+                f"{event_hz:.0f} Hz"),
         "pose": orientation.pose_record(candidate, up_axis),
         "floor_m": round(float(ground_m), 3),
         "shape": [rows, cols],
@@ -343,6 +479,9 @@ def event(params, candidate, *, master=None, frequency: float = EVENT_FREQUENCY_
         "legend": stops,
         "map": {"cells": cells},
         "floor": dance,
+        "width": {"m": round(width, 1), "row_m": float(MAP_FLOOR_FROM_M),
+                  "drop_db": float(WIDTH_DROP_DB), "columns": int(points["n_width"]),
+                  "limited_by": limited},
         "distance": {"distances_m": distances, "ground_db": ground_db,
                      "free_db": free_db,
                      "min_db": round(min(min(ground_db), min(free_db)), 1),
@@ -354,3 +493,60 @@ def event(params, candidate, *, master=None, frequency: float = EVENT_FREQUENCY_
         "n_elements": ground["n_elements"],
         "max_edge_over_lambda": ground["max_edge_over_lambda"],
     }
+
+
+def stage_points(params, candidate, *, up_axis=None, floor: float = None,
+                 shape=MOUTH_GRID, radius: float = ARC_RADIUS_M,
+                 n_arc: int = ARC_POINTS, map_shape=MAP_SHAPE,
+                 map_extent=MAP_EXTENT_M, body=None) -> dict:
+    """Every point the 3-D stage evaluates, and the one body mesh it builds.
+
+    The field map and the sound at the event are read off the same two solves
+    (ground and free-standing) instead of eight extra ones, and the body mesh is
+    built once (Phase 3 review, should-fix 9).  The plan is passed to ``solve``
+    as ``observation_points`` and to the two block builders.
+    """
+    up_axis = orientation.up_axis_for(params) if up_axis is None else up_axis
+    if body is None:
+        from ..manufacturing.meshbuild import exterior_body_mesh
+
+        posed = orientation.playing_candidate(candidate, up_axis)
+        body = exterior_body_mesh(posed, acoustic_wall_mm=80.0, k=4, stride=2)
+    if floor is None:
+        floor = ground_height(candidate, up_axis, body=body)
+    field = _field_point_set(candidate, shape=shape, radius=radius, n_arc=n_arc,
+                             up_axis=up_axis)
+    event = _event_point_set(candidate, up_axis=up_axis, floor=float(floor),
+                             shape=map_shape, extent=map_extent)
+    event["offset"] = field["count"]
+    return {"body": body, "floor": float(floor), "up_axis": up_axis,
+            "field": field, "event": event,
+            "points": np.vstack([field["points"], event["points"]])}
+
+
+def event(params, candidate, *, master=None, frequency: float = EVENT_FREQUENCY_HZ,
+          shape=MAP_SHAPE, extent=MAP_EXTENT_M) -> dict:
+    """The sound at the event (3.11): one map from above, two cases, one frequency.
+
+    The stage reads this block off its own band solve (``stage_points``); this
+    wrapper is for a caller that needs the event alone and starts its own solves.
+    """
+    from .solvers import registry
+
+    up_axis = orientation.up_axis_for(params)
+    floor = ground_height(candidate, up_axis)
+    event_points = _event_point_set(candidate, up_axis=up_axis, floor=floor,
+                                    shape=shape, extent=extent)
+    runs = {}
+    for case in ("ground", "free"):
+        run, skipped = registry.solve(params, master=master, candidate=candidate,
+                                      frequencies=[float(frequency)],
+                                      ground=(case == "ground"),
+                                      observation_points=event_points["points"])
+        if run is None:
+            return {"available": False, "badge": "3-D BEM, not validated",
+                    "reason": skipped.get("reason"), "detail": skipped.get("detail")}
+        runs[case] = run
+    plan = {"event": event_points, "floor": float(floor), "up_axis": up_axis}
+    return event_block(params, candidate, runs["ground"], runs["free"], plan=plan,
+                       frequency=float(frequency))

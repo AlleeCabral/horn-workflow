@@ -120,6 +120,37 @@ def test_validation_rules():
     assert validate_values({"transport_orientation": None}).ok
 
 
+def test_the_dance_floor_is_two_positive_numbers():
+    """A strict pair: two finite positive numbers, nothing a string could stand in for."""
+    assert validate_values({"dance_floor_m": [12.0, 6.0]}).ok
+    assert validate_values({"dance_floor_m": (10, 8)}).ok
+    for bad in ("10x8", "10", ["10", "8"], [12.0], [12.0, 6.0, 2.0],
+                [12.0, -6.0], [0.0, 6.0], [True, 6.0], 10.0):
+        out = validate_values({"dance_floor_m": bad})
+        assert not out.ok and "dance_floor_m" in out.errors, bad
+
+
+def test_the_dance_floor_survives_freezing_and_reaches_the_definition(project):
+    from hornflow import config
+
+    proj, _ = project
+    out = _store(project).freeze({**ANSWERS, "dance_floor_m": [12, 6]},
+                                 now="2026-10-04T00:00:00+00:00")
+    assert out["ok"] is True, out
+    params = config.load(proj / out["definition"])
+    assert params.raw["brief"]["dance_floor_m"] == [12.0, 6.0]
+    assert params.raw["brief"]["applied"]["brief.dance_floor_m"] == [12.0, 6.0]
+
+
+def test_the_workflow_brief_offers_the_dance_floor_as_an_optional_pair(project):
+    view = _actions(project).view()
+    fields = {f["key"]: f for q in view["questions"] for f in q["fields"]}
+    assert "dance_floor_m" in fields
+    assert fields["dance_floor_m"]["type"] == "pair"
+    assert fields["dance_floor_m"]["required"] is False
+    assert fields["dance_floor_m"]["label"] == "Dance floor size"
+
+
 def test_freeze_writes_a_definition_the_pipeline_can_load(project):
     from hornflow import config
 

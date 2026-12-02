@@ -485,7 +485,10 @@ class Pipeline:
         record = {"status": "skipped", "reason": "not requested",
                   "install": registry.INSTALL_HINT}
         if requested:
-            cases, skipped = self._solve_three_d(registry)
+            from ..physics import field_map
+
+            plan = field_map.stage_points(self.params, self.chosen_fold)
+            cases, skipped, plan = self._solve_three_d(registry, plan)
             if not cases:
                 record = skipped
             else:
@@ -505,8 +508,9 @@ class Pipeline:
                                     for name, run in cases.items()},
                           "comparison": self._ground_comparison(
                               cases["free"], ground)}
-                self.state.validation["field"] = self._field_block()
-                self.state.validation["event"] = self._event_block()
+                self.state.validation["field"] = self._field_block(ground, plan)
+                self.state.validation["event"] = self._event_block(
+                    cases["ground"], cases["free"], plan)
         self.state.validation["three_d"] = record
         self.log.log(Stage.THREE_DIMENSIONAL_VERIFICATION.value, record["status"],
                      severity="warning" if record["status"] == "skipped" else "info",
@@ -515,43 +519,56 @@ class Pipeline:
                                 self._rel(info["files"].get("manifest", ""))])
         return "passed" if record["status"] == "passed" else "skipped"
 
-    def _solve_three_d(self, registry) -> tuple:
-        """The two 3.8 cases on one body mesh: ground (the reference) and free-standing.
+    def _solve_three_d(self, registry, plan) -> tuple:
+        """The two 3.8 cases on one body mesh: ground (the reference) and free.
 
-        A skipped solver records the registry's reason once and runs neither case:
+        Both solves carry every point the 3.10 map and the 3.11 event read
+        (``field_map.stage_points``) and share the one body mesh in the plan, so
+        the stage costs two solves, not ten (Phase 3 review, should-fix 9).  A
+        skipped solver records the registry's reason once and runs neither case:
         half a comparison would read as the answer.
         """
         cases: dict = {}
         skipped = None
         for ground in (False, True):
             run, skip = registry.solve(self.params, master=self.master,
-                                       candidate=self.chosen_fold, ground=ground)
+                                       candidate=self.chosen_fold, ground=ground,
+                                       observation_points=plan["points"],
+                                       body=plan["body"])
             if run is None:
                 skipped = skip
                 break
             cases["ground" if ground else "free"] = run
         if len(cases) != 2:
-            return {}, skipped
+            return {}, skipped, plan
         for run in cases.values():
-            self.state.simulation_runs.append(run.to_dict())
+            summary = run.to_dict()
+            # The per-point field is recorded once, in validation["field"] and
+            # ["event"]; 382 points x 24 frequencies in state.json would be about
+            # 0.7 MB per case and nothing reads it there.
+            summary.pop("p_obs", None)
+            self.state.simulation_runs.append(summary)
         # The 3-D cases stay out of ``self.runs``: the excursion gate and the DSP
         # recommendation read that mapping and require one frequency grid across
         # it (gates.py), while these two are the 24-point band grid.  The design's
         # gated curve therefore stays the 1-D model's, and the 3-D evidence
         # reaches the user through the record, the report and the app's block.
-        return cases, None
+        return cases, None, plan
 
-    def _field_block(self) -> dict:
-        """The 3.10 field map: the mouth grid and the two arcs, one solve per frequency."""
+    def _field_block(self, ground, plan) -> dict:
+        """The 3.10 field map, read off the band solve: six of its own rows."""
         from ..physics import field_map
 
-        return field_map.evaluate(self.params, self.chosen_fold, master=self.master)
+        rows = field_map.polar_rows(getattr(ground, "frequency_hz", []))
+        return field_map.field_block(self.params, self.chosen_fold, ground,
+                                     plan=plan, rows=rows)
 
-    def _event_block(self) -> dict:
-        """The 3.11 sound at the event: the map above, the distance line, two cases."""
+    def _event_block(self, ground, free, plan) -> dict:
+        """The 3.11 sound at the event, read off the same two solves."""
         from ..physics import field_map
 
-        return field_map.event(self.params, self.chosen_fold, master=self.master)
+        return field_map.event_block(self.params, self.chosen_fold, ground, free,
+                                     plan=plan)
 
     @staticmethod
     def _run_summary(run) -> dict:

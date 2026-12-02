@@ -323,6 +323,29 @@ def test_visible_field_text_is_the_human_label_and_the_key_is_only_a_tooltip():
     assert "text: f.key" not in js
 
 
+def test_the_pair_field_is_one_text_control_that_sends_two_numbers():
+    """The dance floor is one control; the model still decides what a pair is."""
+    js = JS.read_text(encoding="utf-8")
+    assert "f.type === 'pair'" in js
+    assert "pairText(current)" in js
+    assert "setField(f.key, pairParse(control.value), false)" in js
+
+
+def test_the_live_page_offers_the_dance_floor_as_one_pair_input(project,
+                                                               live_server_factory):
+    """Live host, real browser: the field is one text control, not two numbers."""
+    _skip_without_browser()
+    from conftest import _actions
+
+    live = live_server_factory(_actions(project))
+    dom = _dump_dom(live.base + "/?tab=workflow", budget=8000, width=1280)
+    assert "Dance floor size" in dom
+    m = re.search(r'<input[^>]*id="f-dance_floor_m"[^>]*>', dom)
+    assert m is not None, "the dance floor field has no input on the live page"
+    assert 'type="text"' in m.group(0)
+    assert 'placeholder="10, 8"' in m.group(0)
+
+
 def test_layout_is_bounded_to_two_columns_and_cannot_overflow():
     css = CSS.read_text(encoding="utf-8")
     assert "#pane-workflow { padding: 14px 16px 40px; overflow-x: hidden; }" in css

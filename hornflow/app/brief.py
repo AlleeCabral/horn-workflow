@@ -36,6 +36,7 @@ GENERATED_DIR = "generated"
 #  the field rules - one table, used by save-draft and by freeze
 # --------------------------------------------------------------------------- #
 # kind: "number" (with an inclusive range) or "enum" (closed list) or "text"
+# or "pair" (two finite numbers in the range, e.g. a width x depth in metres).
 FIELD_RULES: dict = {
     "deployment": ("text", None),
     "boundary": ("enum", ("free", "wall", "corner")),
@@ -66,6 +67,10 @@ FIELD_RULES: dict = {
     # Which of the fold's own axes is vertical (domain.orientation); absent means
     # "derive it from the fold", which is the D10 assumption.
     "placement.up_axis": ("enum", ("x", "y", "z")),
+    # The floor the event map draws on: width x depth, two positive metres.
+    # strict: a string, a negative or a third number is a field error, never
+    # coerced (Phase 3 review, should-fix 8).
+    "dance_floor_m": ("pair", (0.5, 200.0)),
 }
 
 
@@ -114,6 +119,23 @@ def validate_values(values: dict) -> BriefValidation:
         elif kind == "text":
             if not isinstance(value, (str, int, float)) or str(value).strip() == "":
                 errors[key] = "must be text"
+        elif kind == "pair":
+            lo, hi = spec
+            pair = value if isinstance(value, (list, tuple)) else None
+            if pair is None or len(pair) != 2:
+                errors[key] = "must be two numbers"
+                continue
+            numbers = []
+            for part in pair:
+                if isinstance(part, bool) or not isinstance(part, (int, float)):
+                    numbers = []
+                    break
+                numbers.append(float(part))
+            if not numbers:
+                errors[key] = "must be two numbers, not text"
+                continue
+            if not all(math.isfinite(n) and lo <= n <= hi for n in numbers):
+                errors[key] = f"both must be between {lo:g} and {hi:g}"
 
     f_lo, f_hi = values.get("f_min_hz"), values.get("f_max_hz")
     if f_lo not in (None, "") and f_hi not in (None, ""):
@@ -445,6 +467,11 @@ class BriefStore:
             setp("simulation.half_space", b in ("wall", "corner"))
             applied["simulation.half_space.from_boundary"] = b
         self._driver_block(raw, values, warnings, applied)
+        dance = values.get("dance_floor_m")
+        sizes = ([float(v) for v in dance]
+                 if isinstance(dance, (list, tuple)) and len(dance) == 2 else None)
+        if sizes is not None:
+            applied["brief.dance_floor_m"] = sizes
 
         slug = slugify(values.get("deployment") or values.get("model")
                        or (raw.get("meta") or {}).get("project") or "brief")
@@ -463,6 +490,8 @@ class BriefStore:
             "applied": applied, "warnings": warnings,
             "limits": self.limits(values),
         }
+        if sizes is not None:
+            raw["brief"]["dance_floor_m"] = sizes
 
         # Write, then PROVE the pipeline can load it, then keep it.
         self.generated.mkdir(parents=True, exist_ok=True)

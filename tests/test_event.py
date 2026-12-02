@@ -53,11 +53,25 @@ def test_the_floor_size_comes_from_the_brief_with_a_default():
     assert field_map.dance_floor(brief) == (12.0, 6.0)
 
 
+def test_the_floor_size_is_a_strict_pair_or_the_default():
+    """Strings and negatives are not a size: the model falls back, never coerces."""
+    for bad in ({"dance_floor_m": ["12", "6"]}, {"dance_floor_m": [12.0, -6.0]},
+                {"dance_floor_m": "10x8"}, {"dance_floor_m": [12.0]},
+                {"dance_floor_m": [12.0, 6.0, 2.0]}, {"dance_floor_m": None}):
+        params = SimpleNamespace(raw={"brief": dict(bad)})
+        assert field_map.dance_floor(params) == field_map.DANCE_FLOOR_M, bad
+
+
 class _Run:
-    def __init__(self, spl_db):
+    def __init__(self, spl_db, frequencies=None):
         self.p_obs = np.array([[field_map.P_REF * 10.0 ** (v / 20.0) for v in spl_db]])
+        self.frequency_hz = np.asarray(
+            frequencies if frequencies is not None else [float(field_map.EVENT_FREQUENCY_HZ)],
+            dtype=float)
         self.n_elements = 2848
         self.max_edge_over_lambda = 0.35
+        self.mesh_sha256 = "0" * 64
+        self.solver = "bempp-cl"
 
 
 def _solve(spl_by_case):
@@ -65,7 +79,7 @@ def _solve(spl_by_case):
              observation_points=None, **_kw):
         values = spl_by_case["ground" if ground else "free"]
         assert len(values) == len(observation_points)
-        return _Run(values), None
+        return _Run(values, frequencies), None
 
     return fake
 
@@ -75,7 +89,8 @@ def test_the_event_derives_cells_figures_and_the_floor(monkeypatch):
     params, master, candidate = _candidate()
     grid_n = len(field_map.map_points(candidate))
     line_n = len(field_map.distance_points(candidate))
-    points = grid_n + line_n
+    width_n = len(field_map.width_points(candidate))
+    points = grid_n + line_n + width_n
     quiet, loud = 100.0, 112.0
     ground = [quiet] * points
     free = [quiet - 2.0] * points
@@ -87,6 +102,9 @@ def test_the_event_derives_cells_figures_and_the_floor(monkeypatch):
     for i, d in enumerate(field_map.DISTANCES_M):
         ground[grid_n + i] = 100.0 + 10.0 * np.log10(1.0 / d)
         free[grid_n + i] = 100.0 + 10.0 * np.log10(1.0 / d) - 2.0
+    row_start = grid_n + line_n
+    for i in range(width_n):
+        ground[row_start + i] = loud if abs(i - width_n // 2) <= 4 else quiet
     monkeypatch.setattr(registry, "solve",
                         _solve({"ground": ground, "free": free}))
     out = field_map.event(params, candidate, master=master)
@@ -107,11 +125,52 @@ def test_the_event_derives_cells_figures_and_the_floor(monkeypatch):
     assert len(out["distance"]["ground_db"]) == len(field_map.DISTANCES_M)
 
 
+def test_the_width_is_interpolated_on_a_row_at_exactly_ten_metres(monkeypatch):
+    """The 3 dB-down width comes from the two crossings on a 10 m row, not cells."""
+    params, master, candidate = _candidate()
+    floor = field_map.ground_height(candidate)
+    grid = field_map.map_points(candidate, floor=floor)
+    line = field_map.distance_points(candidate, floor=floor)
+    row = field_map.width_points(candidate, floor=floor)
+    points = np.vstack([grid, line, row])
+    centre, axis, width_axis, _up = field_map._frame(candidate)
+    assert np.allclose((row - centre) @ axis, field_map.MAP_FLOOR_FROM_M, atol=1e-9)
+    across = (row - centre) @ width_axis
+    ground = [100.0] * len(points)
+    ground[len(grid) + len(line):] = 110.0 - 10.0 * np.abs(across) / 5.0
+    free = [98.0] * len(points)
+    monkeypatch.setattr(registry, "solve",
+                        _solve({"ground": ground, "free": free}))
+    out = field_map.event(params, candidate, master=master)
+    # 110 dB at 0 m, 3 dB down at 1.5 m either side: 3.0 m wide
+    assert out["figures"][2]["value"] == "3 m"
+    assert out["width"]["row_m"] == field_map.MAP_FLOOR_FROM_M
+    assert out["width"]["drop_db"] == field_map.WIDTH_DROP_DB
+    assert out["width"]["limited_by"] == []
+
+
+def test_a_width_wider_than_the_map_says_so(monkeypatch):
+    """No crossing inside the map: the report names the edge, not a made-up span."""
+    params, master, candidate = _candidate()
+    grid = field_map.map_points(candidate)
+    line = field_map.distance_points(candidate)
+    row = field_map.width_points(candidate)
+    points = np.vstack([grid, line, row])
+    monkeypatch.setattr(registry, "solve",
+                        _solve({"ground": [100.0] * len(points),
+                                "free": [98.0] * len(points)}))
+    out = field_map.event(params, candidate, master=master)
+    assert out["figures"][2]["value"].startswith(">")
+    assert set(out["width"]["limited_by"]) == {"left", "right"}
+
+
 def test_every_event_level_names_its_conditions(monkeypatch):
     """Drive, ear height, frequency and placement on the figures, the key and the
     distance chart's y label (Phase 3 review, blocking 2)."""
     params, master, candidate = _candidate()
-    points = len(field_map.map_points(candidate)) + len(field_map.distance_points(candidate))
+    points = (len(field_map.map_points(candidate))
+              + len(field_map.distance_points(candidate))
+              + len(field_map.width_points(candidate)))
     monkeypatch.setattr(registry, "solve",
                         _solve({"ground": [100.0] * points,
                                 "free": [98.0] * points}))

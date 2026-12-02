@@ -457,6 +457,17 @@ D1 solver check: outside the 2 dB band.
 running. The 24-frequency run therefore costs about eight minutes of solver time
 once the JIT is paid.
 
+**The stage's own runtime once the eight extra solves went (2026-12-02).** The stage
+now builds one body mesh and one observation array (77 mouth points, the two 37-point
+arcs, the 13 x 17 map, nine distances and the 121-point row at 10 m) and passes all of
+it to the two band solves; the field map draws six of the band's own rows and the event
+takes the row nearest 80 Hz (77.95 Hz on the 60 to 200 Hz band). The whole pipeline on
+the JBL U fold took **296.9 s**, of which the 3-D stage was **295.4 s** and **48 solves**
+(24 frequencies x ground and free-standing). It was 56 solves before: the six field-map
+solves and the two event solves are gone, and the ground/free comparison is unchanged
+(+6.95 dB mean at the mic, worst 10.08 dB). A 0.7 MB per-point field stays out of
+`state.json`; it is recorded once, in `validation["field"]` and `validation["event"]`.
+
 **Result: outside the band, and the check is not closed.** Worst difference 15.5 dB
 on the throat impedance, 11.9 dB on the SPL and 9.3 dB on the excursion. Both
 negative controls are rejected, so the machinery discriminates and the disagreement

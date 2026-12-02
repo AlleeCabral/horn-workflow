@@ -153,9 +153,9 @@ def test_optional_blank_does_not_block_completion():
     assert "max_external_volume_m3" not in env["blocked_by"]
     assert set(env["blocked_by"]) == {"max_width_mm", "max_height_mm",
                                       "max_mass_kg"}
-    # 20 required of 22 declared fields: exactly the two optional ones drop out
+    # 20 required of 23 declared fields: exactly the three optional ones drop out
     assert view["completion"]["required_fields_total"] == 20
-    assert sum(len(q["fields"]) for q in view["questions"]) == 22
+    assert sum(len(q["fields"]) for q in view["questions"]) == 23
 
 
 def test_next_required_field_is_the_first_blocker_with_a_label():

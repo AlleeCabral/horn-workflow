@@ -82,6 +82,98 @@ def test_the_legend_is_the_models_own_scale():
     assert len(block["polar"]["horizontal"]["series"]) == 3
 
 
+class _Run:
+    def __init__(self, spl_db, frequencies=None):
+        self.p_obs = np.array([[field_map.P_REF * 10.0 ** (v / 20.0) for v in row]
+                               for row in spl_db], dtype=complex)
+        self.frequency_hz = np.asarray(
+            frequencies if frequencies is not None else [100.0] * len(spl_db),
+            dtype=float)
+        self.solver = "bempp-cl"
+        self.n_elements = 2848
+        self.max_edge_over_lambda = 0.35
+        self.mesh_sha256 = "0" * 64
+
+
+def _solve_rows(spl_by_frequency):
+    def fake(params, *, master=None, candidate=None, frequencies=None, ground=False,
+             observation_points=None, **_kw):
+        assert len(spl_by_frequency) == len(frequencies)
+        return _Run(spl_by_frequency, frequencies), None
+
+    return fake
+
+
+def test_the_key_the_legend_and_the_glb_share_the_shown_frequencys_scale(monkeypatch):
+    """One scale, from the model, at the frequency the map shows (should-fix 4)."""
+    from hornflow.physics.solvers import registry
+
+    params, master, candidate = _candidate()
+    quiet = [100.0] * (77 + 37 + 37)
+    shown = [100.0 + 10.0 * i / 76.0 for i in range(77)] + [100.0] * 74
+    loud = [130.0] * (77 + 74)
+    monkeypatch.setattr(registry, "solve",
+                        _solve_rows([quiet, shown, loud]))
+    out = field_map.evaluate(params, candidate, master=master,
+                             frequencies=[63.0, 100.0, 200.0])
+    assert out["available"] is True
+    assert out["frequency_hz"] == 100.0
+    assert out["scale"] == {"frequency_hz": 100.0, "min_db": 100.0, "max_db": 110.0}
+    assert "100 Hz" in out["key"] and "2.83 V" in out["key"]
+    block = V.build_view({"validation": {"field": out}}, now=FIXED_NOW)["field"]
+    assert block["legend"][0]["label"] == "110+ dB"
+    assert block["legend"][-1]["db"] == pytest.approx(100.0)
+    part = viz_export.field_part(candidate, out)
+    colours = np.asarray(part["colors"], dtype=float)
+    assert float(colours[:, 0].max()) == pytest.approx(0.95, abs=1e-6)
+    assert float(colours[:, 0].min()) == pytest.approx(0.11, abs=1e-6)
+
+
+def test_the_mouth_plane_label_does_not_claim_the_arc_radius(monkeypatch):
+    """The mouth grid is the plane itself; only the arcs are 3 m out (should-fix 4)."""
+    from hornflow.physics.solvers import registry
+
+    params, master, candidate = _candidate()
+    monkeypatch.setattr(registry, "solve",
+                        _solve_rows([[100.0] * (77 + 74)] * 2))
+    out = field_map.evaluate(params, candidate, master=master,
+                             frequencies=[100.0, 124.0])
+    block = V.build_view({"validation": {"field": out}}, now=FIXED_NOW)["field"]
+    assert "at 3 m" not in block["label"]
+    assert "mouth plane" in block["label"]
+    assert "at 3 m" in block["note"]
+
+
+def test_ground_polar_points_below_the_floor_are_dropped(monkeypatch):
+    """A 3 m arc reaches under the floor; the ground case drops those points."""
+    from hornflow.physics.solvers import registry
+
+    params, master, candidate = _candidate()
+    floor = field_map.ground_height(candidate)
+    monkeypatch.setattr(registry, "solve",
+                        _solve_rows([[100.0] * (77 + 74)], ))
+    out = field_map.evaluate(params, candidate, master=master,
+                             case="ground", frequencies=[100.0])
+    total_below = 0
+    for plane in ("horizontal", "vertical"):
+        points = field_map.arc_points(candidate, plane=plane)
+        below = [i for i, p in enumerate(points)
+                 if float(p[0]) < floor - 1e-9]
+        total_below += len(below)
+        row = out[plane][0]
+        assert [i for i, v in enumerate(row) if v is None] == below, plane
+    assert total_below > 0          # the vertical arc reaches under the floor
+    free = field_map.evaluate(params, candidate, master=master,
+                              case="free", frequencies=[100.0])
+    assert all(v is not None for plane in ("horizontal", "vertical")
+               for v in free[plane][0])
+    block = V.build_view({"validation": {"field": out}}, now=FIXED_NOW)["field"]
+    bands = [v for key in ("horizontal", "vertical")
+             for row in out[key] for v in row if v is not None]
+    assert block["polar"]["min_db"] == pytest.approx(min(bands), abs=0.1)
+    assert block["polar"]["max_db"] == pytest.approx(max(bands), abs=0.1)
+
+
 def test_no_field_block_without_a_solved_field():
     block = V.build_view({}, now=FIXED_NOW)["field"]
     assert block["available"] is False and block["legend"] == []

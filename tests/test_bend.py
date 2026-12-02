@@ -192,8 +192,8 @@ def test_the_run_3d_check_button_is_the_models_and_names_its_price(tmp_path):
     button = live["bend"]["run_3d"]
     assert button["label"] == "Run 3-D check"
     assert button["enabled"] is True and button["reason"] == ""
-    assert "minutes" in button["expected"] and "24 frequencies" in button["expected"]
-    assert "661.6 s" in button["why"]
+    assert "minutes" in button["expected"] and "48 solves" in button["expected"]
+    assert "295.4 s" in button["why"]
     static = V.build_view(state, now="2026-12-01T00:00:00+00:00", host="static")
     assert static["bend"]["run_3d"]["enabled"] is False
     assert "static copy" in static["bend"]["run_3d"]["reason"]
