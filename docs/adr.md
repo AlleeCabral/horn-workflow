@@ -788,6 +788,51 @@ Both pipe levels are inside the 3 percent band on one commit, each number from i
 
 0, 25, 50, 75 and 100 percent within 2.1 percent of the area law. The outer ring sits
 outside the inner one at every station (0.018 to 0.083 m at the throat), so the 80 mm
+
+The **D1 model check** is the other half of the gate: the 3-D throat impedance against the 1-D
+value of the same design, free-standing, on the 24 reference frequencies, within 3 dB at every one.
+It ran as run 46970203804 on `734232a`, 5 152 elements (the harness's `sides=4`, the level
+ADR-0018's model check is stated on), 5 152 DP0 unknowns, dense LU:
+
+| frequency | 3-D against 1-D | source | commit |
+|---|---|---|---|
+| 60.000 | -0.72 dB | run 46970203804 | 734232a |
+| 63.224 | -0.46 dB | run 46970203804 | 734232a |
+| 66.622 | -0.06 dB | run 46970203804 | 734232a |
+| 70.203 | +0.59 dB | run 46970203804 | 734232a |
+| 73.975 | +1.58 dB | run 46970203804 | 734232a |
+| 77.951 | +2.35 dB | run 46970203804 | 734232a |
+| 82.140 | +0.60 dB | run 46970203804 | 734232a |
+| 86.554 | -2.98 dB | run 46970203804 | 734232a |
+| 91.206 | **-5.59 dB** | run 46970203804 | 734232a |
+| 96.107 | **-6.36 dB** | run 46970203804 | 734232a |
+| 101.272 | **-5.54 dB** | run 46970203804 | 734232a |
+| 106.715 | **-4.22 dB** | run 46970203804 | 734232a |
+| 112.450 | **-3.02 dB** | run 46970203804 | 734232a |
+| 118.493 | -2.05 dB | run 46970203804 | 734232a |
+| 124.861 | -1.19 dB | run 46970203804 | 734232a |
+| 131.571 | -0.36 dB | run 46970203804 | 734232a |
+| 138.641 | +0.36 dB | run 46970203804 | 734232a |
+| 146.092 | +0.64 dB | run 46970203804 | 734232a |
+| 153.943 | +0.22 dB | run 46970203804 | 734232a |
+| 162.216 | -0.64 dB | run 46970203804 | 734232a |
+| 170.934 | -1.58 dB | run 46970203804 | 734232a |
+| 180.120 | -2.33 dB | run 46970203804 | 734232a |
+| 189.800 | -2.73 dB | run 46970203804 | 734232a |
+| 200.000 | -2.78 dB | run 46970203804 | 734232a |
+
+19 of the 24 frequencies are inside the 3 dB band and **five are not**: 91.206, 96.107, 101.272,
+106.715 and 112.450 Hz, worst -6.36 dB at 96.1 Hz. The 60 Hz row is -0.72 dB, the same number the
+separate convergence run 46935240873 read on the same 5 152-element level, so the two jobs agree on
+the mesh they share. **The D1 model check fails, and the badge does not move.**
+
+Two candidate causes are already on this record and neither is decided here: the convergence trend
+measured on 2026-12-02 (-0.72, -0.59, -0.28 dB at 5 152, 10 304 and 20 608 elements) says the
+mesh is a candidate, and the interior-eigenvalue behaviour ADR-0018 named for the single-layer
+formulation near 100 Hz is the other, which is why the five failures sit in that band. The 3 dB
+tolerance is unchanged, no frequency is set aside, and HORN-142 stays open, parked, with every 3-D
+number on the badge "3-D BEM, not validated".
+
 acoustic wall is added outward and the bore is unchanged.
 
 **The D1 amendment (owner, 2026-12-01).** The solver check no longer asks AKABAK for a
