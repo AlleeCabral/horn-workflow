@@ -746,6 +746,31 @@ the open end; that is the first thing to test.
 
 **Geometry sanity of the headless body, 5 104 elements.** Throat patch 0.053093 m2
 against St 0.05309, mouth opening 1.59875 m2 against Sm 1.59875, and the bore sliced at
+
+**The validation matrix, 2026-12-03 (HORN-142).** The 120-minute GitHub limit that stopped the
+2026-12-02 runs is a job setting now, not a property of the measurement: `bem.yml` prints a case
+as a matrix of one-frequency jobs under a 350-minute limit, and one collect job fits, judges, or
+refuses. The collect refuses a missing point (and names the frequencies), a point that names no
+commit, points measured on different commits, and a |Z| maximum that sits on the sweep edge. Every
+number below is a `summary.json` from the run it names, on the commit it names, and the
+per-frequency table in the artifact carries the DP0 unknown count and the linear method of each
+solve.
+
+The pipe oracle, 52 to 56 Hz at 0.25 Hz, 20 x 32 mesh (2 600 DP0 unknowns, dense LU), run
+46964038794 on `fecaef1`. The parabola through 54.5, 54.75 and 55 Hz puts the peak on **54.69 Hz**,
++1.35 percent against 53.96 Hz and inside the 3 percent band:
+
+| frequency | 52 | 52.25 | 52.5 | 52.75 | 53 | 53.25 | 53.5 | 53.75 |
+|---|---|---|---|---|---|---|---|---|
+| \|Z\| Pa s/m3 | 79 015 | 87 230 | 97 336 | 110 072 | 126 613 | 148 958 | 180 789 | 229 681 |
+
+| frequency | 54 | 54.25 | 54.5 | 54.75 | 55 | 55.25 | 55.5 | 55.75 | 56 |
+|---|---|---|---|---|---|---|---|---|---|
+| \|Z\| Pa s/m3 | 313 951 | 490 254 | 1 000 354 | 1 230 245 | 563 865 | 343 923 | 245 510 | 190 492 | 155 489 |
+
+The magnitudes at 52, 53, 54, 55 and 56 Hz are the laptop's own from `bb6e2ca` to the last digit,
+so the runner reproduces the laptop and the peak is a property of the mesh, not of the machine.
+
 0, 25, 50, 75 and 100 percent within 2.1 percent of the area law. The outer ring sits
 outside the inner one at every station (0.018 to 0.083 m at the throat), so the 80 mm
 acoustic wall is added outward and the bore is unchanged.
