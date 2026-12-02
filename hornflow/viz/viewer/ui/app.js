@@ -237,6 +237,10 @@
   // that drive the run-change path): the page never mutates the view anywhere
   // else (HORN-65).
   window.HornflowApplyView = function (next) { applyView(next); };
+  // A module that starts a run (the Viewer's Run 3-D check) needs the same
+  // progress poll the Start run button uses, so it is exposed once here rather
+  // than reimplemented in the page.
+  window.HornflowPoll = function (force) { return poll(force); };
   function viewerOnly() {
     tabButtons.forEach(function (b) {
       if (b.getAttribute('data-pane') !== 'viewer') b.parentNode.removeChild(b);

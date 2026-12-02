@@ -60,6 +60,12 @@ FIELD_RULES: dict = {
     "max_external_volume_m3": ("number", (0.001, 100.0)),
     "max_mass_kg": ("number", (0.1, 2000.0)),
     "method": ("enum", ("print", "plywood", "either")),
+    # The 3-D stage is a choice, not a default: it costs minutes per run.
+    # "yes" is what the app's Run 3-D check button and the CLI's --run-3d set.
+    "run_3d": ("enum", ("yes", "no")),
+    # Which of the fold's own axes is vertical (domain.orientation); absent means
+    # "derive it from the fold", which is the D10 assumption.
+    "placement.up_axis": ("enum", ("x", "y", "z")),
 }
 
 
@@ -338,6 +344,12 @@ class BriefStore:
             # D6: the depth budget bounds the outside of the finished horn; it is
             # not the path length (HORN-41).
             out["max_outside_depth_mm"] = float(depth)
+        run_3d = values.get("run_3d")
+        if run_3d not in (None, ""):
+            out["run_3d"] = str(run_3d).strip().lower() == "yes"
+        up_axis = values.get("placement.up_axis")
+        if up_axis not in (None, ""):
+            out["up_axis"] = str(up_axis).strip().lower()
         return out
 
     def _driver_block(self, raw: dict, values: dict, warnings: list, applied: dict):

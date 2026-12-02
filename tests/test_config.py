@@ -155,6 +155,28 @@ def test_cli_returns_1_when_a_stage_did_not_pass(tmp_path, monkeypatch, capsys):
     assert "blocked  physical_feasibility" in out
 
 
+def test_the_cli_run_3d_flag_asks_for_the_3d_stage(tmp_path, monkeypatch, capsys):
+    """`--run-3d` is the CLI's form of the app's Run 3-D check button.
+
+    It is a limit like the others, so the pipeline's stage 10 reads it; without
+    the flag the stage stays "not requested" and no minutes are spent.
+    """
+    summary = {"run_id": "r", "best_folded": "u_fold", "best_overall": "folded_horn",
+               "n_fold_candidates": 1, "report": "report.md", "viewer": "viewer.html",
+               "stages": {}}
+    seen = {}
+
+    def fake(definition, out_root=None, limits=None, progress=None):
+        seen.update(limits=dict(limits or {}))
+        return summary
+
+    monkeypatch.setattr(cli, "run_pipeline", fake)
+    assert cli.main([str(tmp_path / "definition.yaml"), "--run-3d", "--quiet"]) == 0
+    assert seen["limits"]["run_3d"] is True
+    assert cli.main([str(tmp_path / "definition.yaml"), "--quiet"]) == 0
+    assert "run_3d" not in seen["limits"]
+
+
 # -------------------------------------------------------------------- the advise
 def test_advised_candidates_are_simulated_as_exponential():
     """The closed form is exponential-only, so the simulation must be too (P10)."""

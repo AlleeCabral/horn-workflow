@@ -192,6 +192,12 @@
     var kids = [el('span', { class: 'chart-title', text: g.label || '' }),
                 el('span', { class: 'chip ' + (g.badge_class || 'attention'),
                              text: g.badge || '' })];
+    // Every 3-D level names its conditions: drive voltage, distance and ground
+    // against free-standing, from `view.ground.conditions` (review, blocking 2).
+    if (g.conditions) {
+      kids.push(el('div', { class: 'muted block-conditions', 'data-ground': 'conditions',
+                            text: g.conditions }));
+    }
     (g.cases || []).forEach(function (c) {
       kids.push(el('div', { class: 'muted', 'data-ground-case': c.key,
                             text: c.what + ': ' + (c.mesh || '') }));
@@ -220,9 +226,22 @@
       el('span', { class: 'chart-title', text: f.label || '' }),
       el('span', { class: 'chip ' + (f.badge_class || 'attention'), text: f.badge || '' }),
       legend]);
+    // The conditions and the key: what the colours mean and under what drive,
+    // distance and placement they were solved (review, blocking 2).
+    if (f.key) {
+      box.appendChild(el('div', { class: 'muted', 'data-field': 'key', text: f.key }));
+    }
+    if (f.conditions) {
+      box.appendChild(el('div', { class: 'muted block-conditions', 'data-field': 'conditions',
+                                  text: f.conditions }));
+    }
     if (f.polar) {
       box.appendChild(el('div', { class: 'muted', 'data-field': 'polar-legend',
                                   text: f.polar.legend || '' }));
+      if (f.polar.condition) {
+        box.appendChild(el('div', { class: 'muted', 'data-polar': 'conditions',
+                                    text: f.polar.condition }));
+      }
       [['horizontal', f.polar.horizontal], ['vertical', f.polar.vertical]]
         .forEach(function (row) {
           var cell = el('div', { class: 'polar-cell', 'data-polar': row[0] }, [
@@ -233,7 +252,8 @@
               series: (row[1] || {}).series || [],
               min_db: f.polar.min_db, max_db: f.polar.max_db,
               label: ((row[1] || {}).title || row[0]) + ' coverage, ' +
-                     (f.polar.legend || '')});
+                     (f.polar.legend || '') +
+                     (f.polar.condition ? ', ' + f.polar.condition : '')});
           }
           box.appendChild(cell);
         });
@@ -250,6 +270,15 @@
     var box = el('div', { class: 'event-view', 'data-event': 'sound' }, [
       el('span', { class: 'chart-title', text: e.label || '' }),
       el('span', { class: 'chip ' + (e.badge_class || 'attention'), text: e.badge || '' })]);
+    // The key and the conditions of the whole block: drive, ear height, placement
+    // (review, blocking 2).  The figures carry their own.
+    if (e.key) {
+      box.appendChild(el('div', { class: 'muted', 'data-event': 'key', text: e.key }));
+    }
+    if (e.conditions) {
+      box.appendChild(el('div', { class: 'muted block-conditions', 'data-event': 'conditions',
+                                  text: e.conditions }));
+    }
     var legend = el('div', { class: 'heat-key', 'data-event': 'legend' }, []);
     (e.legend || []).forEach(function (s) {
       legend.appendChild(el('span', { class: 'heat-stop' }, [
@@ -266,7 +295,9 @@
       var dist = el('div', { 'data-event': 'distance' }, [
         el('div', { class: 'chart-title', text: e.distance.title || '' })]);
       window.HornflowCharts.line(dist, { x: e.distance.x, series: e.distance.series,
-                                         xLog: true, xLabel: 'm', yLabel: 'dB' });
+                                         xLog: true,
+                                         xLabel: e.distance.x_label || 'm',
+                                         yLabel: e.distance.y_label || 'dB' });
       box.appendChild(dist);
     }
     if (e.polar && window.HornflowCharts && window.HornflowCharts.polar) {
@@ -280,7 +311,9 @@
                                               series: (row[1] || {}).series || [],
                                               min_db: e.polar.min_db,
                                               max_db: e.polar.max_db,
-                                              label: row[0] + ' coverage' });
+                                              label: row[0] + ' coverage' +
+                                                     (e.polar.condition
+                                                       ? ', ' + e.polar.condition : '') });
           polar.appendChild(cell);
         });
       box.appendChild(polar);

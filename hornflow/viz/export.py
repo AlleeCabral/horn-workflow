@@ -18,7 +18,14 @@ def build_scene_parts(candidate, field=None) -> list:
 
     ``field`` (task 3.10) adds the coloured mouth plane: the 3-D field's level at
     a grid of points, as a mesh with per-vertex colours (COLOR_0).
+
+    The scene is drawn in the fold's playing pose (``domain.orientation``), the
+    same pose the solver and the field map use, so the coloured mouth plane lands
+    on the mouth it was solved for.
     """
+    from ..domain import orientation
+
+    candidate = orientation.playing_candidate(candidate)
     parts = []
     cavity = meshbuild.cavity_mesh(candidate, k=4)
     parts.append(gltf.part_mesh(cavity, color=(0.72, 0.76, 0.84, 1.0), name="duct"))

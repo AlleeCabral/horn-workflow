@@ -495,6 +495,8 @@ class Pipeline:
                           "fidelity": ground.fidelity,
                           "formulation": ground.formulation,
                           "radiation_condition": ground.radiation_condition,
+                          "drive_v": float(self.params.simulation.voltage),
+                          "distance_m": float(self.params.simulation.observation_distance),
                           "mesh_sha256": ground.mesh_sha256,
                           "n_elements": ground.n_elements,
                           "max_edge_over_lambda": ground.max_edge_over_lambda,

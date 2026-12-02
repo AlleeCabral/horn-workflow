@@ -180,6 +180,25 @@ def test_the_bend_panel_opens_on_the_runs_own_path(tmp_path):
     assert view["bend"]["bends"] and view["bend"]["presets"]
 
 
+def test_the_run_3d_check_button_is_the_models_and_names_its_price(tmp_path):
+    """The Viewer's button: enabled on a live run, and it says how long it takes.
+
+    The words, the price and the reason are the model's (`view.bend.run_3d`), so
+    the page cannot invent a time or offer a button that cannot run.
+    """
+    summary = run_pipeline(EXAMPLE, out_root=tmp_path / "runs")
+    state = json.loads(Path(summary["run_dir"], "state.json").read_text())
+    live = V.build_view(state, now="2026-12-01T00:00:00+00:00", host="local")
+    button = live["bend"]["run_3d"]
+    assert button["label"] == "Run 3-D check"
+    assert button["enabled"] is True and button["reason"] == ""
+    assert "minutes" in button["expected"] and "24 frequencies" in button["expected"]
+    assert "661.6 s" in button["why"]
+    static = V.build_view(state, now="2026-12-01T00:00:00+00:00", host="static")
+    assert static["bend"]["run_3d"]["enabled"] is False
+    assert "static copy" in static["bend"]["run_3d"]["reason"]
+
+
 def test_an_impossible_path_is_a_failed_check_not_a_400(project):
     """A well-formed path that cannot fit is 200 with a failed check (plan 0.3).
 

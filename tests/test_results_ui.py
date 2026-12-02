@@ -29,6 +29,7 @@ def _view():
         "validation": {
             "three_d": {
                 "status": "passed", "badge": "3-D BEM, not validated",
+                "drive_v": 2.83, "distance_m": 1.0,
                 "cases": {
                     "free": {"n_elements": 2704, "max_edge_over_lambda": 0.19,
                              "radiation_condition": "free-standing, open mouth"},
@@ -49,6 +50,10 @@ def _view():
     state["validation"]["field"] = {
         "available": True, "case": "ground", "badge": "3-D BEM, not validated",
         "frequencies_hz": [63.0, 200.0], "frequency_hz": 63.0, "radius_m": 3.0,
+        "drive_v": 2.83,
+        "conditions": ("standing on the ground, 3 m from the mouth, the mouth grid "
+                       "is on the mouth plane, 2.83 V drive"),
+        "key": "dB SPL at 2.83 V, standing on the ground",
         "angles_deg": [0.0, 120.0, 240.0],
         "mouth": {"shape": [2, 2], "spl_db": [[100.0, 101.0, 102.0, 103.0]] * 2,
                   "min_db": 100.0, "max_db": 110.0},
@@ -66,9 +71,16 @@ def _view():
         "floor": {"row0": 1, "row1": 2, "col0": 0, "col1": 2,
                   "label": "dance floor 10 x 8 m"},
         "distance": {"distances_m": [1.0, 10.0], "ground_db": [120.0, 100.0],
-                     "free_db": [118.0, 98.0], "min_db": 98.0, "max_db": 120.0},
-        "figures": [{"label": "Level 10 m ahead, ear height", "value": "100 dB"},
-                    {"label": "Ground against free-standing at 10 m", "value": "+2.0 dB"}],
+                     "free_db": [118.0, 98.0], "min_db": 98.0, "max_db": 120.0,
+                     "x_label": "m ahead of the mouth",
+                     "y_label": "dB SPL at 2.83 V, ear height 1.6 m"},
+        "drive_v": 2.83, "ear_height_m": 1.6,
+        "conditions": "standing on the ground, ear height 1.6 m, 2.83 V drive",
+        "key": "dB SPL at 2.83 V, ear height 1.6 m, 80 Hz",
+        "figures": [{"label": ("Level, standing on the ground, 10 m ahead, ear height "
+                               "1.6 m, 80 Hz, 2.83 V"), "value": "100 dB"},
+                    {"label": ("Ground against free-standing, 10 m ahead, ear height "
+                               "1.6 m, 80 Hz, 2.83 V"), "value": "+2.0 dB"}],
         "n_elements": 2848, "max_edge_over_lambda": 0.35}
     return V.build_view(state, now=FIXED_NOW)
 
@@ -93,6 +105,24 @@ def test_a_run_without_the_comparison_draws_no_block(tmp_path):
     assert 'data-ground="comparison"' not in dom
 
 
+def test_every_3d_block_prints_its_drive_distance_and_placement(tmp_path):
+    """Phase 3 review, blocking 2: no 3-D level without its conditions.
+
+    Each of the three blocks carries the model's condition line in the DOM, and
+    the distance chart's y label comes from the model too, not from the page.
+    """
+    _skip_without_browser()
+    dom = _dom(_render(tmp_path, _view()), tab="results")
+    assert 'data-ground="conditions"' in dom
+    assert "2.83 V drive" in dom and "1.00 m on the mouth axis" in dom
+    assert 'data-field="conditions"' in dom
+    assert 'data-polar="conditions"' in dom
+    assert "the mouth grid is on the mouth plane" in dom
+    assert 'data-event="conditions"' in dom
+    assert "ear height 1.6 m" in dom
+    assert "dB SPL at 2.83 V, ear height 1.6 m" in dom
+
+
 def test_the_results_tab_prints_the_field_key_and_both_polars(tmp_path):
     """3.10: the key, the badge and two polar plots, all from `view.field`."""
     _skip_without_browser()
@@ -103,7 +133,7 @@ def test_the_results_tab_prints_the_field_key_and_both_polars(tmp_path):
     assert 'data-polar="horizontal"' in dom
     assert 'data-polar="vertical"' in dom
     assert dom.count('class="polar-series"') >= 4          # two curves per plot
-    assert "Colours and curves are the 3-D field" in dom
+    assert "The mouth grid is the mouth plane itself" in dom
     assert "3-D BEM, not validated" in dom
 
 
@@ -119,5 +149,5 @@ def test_the_results_tab_prints_the_sound_at_the_event(tmp_path):
     assert 'data-event="distance"' in dom
     assert dom.count('class="chart"') >= 1          # the distance chart drew
     assert 'data-event="figures"' in dom
-    assert "Ground against free-standing at 10 m" in dom
+    assert "Ground against free-standing, 10 m ahead" in dom
     assert "No event" not in dom

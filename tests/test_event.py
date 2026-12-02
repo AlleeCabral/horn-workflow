@@ -100,11 +100,35 @@ def test_the_event_derives_cells_figures_and_the_floor(monkeypatch):
     assert floor["col0"] < floor["col1"] and floor["row0"] < floor["row1"]
     assert floor["label"] == "dance floor 10 x 8 m"
     labels = [f["label"] for f in out["figures"]]
-    assert labels[0].startswith("Level 10 m ahead")
+    assert labels[0].startswith("Level, standing on the ground, 10 m ahead")
     assert out["figures"][1]["value"].startswith("+")
     width = float(out["figures"][2]["value"].split()[0])
     assert width > 0.0
     assert len(out["distance"]["ground_db"]) == len(field_map.DISTANCES_M)
+
+
+def test_every_event_level_names_its_conditions(monkeypatch):
+    """Drive, ear height, frequency and placement on the figures, the key and the
+    distance chart's y label (Phase 3 review, blocking 2)."""
+    params, master, candidate = _candidate()
+    points = len(field_map.map_points(candidate)) + len(field_map.distance_points(candidate))
+    monkeypatch.setattr(registry, "solve",
+                        _solve({"ground": [100.0] * points,
+                                "free": [98.0] * points}))
+    out = field_map.event(params, candidate, master=master)
+    assert out["drive_v"] == pytest.approx(float(params.simulation.voltage))
+    assert out["ear_height_m"] == pytest.approx(field_map.EAR_HEIGHT_M)
+    assert f"{out['drive_v']:.2f} V drive" in out["conditions"]
+    assert "ear height 1.6 m" in out["conditions"]
+    assert "standing on the ground" in out["conditions"]
+    assert "2.83 V" in out["key"] and "80 Hz" in out["key"]
+    assert "2.83 V" in out["distance"]["y_label"]
+    assert "ear height 1.6 m" in out["distance"]["y_label"]
+    for figure in out["figures"]:
+        assert "2.83 V" in figure["label"], figure
+        assert "ear height 1.6 m" in figure["label"], figure
+        assert "10 m ahead" in figure["label"], figure
+    assert out["pose"]["mouth_axis_horizontal"] is True
 
 
 def test_the_event_view_carries_the_map_the_curves_and_the_figures():
@@ -116,17 +140,28 @@ def test_the_event_view_carries_the_map_the_curves_and_the_figures():
         "floor": {"row0": 0, "row1": 1, "col0": 0, "col1": 1,
                   "label": "dance floor 10 x 8 m"},
         "distance": {"distances_m": [1.0, 10.0], "ground_db": [120.0, 100.0],
-                     "free_db": [118.0, 98.0], "min_db": 98.0, "max_db": 120.0},
-        "figures": [{"label": "Level 10 m ahead, ear height", "value": "100 dB"}],
+                     "free_db": [118.0, 98.0], "min_db": 98.0, "max_db": 120.0,
+                     "x_label": "m ahead of the mouth",
+                     "y_label": "dB SPL at 2.83 V, ear height 1.6 m"},
+        "drive_v": 2.83, "ear_height_m": 1.6,
+        "conditions": "standing on the ground, ear height 1.6 m, 2.83 V drive",
+        "key": "dB SPL at 2.83 V, ear height 1.6 m, 80 Hz",
+        "figures": [{"label": "Level, standing on the ground, 10 m ahead",
+                     "value": "100 dB"}],
         "n_elements": 2848, "max_edge_over_lambda": 0.35}}}
     block = V.build_view(state, now=FIXED_NOW)["event"]
     assert block["available"] is True
-    assert block["label"] == "From above, ear height 1.6 m, 80 Hz"
+    assert block["label"] == ("From above, ear height 1.6 m, 80 Hz, 2.83 V, "
+                              "standing on the ground")
     assert block["badge"] == "3-D BEM, not validated"
     assert block["map"]["cells"][0][0] == "heat-0"
     assert block["distance"]["x"] == [1.0, 10.0]
     assert [s["label"] for s in block["distance"]["series"]] == ["on the ground",
                                                                  "free-standing"]
+    assert block["distance"]["y_label"] == "dB SPL at 2.83 V, ear height 1.6 m"
+    assert block["conditions"] == ("standing on the ground, ear height 1.6 m, "
+                                   "2.83 V drive")
+    assert block["key"].startswith("dB SPL at 2.83 V")
     assert block["figures"][0]["value"] == "100 dB"
     assert block["polar"] is None          # no 3.10 field in this state
 

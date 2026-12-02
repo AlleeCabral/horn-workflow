@@ -146,7 +146,38 @@ def bend_view(state: dict, *, host: str = "static") -> dict:
             "fold_id": chosen.get("fold_id"),
             "family": chosen.get("family"),
             "limits": dict(limits),
+            "run_3d": _run_3d_action(state, host),
             "can_preview": spec is not None and host != "static"}
+
+
+# The 3-D check's price, measured rather than guessed: the JBL U fold on
+# 2026-12-02 ran the whole pipeline in 661.6 s with the 3-D stage (24
+# frequencies, ground and free-standing, then the field map and the event) as
+# most of it.  The button prints this before anyone presses it.
+THREE_D_CHECK_MINUTES = 11
+
+
+def _run_3d_action(state: dict, host: str) -> dict:
+    """The Viewer's Run 3-D check button: the model owns the words and the state.
+
+    It starts a run with ``limits.run_3d`` through the same route and the same
+    run lock as every other run, so a second click while one is in flight is
+    refused by the lock rather than by the page.
+    """
+    run_id = (state.get("run") or {}).get("run_id")
+    live = host != "static"
+    reason = ("" if run_id and live else
+              "a 3-D check belongs to a run: open one first" if live
+              else "this is a static copy: open it through the app to run one")
+    return {"label": "Run 3-D check",
+            "action": "act.run3d",
+            "expected": (f"about {THREE_D_CHECK_MINUTES} minutes: 24 frequencies, "
+                         "ground and free-standing, then the field map and the "
+                         "event"),
+            "why": ("measured on the JBL U fold: the whole pipeline took 661.6 s "
+                    "with the 3-D stage as most of it"),
+            "enabled": bool(run_id) and live,
+            "reason": reason}
 
 
 def _saved_note(state: dict, chosen: dict, metadata: dict) -> dict | None:
