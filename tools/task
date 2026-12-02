@@ -4,15 +4,19 @@
     tools/task doctor [--fix]
     tools/task start HORN-<n> <type> <slug>
     tools/task ship
+    tools/task ci-log <pr>
     tools/task land --batch <pr> [<pr> ...]
     tools/task remote <command> [--ref R]
     tools/task hygiene [--fix]
 
 Every Git and GitHub step of a task goes through here, so the open-PR cap, the
-branch key, the clean tree and the bottom-up order are checked once. The Jira board
-is not moved here: a task branch, a pull request and a merge drive
-`.github/workflows/jira.yml`. No credential is printed: the Jira settings are read
-for the board URL in a pull request body, and nothing else.
+branch key, the clean tree and the bottom-up order are checked once.  The push
+runs the preflight and only the test files the branch changes; the whole suite
+and the revert proof are the `test` and `proof` checks in CI, and `ci-log` reads
+a failed run back.  The Jira board is not moved here: a task branch, a pull
+request and a merge drive `.github/workflows/jira.yml`.  No credential is
+printed: the Jira settings are read for the board URL in a pull request body,
+and nothing else.
 
 The GitHub rule this keeps in place is `docs/github-ruleset.json`. `doctor --fix`
 creates it when it is missing; the one command this tool does not wrap is its
@@ -40,6 +44,8 @@ POLL_DELAY = float(os.environ.get("HORNFLOW_TASK_POLL_DELAY", "5"))
 RULESET = "docs/github-ruleset.json"
 FALLBACK_SLUG = "AlleeCabral/horn-workflow"
 CHECK = "test"
+SHIP_TESTS_TIMEOUT = 60
+CI_LOG_TAIL = 30
 
 
 def say(text: str) -> None:
@@ -366,8 +372,9 @@ def pr_body(here: Path, key: str, branch: str, subject: str, evidence: str) -> s
     filled = filled.replace(
         '<!-- the honest trade-off: what got slower, larger, more complex, or less certain.\n'
         '     Write "nothing" only if that is actually true. -->',
-        "See the commit body. `tools/task land` runs `tools/check.sh` once on the "
-        "batch tip before arming the merge; the revert proof is the `proof` check in CI.")
+        "See the commit body. `tools/task ship` runs the preflight and the test files this "
+        "branch changes; the whole suite and the revert proof are the `test` and `proof` "
+        "checks in CI, so a green check is the evidence, not a local full run.")
     task = f" ({plan})" if plan else ""
     return filled.rstrip() + f"\n\nFixes {jira_browse(key)}{task}.\n"
 
@@ -403,6 +410,47 @@ def cmd_start(args: list[str]) -> int:
 
 # ---------------------------------------------------------------- ship
 
+def changed_test_files(here: Path) -> list[str]:
+    """The test files this branch changes, relative to the branch it started from."""
+    base = base_ref()
+    names = [line for line in git("diff", "--name-only", f"{base}...HEAD",
+                                  cwd=here).stdout.splitlines() if line]
+    return sorted(name for name in names
+                  if name.startswith("tests/") and Path(name).name.startswith("test_")
+                  and name.endswith(".py") and (here / name).is_file())
+
+
+def ship_checks(here: Path) -> tuple[bool, str]:
+    """Preflight, then the test files this branch changes; nothing else.
+
+    The whole suite and the revert proof are CI's, so the push pays for the one
+    file a red test would be found in.  A branch that changes no test file gets
+    the preflight alone, and says so instead of pretending something ran.
+    """
+    env = check_env(here)
+    python = env.get("HORNFLOW_PYTHON") or project_python(here)
+    lines: list[str] = []
+    preflight = _run([python, str(here / "tools" / "preflight.py")], cwd=here, env=env)
+    lines.append((preflight.stdout or preflight.stderr).strip())
+    if preflight.returncode != 0:
+        return False, "\n".join(lines)
+    files = changed_test_files(here)
+    if not files:
+        lines.append("ship: no test file changed; preflight only")
+        return True, "\n".join(lines)
+    command = [python, "-m", "pytest", *files, "-x", "-q"]
+    lines.append("ship: " + " ".join(["pytest", *files, "-x", "-q"]))
+    try:
+        tests = subprocess.run(command, cwd=here, capture_output=True, text=True,
+                               env=env, timeout=SHIP_TESTS_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        lines.append(f"ship: the changed tests took longer than {SHIP_TESTS_TIMEOUT} s; "
+                     "run them by hand before the push")
+        return False, "\n".join(lines)
+    lines.append((tests.stdout or tests.stderr).strip()[-1200:])
+    return tests.returncode == 0, "\n".join(lines)
+
+
 def cmd_ship(_args: list[str]) -> int:
     here = repo_root()
     common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=here)
@@ -420,15 +468,14 @@ def cmd_ship(_args: list[str]) -> int:
         refuse(f"ship: the last commit subject starts with {first!r}, not {key}")
     if git("status", "--porcelain", cwd=here).stdout.strip():
         refuse("ship: the working tree is not clean; commit or stash first")
-    check = _run([str(here / "tools" / "check.sh"), "--fast"], cwd=here,
-                 env=check_env(here))
-    say((check.stdout or check.stderr).strip()[-400:])
-    if check.returncode != 0:
-        refuse("ship: tools/check.sh --fast is red")
+    ok, output = ship_checks(here)
+    say(output.strip()[-1200:])
+    if not ok:
+        refuse("ship: the preflight or the changed tests are red")
     pushed = git("push", "-u", "origin", branch, cwd=here)
     if pushed.returncode != 0:
         refuse(f"ship: git push failed: {(pushed.stderr or pushed.stdout).strip()[:300]}")
-    evidence = "\n".join((check.stdout or check.stderr).strip().splitlines()[-6:])
+    evidence = "\n".join(output.strip().splitlines()[-6:])
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False,
                                      encoding="utf-8") as handle:
         handle.write(pr_body(here, key, branch, subject, evidence))
@@ -450,6 +497,63 @@ def cmd_ship(_args: list[str]) -> int:
                f"{(opened.stderr or opened.stdout).strip()[:400]}")
     # In Review is the workflow's call now: pull_request.opened drives jira.yml.
     say(url)
+    return 0
+
+
+# ---------------------------------------------------------------- ci-log
+
+FAILED_TEST = re.compile(r"tests/[\w./-]+\.py::[\w\[\].-]+")
+
+
+def failing_ids(log: str) -> list[str]:
+    """The test ids a pytest log marks FAILED or ERROR, in the order it names them."""
+    found: list[str] = []
+    for row in log.splitlines():
+        if "FAILED" not in row and "ERROR" not in row:
+            continue
+        for match in FAILED_TEST.finditer(row):
+            if match.group(0) not in found:
+                found.append(match.group(0))
+    return found
+
+
+def latest_run(branch: str) -> dict:
+    """The newest CI run on a branch, preferring one that is not green."""
+    runs = gh_json("run", "list", "--branch", branch, "--limit", "10", "--json",
+                   "databaseId,conclusion,status,workflowName,headBranch,createdAt") or []
+    if not runs:
+        return {}
+    for run in runs:
+        if str(run.get("conclusion") or "").lower() not in ("success", ""):
+            return run
+    return runs[0]
+
+
+def cmd_ci_log(args: list[str]) -> int:
+    """`tools/task ci-log <pr>`: what failed on GitHub, without opening a browser."""
+    if len(args) != 1 or not args[0].isdigit():
+        refuse("usage: tools/task ci-log <pr>")
+    number = args[0]
+    pr = pr_info(number)
+    if not pr:
+        refuse(f"ci-log: PR #{number} does not exist")
+    branch = str(pr.get("headRefName") or "")
+    run = latest_run(branch) if branch else {}
+    if not run:
+        refuse(f"ci-log: no run on {branch or 'that branch'} yet")
+    log = gh("run", "view", str(run["databaseId"]), "--log-failed")
+    text = log.stdout or ""
+    if log.returncode != 0:
+        say(f"ci-log: gh run view failed: {(log.stderr or log.stdout).strip()[:300]}")
+    ids = failing_ids(text)
+    say(f"ci-log: run {run['databaseId']} on {branch} ({run.get('conclusion') or 'running'}): "
+        + (f"{len(ids)} failing test(s)" if ids else "no failing test id in the log"))
+    for test_id in ids:
+        say("  " + test_id)
+    rows = [row for row in text.splitlines() if row.strip()][-CI_LOG_TAIL:]
+    say(f"ci-log: the last {len(rows)} log line(s):")
+    for row in rows:
+        say(row)
     return 0
 
 
@@ -710,6 +814,8 @@ def main(argv: list[str]) -> int:
         return cmd_start(rest)
     if command == "ship":
         return cmd_ship(rest)
+    if command == "ci-log":
+        return cmd_ci_log(rest)
     if command == "land":
         return cmd_land(rest)
     if command == "remote":

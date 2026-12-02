@@ -84,12 +84,14 @@ Rules:
 ```bash
 tools/check.sh --fast              # preflight, then only the tests your change touches
 tools/check.sh                     # preflight, the physics checks, then the whole suite
-tools/revert_proof.py              # revert the production diff; name any new test that still passes
 ```
 
-`tools/check.sh` exits non zero if anything fails, and it must pass on the branch tip.
-Paste its real output into the pull request; `theory: 152/152 checks passed` and the
-pytest line are what a green run looks like.
+`tools/task ship` runs the preflight and only the test files the branch changes, then
+pushes and opens the pull request; it refuses while either is red. CI is the gate: the
+`test` check runs the whole suite and the `proof` check runs the preflight and the revert
+proof, and both are required before a merge. `tools/task ci-log <pr>` reads a red run back
+as the failing test ids and the log tail. `tools/check.sh` stays the manual full check, and
+a green run on `main` is what a phase end records.
 
 `tools/revert_proof.py` is the honest check on the other half of a fix: it puts the
 production files back to their state on `main`, runs the tests the branch adds, and

@@ -94,6 +94,15 @@ if args[0] == "pr":
         sys.exit(0)
     stop("fake gh: pr " + verb)
 
+if args[0] == "run":
+    verb = args[1]
+    if verb == "list":
+        out(state.get("runs") or [])
+    if verb == "view":
+        sys.stdout.write(state.get("failed_log", ""))
+        sys.exit(0)
+    stop("fake gh: run " + verb)
+
 if args[0] == "api":
     rest = args[1:]
     method = "GET"
@@ -156,6 +165,22 @@ if args and args[0] == "move":
     sys.exit(0)
 print("fake jira: unsupported " + " ".join(args), file=sys.stderr)
 sys.exit(2)
+'''
+
+
+PYTHON_STUB = r'''#!/usr/bin/env python3
+"""The project interpreter: logs every call, and `-m pytest` can be made red."""
+import os, sys
+
+with open(os.environ["CHECK_LOG"], "a", encoding="utf-8") as fh:
+    fh.write(" ".join([sys.argv[0], *sys.argv[1:]]) + "\n")
+if sys.argv[1:2] == ["-m"]:
+    if os.environ.get("PYTEST_FAIL"):
+        print("1 failed in 0.01s")
+        sys.exit(1)
+    print("1 passed in 0.01s")
+    sys.exit(0)
+print("preflight: ok (9 rules, 3 tracked files)")
 '''
 
 
@@ -233,15 +258,18 @@ def _stubs(tmp_path: Path) -> Path:
     _write(stubs / "gh", GH)
     _write(stubs / "jira", JIRA)
     _write(stubs / "google-chrome", "#!/usr/bin/env python3\n")
-    _write(stubs / "stub-python", "#!/usr/bin/env python3\n")
+    # The project interpreter: every call is logged, and `-m pytest` is the one
+    # command a test can make fail (PYTEST_FAIL=1).
+    _write(stubs / "stub-python", PYTHON_STUB)
     return stubs
 
 
 def _state(tmp_path: Path, prs: dict | None = None, polls: int = 1,
-           checks: dict | None = None) -> Path:
+           checks: dict | None = None, **extra) -> Path:
     state = {"repo": {"allow_auto_merge": False, "delete_branch_on_merge": False},
              "rulesets": [], "prs": prs or {}, "polls_until_merge": polls,
              "checks": checks or {"test": "SUCCESS", "proof": "SUCCESS"}}
+    state.update(extra)
     path = tmp_path / "gh_state.json"
     path.write_text(json.dumps(state), encoding="utf-8")
     return path
@@ -304,14 +332,18 @@ def test_start_refuses_above_the_open_pr_cap(tmp_path):
     assert _git(repo, "branch", "--list", "feat/HORN-131-example").stdout.strip() == ""
 
 
-def _task_worktree(tmp_path: Path, key: str, subject: str) -> tuple[Path, Path]:
+def _task_worktree(tmp_path: Path, key: str, subject: str,
+                   files: dict[str, str] | None = None) -> tuple[Path, Path]:
     repo = _checks(_repo(tmp_path))
     _commit(repo, "HORN-1 chore: the check scripts")
     branch = f"feat/{key}-example"
     _git(repo, "branch", branch, "main")
     worktree = tmp_path / f"horn-{key}"
     _git(repo, "worktree", "add", "-q", str(worktree), branch)
-    (worktree / "change.txt").write_text("change\n", encoding="utf-8")
+    for name, text in (files or {"change.txt": "change\n"}).items():
+        path = worktree / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
     _commit(worktree, subject)
     return repo, worktree
 
@@ -340,20 +372,69 @@ def test_ship_refuses_a_dirty_tree(tmp_path):
     assert not (tmp_path / "checks.log").exists(), "the check ran before the refusal"
 
 
+def test_ship_preflights_and_runs_only_the_changed_test_files(tmp_path):
+    """The push runs what this branch changed, and no full local check."""
+    repo, worktree = _task_worktree(
+        tmp_path, "HORN-131", "HORN-131 feat: the change",
+        {"tests/test_example.py": "def test_x():\n    assert True\n",
+         "tests/test_other.py": "def test_y():\n    assert True\n",
+         "hornflow/thing.py": "VALUE = 1\n"})
+    # only one of the two test files is this branch's change
+    (worktree / "tests" / "test_other.py").unlink()
+    _commit(worktree, "HORN-131 feat: the change")
+    env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path))
+
+    result = _run(worktree, ["ship"], env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = (tmp_path / "checks.log").read_text(encoding="utf-8").splitlines()
+    assert calls[0].endswith("tools/preflight.py"), calls
+    assert calls[1].endswith("-m pytest tests/test_example.py -x -q"), calls
+    assert not [call for call in calls if "check.sh" in call], calls
+
+
+def test_ship_preflights_only_when_no_test_file_changed(tmp_path):
+    repo, worktree = _task_worktree(tmp_path, "HORN-131", "HORN-131 docs: the note")
+    env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path))
+
+    result = _run(worktree, ["ship"], env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = (tmp_path / "checks.log").read_text(encoding="utf-8").splitlines()
+    assert [call.endswith("tools/preflight.py") for call in calls] == [True], calls
+    assert "no test file changed" in result.stdout
+    created = [call for call in _calls(tmp_path / "gh.log") if call[:2] == ["pr", "create"]]
+    assert len(created) == 1, "the pull request was not opened"
+
+
+def test_ship_refuses_when_a_changed_test_fails(tmp_path):
+    repo, worktree = _task_worktree(
+        tmp_path, "HORN-131", "HORN-131 feat: the change",
+        {"tests/test_example.py": "def test_x():\n    assert False\n"})
+    env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path))
+    env["PYTEST_FAIL"] = "1"
+
+    result = _run(worktree, ["ship"], env)
+
+    assert result.returncode != 0
+    assert not [call for call in _calls(tmp_path / "gh.log")
+                if call[:2] == ["pr", "create"]], "the PR opened after a red test"
+
+
 def test_ship_checks_with_the_primary_interpreter(tmp_path):
-    """A task worktree has no venv; check.sh needs the primary one, or it exits 2."""
+    """A task worktree has no venv; the checks need the primary one."""
     repo, worktree = _task_worktree(tmp_path, "HORN-131", "HORN-131 feat: the change")
     venv = repo / ".venv" / "bin" / "python3"
     venv.parent.mkdir(parents=True)
-    _write(venv, "#!/usr/bin/env python3\n")
+    _write(venv, PYTHON_STUB)
     env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path))
     env.pop("HORNFLOW_PYTHON")
 
     result = _run(worktree, ["ship"], env)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    logged = (tmp_path / "checks.log").read_text(encoding="utf-8").split()
-    assert logged[-1] == str(venv), "check.sh did not get the primary interpreter"
+    logged = (tmp_path / "checks.log").read_text(encoding="utf-8").splitlines()
+    assert logged[0].split()[0] == str(venv), "the checks did not get the primary interpreter"
     created = [call for call in _calls(tmp_path / "gh.log") if call[:2] == ["pr", "create"]]
     assert len(created) == 1, "the pull request was not opened"
     assert _calls(tmp_path / "jira.log") == [], "ship still moves the board itself"
@@ -510,6 +591,46 @@ def test_land_can_remove_the_worktree_it_runs_in(tmp_path):
     assert finished.returncode == 0, finished.stdout + finished.stderr
     assert not first.exists() and not second.exists()
     assert (repo / "HANDOFF.md").exists(), "the handoff was written in a removed tree"
+
+
+def test_ci_log_prints_the_failing_test_ids_and_the_log_tail(tmp_path):
+    """The failing run is on GitHub; ci-log brings the ids and the last lines."""
+    repo = _repo(tmp_path)
+    log = "\n".join([
+        "2026-12-02T10:00:00.0Z ##[group]Run python3 -m pytest tests/ -q",
+        "2026-12-02T10:00:01.0Z FAILED tests/test_ship.py::test_a - assert 1 == 2",
+        "2026-12-02T10:00:02.0Z FAILED tests/test_ship.py::test_b[case-1] - KeyError: 'x'",
+        "2026-12-02T10:00:03.0Z 2 failed, 24 passed in 3.10s",
+    ])
+    prs = {"117": {"number": 117, "state": "OPEN", "baseRefName": "main",
+                   "headRefName": "feat/HORN-131-example", "auto": False, "polls": 0}}
+    env = _env(tmp_path, _stubs(tmp_path),
+               _state(tmp_path, prs=prs,
+                      runs=[{"databaseId": 42, "conclusion": "failure",
+                             "workflowName": "checks", "headBranch": "feat/HORN-131-example",
+                             "createdAt": "2026-12-02T10:00:00Z"}],
+                      failed_log=log))
+
+    result = _run(repo, ["ci-log", "117"], env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "tests/test_ship.py::test_a" in result.stdout
+    assert "tests/test_ship.py::test_b[case-1]" in result.stdout
+    assert "2 failed, 24 passed" in result.stdout
+    calls = _calls(tmp_path / "gh.log")
+    assert ["run", "view", "42", "--log-failed"] in calls, calls
+
+
+def test_ci_log_says_so_when_the_branch_has_no_run(tmp_path):
+    repo = _repo(tmp_path)
+    prs = {"118": {"number": 118, "state": "OPEN", "baseRefName": "main",
+                   "headRefName": "feat/HORN-132-example", "auto": False, "polls": 0}}
+    env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path, prs=prs, runs=[]))
+
+    result = _run(repo, ["ci-log", "118"], env)
+
+    assert result.returncode != 0
+    assert "no run" in result.stdout + result.stderr
 
 
 def test_doctor_reports_what_is_missing_without_fix(tmp_path):

@@ -40,8 +40,11 @@ Three layers, no duplicates:
 - **Phase end**: `thermo-nuclear-code-quality-review` on the phase diff, then the owner's
   reviewer.
 - While working: `tools/check.sh --fast` (preflight, then the tests that touch your
-  modules); `tools/task ship` refuses unless it is green. `tools/check.sh` stays the
-  manual full check for the owner and for the phase end on `main`.
+  modules) while the change is red; `tools/task ship` runs the preflight and only the test
+  files the branch changes (60 s cap), refuses unless they are green, and opens the pull
+  request. `tools/check.sh` stays the manual full check for the owner and for the phase end
+  on `main`; `tools/task ci-log <pr>` prints the failing test ids and the log tail from a
+  red CI run.
 - Python 3.12 only (decision D13): `.venv/bin/python3`, never the system interpreter.
   Reports are at most 10 lines.
 - The guard enforces what used to be prose (`tools/events/agent_guard.py`): the raw
