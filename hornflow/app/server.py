@@ -229,7 +229,11 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/api/brief/freeze":
             out = self.actions.freeze(body.get("values") or body)
         elif path == "/api/run":
-            out = self.actions.start_run(body.get("definition"))
+            # `run_3d` is the Viewer's Run 3-D check button (and the brief's
+            # run_3d field is the persistent form of the same choice): one run,
+            # through the same lock, with limits.run_3d set.
+            out = self.actions.start_run(body.get("definition"),
+                                         run_3d=bool(body.get("run_3d")))
         elif path == "/api/import":
             # The value goes through unchanged: `None` means the run manifest's
             # tolerance, then the default, and 0 is out of range rather than

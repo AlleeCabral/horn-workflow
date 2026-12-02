@@ -291,6 +291,49 @@ def _project_root(project):
     return project[0]
 
 
+def test_the_run_3d_check_button_sets_the_limit_through_the_run_route(project):
+    """The Viewer's button is one run, with limits.run_3d, under the same lock."""
+    seen = {}
+
+    def runner(path, out_root, limits, progress):
+        seen.update(limits=dict(limits))
+        return {"run_id": "run_fake_3d"}
+
+    a = _actions(project, runner=runner)
+    a.freeze(dict(ANSWERS))
+    assert "run_3d" not in seen.get("limits", {})
+    a.start_run(wait=True, run_3d=True)
+    assert seen["limits"]["run_3d"] is True
+
+
+def test_the_briefs_run_3d_choice_survives_freezing_and_reaches_the_limits(project):
+    """A validated brief field, kept on freeze, is what a saved 3-D choice is."""
+    seen = {}
+
+    def runner(path, out_root, limits, progress):
+        seen.update(limits=dict(limits), path=Path(path))
+        return {"run_id": "run_fake_3d_brief"}
+
+    a = _actions(project, runner=runner)
+    values = dict(ANSWERS, run_3d="yes", **{"placement.up_axis": "x"})
+    assert a.save_draft({"run_3d": "maybe"})["ok"] is False
+    assert a.save_draft({"placement.up_axis": "sideways"})["ok"] is False
+    saved = a.save_draft({"run_3d": "yes", "placement.up_axis": "x"})
+    assert saved["ok"] is True
+    frozen = a.freeze(values)
+    assert frozen["ok"] is True
+    assert frozen["limits"]["run_3d"] is True
+    assert frozen["limits"]["up_axis"] == "x"
+    stored = yaml.safe_load((Path(frozen["definition"])).read_text(encoding="utf-8")) \
+        if Path(frozen["definition"]).is_absolute() else \
+        yaml.safe_load((_project_root(project) / frozen["definition"])
+                       .read_text(encoding="utf-8"))
+    assert stored["brief"]["values"]["run_3d"] == "yes"
+    assert stored["brief"]["limits"]["run_3d"] is True
+    a.start_run(wait=True)
+    assert seen["limits"]["run_3d"] is True
+
+
 def test_one_run_lock_refuses_a_second_concurrent_run(project):
     release = threading.Event()
 

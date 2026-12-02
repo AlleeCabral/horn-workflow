@@ -49,6 +49,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "(0.5 to 20 dB; default: the manifest's value, then 6 dB. "
                         "Above 6 dB the result can only be BEM_ACCEPTED_WITH_TOLERANCE)")
     p.add_argument("--quiet", action="store_true", help="print only the summary")
+    p.add_argument("--run-3d", dest="run_3d", action="store_true",
+                   help="also solve the 3-D stage (headless BEM, ground and "
+                        "free-standing, 24 frequencies): about 11 minutes on the "
+                        "JBL U fold, and the field map and event are solved after it")
     p.add_argument("--emit-ui", nargs="?", const="", default=None, metavar="RUN_DIR",
                    help="re-render the UI shell (Viewer/Workflow/Results tabs) for a run "
                         "without re-running the pipeline; with no value, the newest run "
@@ -85,6 +89,8 @@ def main(argv=None) -> int:
         limits["min_safe_impedance_ohm"] = args.min_safe_impedance_ohm
     if args.max_external_volume_m3 is not None:
         limits["max_external_volume_m3"] = args.max_external_volume_m3
+    if args.run_3d:
+        limits["run_3d"] = True
 
     progress = (lambda m: None) if args.quiet else (lambda m: print(m, flush=True))
 

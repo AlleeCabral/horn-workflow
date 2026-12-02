@@ -645,6 +645,24 @@ def test_the_bend_editor_draws_the_side_view_from_the_models_points(
     assert f"{side['box_m'][0]:.2f} x {side['box_m'][1]:.2f} m outside" in dom
 
 
+def test_the_viewer_offers_the_run_3d_check_and_its_price(tmp_path, pipeline_run):
+    """Mockup 02's Run 3-D button: the label and the price are the model's.
+
+    The button lives in the bend editor, so the page is rendered with the editor
+    opened; what is asserted is the model's own text, not a string the page wrote.
+    """
+    _skip_without_browser()
+    view = _local_view(pipeline_run)
+    button = view["bend"]["run_3d"]
+    action = "window.HornflowBend.render(window.HornflowView);"
+    dom = _dom(_render_with(tmp_path, view, action, at_end=True), tab="viewer",
+               budget=15000)
+    assert 'data-run-3d="check"' in dom
+    assert "Run 3-D check" in dom
+    assert 'data-run-3d="expected"' in dom
+    assert button["expected"] in dom
+
+
 def test_the_parts_list_is_a_layers_menu(tmp_path, pipeline_run):
     """The parts list moved into a collapsible Layers menu (mockup 02)."""
     _skip_without_browser()

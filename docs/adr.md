@@ -714,3 +714,22 @@ and **+0.04 dB mean on the throat impedance**: the mouth already stands on the f
 ground moves the radiated level far more than the loading. The 1-D against 3-D ground offset
 is +14.92 dB mean and 22.19 dB worst; it is recorded and **not decided**, because HORN-142
 keeps every 3-D number unvalidated and no verdict may be drawn from one.
+
+**The playing orientation is derived from the fold (2026-12-02, D10 assumption).** Until
+this change the ground, the polars and the field map assumed the U fold's drawing: `x` up
+and the mouth firing along `-z`. That is only true of a U. A J fold's mouth fires along
+`-x`, so the "floor" at the body's lowest `x` lay in front of the mouth, and the straight
+fold's section height is `x`, so `cross(axis, width)` (the vertical polar's "up") pointed
+into the floor. `hornflow/domain/orientation.py` now derives the playing pose from the
+fold: the mouth axis horizontal, the fold plane vertical, the horn resting on its lowest
+point, and the floor the horizontal plane through that point, parallel to the mouth axis.
+`x` stays up in the world, so the side view, the plots and the volume images read the model
+the way they did. The brief's validated `placement.up_axis` may name which of the fold's
+own axes is vertical instead; absent, the pose is derived.
+
+Cost of the change: the mic point, the mouth grid and the arcs move with the pose, so a J
+or a straight fold's 3-D numbers are not comparable with the ones measured before it (they
+were measured in a frame that put the floor in the wrong place). The U fold's pose is the
+drawing's own and its numbers are unchanged. D10 (playing orientation) stays **open**: the
+owner has not said whether the horn stands on the ground, on its side or on a bracket, so
+the pose above is the working assumption and every 3-D number keeps its badge.

@@ -301,6 +301,7 @@ class BemppSolver:
     def solve(self, *, master, candidate, frequencies=None, ground: bool = False,
               formulation: str = "exterior-open", observation_points=None,
               acoustic_wall_mm: float = 80.0, **_kw) -> SimulationRun:
+        from ...domain import orientation
         from ...manufacturing.meshbuild import exterior_body_mesh
         from ... import mesh, response, theory
 
@@ -311,13 +312,17 @@ class BemppSolver:
         # triangles and 8 065 unknowns, one such solve already exceeds the
         # plan's 10-minute budget, and the pair would not run at all.  Both
         # cases share this mesh, so their difference is one mesh's difference.
-        body = exterior_body_mesh(candidate, acoustic_wall_mm=acoustic_wall_mm, k=4,
+        # The body is built in the fold's playing pose: mouth axis horizontal,
+        # fold plane vertical, resting on its lowest point (domain.orientation).
+        up_axis = orientation.up_axis_for(self.params)
+        posed = orientation.playing_candidate(candidate, up_axis)
+        body = exterior_body_mesh(posed, acoustic_wall_mm=acoustic_wall_mm, k=4,
                                   stride=2)
         body_sha = mesh_fingerprint(body, float(np.max(f)), sim.c)["mesh_sha256"]
         solved = mesh.ground_image_mesh(body) if ground else body
         fingerprint = mesh_fingerprint(solved, float(np.max(f)), sim.c)
-        mouth = np.asarray(candidate.centreline.points[-1], dtype=float)
-        out = np.asarray(candidate.centreline.tangents[-1], dtype=float)
+        mouth = np.asarray(posed.centreline.points[-1], dtype=float)
+        out = np.asarray(posed.centreline.tangents[-1], dtype=float)
         points = (np.asarray(observation_points, dtype=float).reshape(-1, 3)
                   if observation_points is not None else
                   (mouth + out * float(sim.observation_distance))[None, :])
@@ -363,6 +368,7 @@ class BemppSolver:
                             "3-D": "not validated (HORN-142)",
                             "acoustic_wall_mm": float(acoustic_wall_mm),
                             "body_mesh_sha256": body_sha,
+                            "pose": orientation.pose_record(candidate, up_axis),
                             "ground_plane_m": solved.meta.get("ground_plane_m")})
 
 

@@ -30,6 +30,13 @@ def ground_view(state: dict) -> dict:
                 "cases": []}
     band = comparison.get("band_hz") or [0.0, 0.0]
     offset = comparison.get("offset") or {}
+    drive = three_d.get("drive_v")
+    distance = three_d.get("distance_m")
+    conditions = ", ".join(
+        [part for part in (
+            f"{float(drive):.2f} V drive" if drive else None,
+            f"{float(distance):.2f} m on the mouth axis" if distance else None,
+            "ground and free-standing") if part])
     difference = (
         f"Ground reads {comparison['mean_spl_diff_db']:+.1f} dB at the mic against "
         f"free-standing over {band[0]:.0f} to {band[1]:.0f} Hz (worst "
@@ -55,10 +62,26 @@ def ground_view(state: dict) -> dict:
             "badge": comparison.get("badge") or three_d.get("badge"),
             "badge_class": "attention",
             "evidence": EvidenceLabel.BEM_SIMULATION.value,
+            "conditions": conditions,
             "difference": difference,
             "verdict": {"question": "-8.6 dB offset",
                         "state": "not decided", "text": verdict},
             "cases": cases}
+
+
+def _named(*parts) -> str:
+    """Join the condition parts that exist: a missing one is absent, never 0."""
+    return ", ".join(str(p) for p in parts if p)
+
+
+def _volts(record: dict) -> str:
+    drive = record.get("drive_v")
+    return f"{float(drive):.2f} V" if drive else ""
+
+
+def _arcs(record: dict) -> str:
+    radius = record.get("radius_m")
+    return f"at {float(radius):.0f} m" if radius else ""
 
 
 def field_view(state: dict) -> dict:
@@ -71,7 +94,8 @@ def field_view(state: dict) -> dict:
     field = (state.get("validation") or {}).get("field") or {}
     if not field.get("available"):
         return {"available": False, "label": None, "badge": None,
-                "frequency_hz": None, "legend": [], "polar": None, "note": None}
+                "frequency_hz": None, "legend": [], "polar": None, "note": None,
+                "key": None, "conditions": None}
     mouth = field.get("mouth") or {}
     lo = float(mouth.get("min_db") or 0.0)
     hi = float(mouth.get("max_db") or 0.0)
@@ -83,8 +107,10 @@ def field_view(state: dict) -> dict:
                       "class": f"heat-{i}"})
     labels = [f"{float(v):.0f} Hz" for v in field.get("frequencies_hz") or []]
     angles = field.get("angles_deg") or []
+    conditions = field.get("conditions") or ""
     polar = {"angles_deg": angles,
              "legend": f"{labels[0]} to {labels[-1]}, {len(labels)} curves" if labels else "",
+             "condition": conditions,
              "horizontal": {"title": "Horizontal", "series": [
                  {"label": label, "db": row} for label, row
                  in zip(labels, field.get("horizontal") or [])]},
@@ -96,17 +122,20 @@ def field_view(state: dict) -> dict:
     polar["min_db"] = round(min(bands), 1) if bands else 0.0
     polar["max_db"] = round(max(bands), 1) if bands else 0.0
     return {"available": True,
-            "label": f"The mouth plane at {float(field.get('frequency_hz') or 0):.0f} Hz",
+            "label": _named(f"The mouth plane at {float(field.get('frequency_hz') or 0):.0f} Hz",
+                            _volts(field), _arcs(field), "on the ground"),
             "badge": field.get("badge") or "3-D BEM, not validated",
             "badge_class": "attention",
             "frequency_hz": field.get("frequency_hz"),
             "shape": mouth.get("shape"),
             "legend": stops,
+            "key": field.get("key") or "",
+            "conditions": conditions,
             "polar": polar,
-            "note": ("Colours and curves are the 3-D field at "
-                     f"{float(field.get('radius_m') or 0):.0f} m from the mouth; the "
-                     "mouth grid is inset from the lip, where one element length is "
-                     "too coarse to read. 3-D BEM, not validated.")}
+            "note": ("The mouth grid is the mouth plane itself, and the two arcs are "
+                     f"{_arcs(field) or 'at the model radius'} from the mouth; the grid "
+                     "is inset from the lip, where one element length is too coarse to "
+                     "read. 3-D BEM, not validated.")}
 
 
 def _event_block(state: dict) -> dict:
@@ -159,27 +188,42 @@ def event_view(state: dict) -> dict:
                 "map": None, "distance": None, "figures": [], "polar": None}
     distance = event.get("distance") or {}
     freq = float(event.get("frequency_hz") or 0.0)
+    ear = event.get("ear_height_m")
+    conditions = event.get("conditions") or ""
     series = [{"label": "on the ground", "y": distance.get("ground_db") or []},
               {"label": "free-standing", "y": distance.get("free_db") or []}]
     field = field_view(state)
+    polar = field.get("polar")
+    if polar is not None:
+        polar = dict(polar, condition=conditions)
+    volts = _volts(event)
+    heard = f"ear height {float(ear):.1f} m" if ear else ""
     return {
         "available": True,
-        "label": f"From above, ear height 1.6 m, {freq:.0f} Hz",
+        "label": _named("From above", heard, f"{freq:.0f} Hz", volts,
+                        "standing on the ground"),
         "badge": event.get("badge") or "3-D BEM, not validated",
         "badge_class": "attention",
         "legend": event.get("legend") or [],
+        "key": event.get("key") or "",
+        "conditions": conditions,
         "map": {"cells": (event.get("map") or {}).get("cells") or [],
                 "shape": event.get("shape"),
                 "floor": event.get("floor"),
                 "extent_m": event.get("extent_m"),
-                "label": ("Bass level around the horn on the ground; the horn is at "
-                          "the bottom centre and the map runs to the top")},
+                "label": _named("Bass level around the horn", volts,
+                                f"{freq:.0f} Hz", heard, "on the ground",
+                                "the horn is at the bottom centre and the map runs "
+                                "to the top")},
         "distance": {"x": distance.get("distances_m") or [],
                      "series": series,
                      "min_db": distance.get("min_db"),
                      "max_db": distance.get("max_db"),
-                     "title": "Level over distance, straight ahead"},
+                     "title": "Level over distance, straight ahead",
+                     "x_label": distance.get("x_label") or "m ahead of the mouth",
+                     "y_label": distance.get("y_label") or ""},
         "figures": event.get("figures") or [],
-        "polar": field.get("polar"),
-        "note": ("Both cases are 3-D BEM, not validated (HORN-142), and the map and "
-                 "the key share one scale.")}
+        "polar": polar,
+        "note": _named("Both cases are 3-D BEM", volts, heard,
+                       "not validated (HORN-142)",
+                       "the map and the key share one scale")}

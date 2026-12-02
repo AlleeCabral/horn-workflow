@@ -16,6 +16,8 @@ import math
 
 import numpy as np
 
+from ..domain import orientation
+
 P_REF = 20.0e-6
 LEGEND_STOPS = 5              # colour stops in the key; the model owns them
 MOUTH_GRID = (7, 11)          # points across the mouth: height x width
@@ -24,20 +26,29 @@ ARC_RADIUS_M = 3.0            # far enough to be the far field at 63 Hz
 POLAR_FREQUENCIES = 6         # 63 to 200 Hz, geometric
 
 
-def _frame(candidate) -> tuple:
-    """The mouth's own frame: centre, axis out of the mouth, width and up."""
-    cl = candidate.centreline
+def _frame(candidate, up_axis=None) -> tuple:
+    """The mouth's own frame: centre, axis out of the mouth, width and up.
+
+    The frame is read off the fold in its playing pose (``domain.orientation``),
+    so ``up`` points away from the floor for a straight, a J and a U fold alike.
+    """
+    posed = orientation.playing_candidate(candidate, up_axis)
+    cl = posed.centreline
     centre = np.asarray(cl.points[-1], dtype=float)
     axis = np.asarray(cl.tangents[-1], dtype=float)      # the way the mouth fires
     width = np.asarray(cl.binormals[-1], dtype=float)
     up = np.cross(axis, width)
     up = up / max(float(np.linalg.norm(up)), 1e-12)
+    # away from the floor, not into it: the straight fold's own frame pointed down
+    ground = np.eye(3)[orientation.GROUND_AXIS]
+    if float(up @ ground) < 0.0:
+        up = -up
     return centre, axis, width, up
 
 
-def mouth_points(candidate, shape=MOUTH_GRID) -> np.ndarray:
+def mouth_points(candidate, shape=MOUTH_GRID, up_axis=None) -> np.ndarray:
     """A grid on the mouth plane, inset from the lip, in the mouth's own frame."""
-    centre, _axis, width, up = _frame(candidate)
+    centre, _axis, width, up = _frame(candidate, up_axis)
     sec = candidate.sections[-1]
     half_w, half_h = 0.45 * float(sec.width), 0.45 * float(sec.height)
     us = np.linspace(-half_w, half_w, int(shape[1]))
@@ -46,13 +57,13 @@ def mouth_points(candidate, shape=MOUTH_GRID) -> np.ndarray:
 
 
 def arc_points(candidate, *, radius: float = ARC_RADIUS_M, n: int = ARC_POINTS,
-               plane: str = "horizontal") -> np.ndarray:
+               plane: str = "horizontal", up_axis=None) -> np.ndarray:
     """A circle around the mouth axis at ``radius``, in the horizontal or vertical plane.
 
     Angle 0 is straight out of the mouth, 90 degrees is the mouth's width side
     (horizontal) or its top (vertical), 180 is behind the horn.
     """
-    centre, axis, width, up = _frame(candidate)
+    centre, axis, width, up = _frame(candidate, up_axis)
     side = width if plane == "horizontal" else up
     angles = np.linspace(0.0, 2.0 * math.pi, int(n), endpoint=False)
     return np.array([centre + radius * (math.cos(a) * axis + math.sin(a) * side)
@@ -70,6 +81,35 @@ def band_frequencies(params, count: int = POLAR_FREQUENCIES) -> np.ndarray:
                         int(count))
 
 
+def drive_voltage(params) -> float:
+    """The drive every 3-D level in this run is quoted at, from the run itself."""
+    sim = getattr(params, "simulation", None)
+    return float(getattr(sim, "voltage", 2.83))
+
+
+def case_text(case: str) -> str:
+    """The placement, in the words the page prints."""
+    return "standing on the ground" if str(case) == "ground" else "free-standing"
+
+
+def condition_text(params, *, case: str, radius_m: float = None,
+                   ear_height_m: float = None, plane: str = None) -> str:
+    """One line naming every condition a 3-D level depends on.
+
+    Drive voltage, distance or ear height, and the placement: a dB SPL figure
+    without them is not a result (Phase 3 review, blocking 2).
+    """
+    parts = [case_text(case)]
+    if ear_height_m is not None:
+        parts.append(f"ear height {float(ear_height_m):.1f} m")
+    if radius_m is not None:
+        parts.append(f"{float(radius_m):.0f} m from the mouth")
+    if plane:
+        parts.append(plane)
+    parts.append(f"{drive_voltage(params):.2f} V drive")
+    return ", ".join(parts)
+
+
 def evaluate(params, candidate, *, master=None, frequencies=None,
              case: str = "ground", radius: float = ARC_RADIUS_M,
              shape=MOUTH_GRID, n_arc: int = ARC_POINTS) -> dict:
@@ -83,9 +123,12 @@ def evaluate(params, candidate, *, master=None, frequencies=None,
 
     f = np.asarray(frequencies if frequencies is not None
                    else band_frequencies(params), dtype=float)
-    mouth = mouth_points(candidate, shape)
-    horizontal = arc_points(candidate, radius=radius, n=n_arc, plane="horizontal")
-    vertical = arc_points(candidate, radius=radius, n=n_arc, plane="vertical")
+    up_axis = orientation.up_axis_for(params)
+    mouth = mouth_points(candidate, shape, up_axis=up_axis)
+    horizontal = arc_points(candidate, radius=radius, n=n_arc, plane="horizontal",
+                            up_axis=up_axis)
+    vertical = arc_points(candidate, radius=radius, n=n_arc, plane="vertical",
+                          up_axis=up_axis)
     points = np.vstack([mouth, horizontal, vertical])
     run, skipped = registry.solve(params, master=master, candidate=candidate,
                                   frequencies=f, ground=(case == "ground"),
@@ -107,9 +150,14 @@ def evaluate(params, candidate, *, master=None, frequencies=None,
         "available": True,
         "case": case,
         "badge": "3-D BEM, not validated",
+        "drive_v": drive_voltage(params),
+        "conditions": condition_text(params, case=case, radius=radius,
+                                     plane="the mouth grid is on the mouth plane"),
+        "key": f"dB SPL at {drive_voltage(params):.2f} V, {case_text(case)}",
         "frequencies_hz": [round(float(v), 2) for v in f],
         "frequency_hz": round(float(f[len(f) // 2]), 2),
         "radius_m": float(radius),
+        "pose": orientation.pose_record(candidate, up_axis),
         "angles_deg": angles_deg(n_arc),
         "mouth": {"shape": [int(shape[0]), int(shape[1])],
                   "spl_db": [[round(float(v), 2) for v in row] for row in mouth_spl],
@@ -135,34 +183,46 @@ DANCE_FLOOR_M = (10.0, 8.0)      # width across the axis, depth along it
 WIDTH_DROP_DB = 3.0              # how far down the "good bass" band reaches
 
 
-def ground_height(candidate) -> float:
-    """The floor the horn stands on: the body's lowest x (x is up, see 3.8)."""
+def ground_height(candidate, up_axis=None) -> float:
+    """The floor the horn stands on: the lowest point of the body in its pose.
+
+    The body is built in the playing pose (``domain.orientation``) and the floor
+    is the horizontal plane through its lowest point, so the plane is parallel to
+    the mouth axis under the foot for a straight, a J and a U fold.  Passing a
+    ``floor`` down to the point builders is what keeps this one body mesh per
+    stage instead of one per point.
+    """
     from ..manufacturing.meshbuild import exterior_body_mesh
 
-    body = exterior_body_mesh(candidate, acoustic_wall_mm=80.0, k=4, stride=2)
-    return float(np.asarray(body.nodes, dtype=float)[:, 0].min())
+    posed = orientation.playing_candidate(candidate, up_axis)
+    body = exterior_body_mesh(posed, acoustic_wall_mm=80.0, k=4, stride=2)
+    return float(np.asarray(body.nodes, dtype=float)[:, orientation.GROUND_AXIS].min())
 
 
-def _at_ear_height(candidate, point) -> np.ndarray:
+def _at_ear_height(point, floor: float) -> np.ndarray:
     """The same horizontal position, lifted to ear height above the ground."""
     p = np.asarray(point, dtype=float).copy()
-    p[0] = ground_height(candidate) + EAR_HEIGHT_M
+    p[orientation.GROUND_AXIS] = float(floor) + EAR_HEIGHT_M
     return p
 
 
-def map_points(candidate, shape=MAP_SHAPE, extent=MAP_EXTENT_M) -> np.ndarray:
+def map_points(candidate, shape=MAP_SHAPE, extent=MAP_EXTENT_M, *, up_axis=None,
+               floor: float = None) -> np.ndarray:
     """The ear-height grid ahead of the mouth, row by row from near to far."""
-    centre, axis, width, _up = _frame(candidate)
+    floor = ground_height(candidate, up_axis) if floor is None else float(floor)
+    centre, axis, width, _up = _frame(candidate, up_axis)
     ahead = np.linspace(2.0, float(extent[0]), int(shape[0]))
     side = np.linspace(-float(extent[1]) / 2.0, float(extent[1]) / 2.0, int(shape[1]))
-    return np.array([_at_ear_height(candidate, centre + a * axis + s * width)
+    return np.array([_at_ear_height(centre + a * axis + s * width, floor)
                      for a in ahead for s in side])
 
 
-def distance_points(candidate, distances=DISTANCES_M) -> np.ndarray:
+def distance_points(candidate, distances=DISTANCES_M, *, up_axis=None,
+                    floor: float = None) -> np.ndarray:
     """The straight-ahead line at ear height."""
-    centre, axis, _width, _up = _frame(candidate)
-    return np.array([_at_ear_height(candidate, centre + float(d) * axis)
+    floor = ground_height(candidate, up_axis) if floor is None else float(floor)
+    centre, axis, _width, _up = _frame(candidate, up_axis)
+    return np.array([_at_ear_height(centre + float(d) * axis, floor)
                      for d in distances])
 
 
@@ -200,8 +260,10 @@ def event(params, candidate, *, master=None, frequency: float = EVENT_FREQUENCY_
 
     shape = (int(shape[0]), int(shape[1]))
     rows, cols = shape
-    grid = map_points(candidate, shape, extent)
-    line = distance_points(candidate)
+    up_axis = orientation.up_axis_for(params)
+    ground_m = ground_height(candidate, up_axis)
+    grid = map_points(candidate, shape, extent, up_axis=up_axis, floor=ground_m)
+    line = distance_points(candidate, up_axis=up_axis, floor=ground_m)
     points = np.vstack([grid, line])
     cases = {}
     for case in ("ground", "free"):
@@ -237,7 +299,7 @@ def event(params, candidate, *, master=None, frequency: float = EVENT_FREQUENCY_
     ahead = np.linspace(2.0, float(extent[0]), rows)
     side = np.linspace(-float(extent[1]) / 2.0, float(extent[1]) / 2.0, cols)
     width_m, depth_m = dance_floor(params)
-    floor = {
+    dance = {
         "row0": int(np.searchsorted(ahead, MAP_FLOOR_FROM_M)),
         "row1": int(np.clip(np.searchsorted(ahead, MAP_FLOOR_FROM_M + depth_m),
                             1, rows - 1)),
@@ -253,25 +315,41 @@ def event(params, candidate, *, master=None, frequency: float = EVENT_FREQUENCY_
     row_values = np.asarray(ground["map"][row * cols:(row + 1) * cols], dtype=float)
     width = (_widest_run(row_values >= float(row_values.max()) - WIDTH_DROP_DB)
              * float(side[1] - side[0]))
+    drive = drive_voltage(params)
+    where = (f"10 m ahead, ear height {EAR_HEIGHT_M:.1f} m, "
+             f"{float(frequency):.0f} Hz, {drive:.2f} V")
     figures = [
-        {"label": "Level 10 m ahead, ear height", "value": f"{ground_db[at_ten]:.0f} dB"},
-        {"label": "Ground against free-standing at 10 m",
+        {"label": f"Level, {case_text('ground')}, {where}",
+         "value": f"{ground_db[at_ten]:.0f} dB"},
+        {"label": f"Ground against free-standing, {where}",
          "value": f"{ground_db[at_ten] - free_db[at_ten]:+.1f} dB"},
-        {"label": f"Width {WIDTH_DROP_DB:.0f} dB down at 10 m", "value": f"{width:.0f} m"},
+        {"label": f"Width {WIDTH_DROP_DB:.0f} dB down, {case_text('ground')}, "
+                  f"{where}", "value": f"{width:.0f} m"},
     ]
     return {
         "available": True,
         "badge": "3-D BEM, not validated",
         "frequency_hz": float(frequency),
+        "drive_v": drive,
+        "ear_height_m": float(EAR_HEIGHT_M),
+        "conditions": condition_text(params, case="ground",
+                                     ear_height_m=EAR_HEIGHT_M),
+        "key": (f"dB SPL at {drive:.2f} V, ear height {EAR_HEIGHT_M:.1f} m, "
+                f"{float(frequency):.0f} Hz"),
+        "pose": orientation.pose_record(candidate, up_axis),
+        "floor_m": round(float(ground_m), 3),
         "shape": [rows, cols],
         "extent_m": [float(extent[0]), float(extent[1])],
         "legend": stops,
         "map": {"cells": cells},
-        "floor": floor,
+        "floor": dance,
         "distance": {"distances_m": distances, "ground_db": ground_db,
                      "free_db": free_db,
                      "min_db": round(min(min(ground_db), min(free_db)), 1),
-                     "max_db": round(max(max(ground_db), max(free_db)), 1)},
+                     "max_db": round(max(max(ground_db), max(free_db)), 1),
+                     "x_label": "m ahead of the mouth",
+                     "y_label": f"dB SPL at {drive:.2f} V, ear height "
+                                f"{EAR_HEIGHT_M:.1f} m"},
         "figures": figures,
         "n_elements": ground["n_elements"],
         "max_edge_over_lambda": ground["max_edge_over_lambda"],

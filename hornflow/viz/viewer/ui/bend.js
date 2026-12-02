@@ -316,11 +316,49 @@
       save.setAttribute('disabled', 'disabled');
       save.setAttribute('title', 'A bend belongs to a run; open one first.');
     }
-    panel.appendChild(el('div', { class: 'bend-actions' }, [save]));
+    // The 3-D check, next to the save: the model owns the label, the price and
+    // whether it is available (`bend.run_3d`), the page only posts it.  It goes
+    // through the same run route and the same lock as every other run.
+    var spec3d = ((state.view || {}).bend || {}).run_3d || {};
+    var actions = [save];
+    if (spec3d.label) {
+      var run3d = el('button', { class: 'btn bend-run-3d', type: 'button',
+                                 'data-run-3d': 'check',
+                                 text: spec3d.label,
+                                 title: spec3d.expected || '' });
+      run3d.addEventListener('click', function () { runThreeD(run3d, spec3d); });
+      if (!spec3d.enabled) {
+        run3d.setAttribute('disabled', 'disabled');
+        if (spec3d.reason) { run3d.setAttribute('title', spec3d.reason); }
+      }
+      actions.push(run3d);
+      actions.push(el('div', { class: 'muted bend-run-3d-expected',
+                               'data-run-3d': 'expected',
+                               text: spec3d.expected || '' }));
+    }
+    panel.appendChild(el('div', { class: 'bend-actions' }, actions));
     if (wrap) { wrap.appendChild(panel); }
     paintSide();
     markPainted();
     drawHandles();
+  }
+
+  // Start a run with limits.run_3d on.  The run lock answers a second click
+  // with run_in_progress; the page reports the error and queues nothing itself.
+  function runThreeD(button, spec3d) {
+    var runId = ((state.view || {}).run || {}).run_id;
+    button.setAttribute('disabled', 'disabled');
+    button.textContent = 'Starting the 3-D check...';
+    post('/api/run', { run_id: runId, definition: 'frozen', run_3d: true })
+      .then(function () {
+        if (window.HornflowPoll) { window.HornflowPoll(true); }
+      })
+      .catch(function (err) {
+        button.removeAttribute('disabled');
+        button.textContent = spec3d.label;
+        state.error = (err && err.message) || 'the run was refused';
+        paint();
+      });
   }
 
   // --------------------------------------------------------------- the scene

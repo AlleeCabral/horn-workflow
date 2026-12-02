@@ -340,7 +340,13 @@ class AppActions:
         return out
 
     # --------------------------------------------------------------- the run
-    def start_run(self, definition=None, *, wait=False) -> dict:
+    def start_run(self, definition=None, *, wait=False, run_3d: bool = False) -> dict:
+        """Start one run under the lock; ``run_3d`` adds the 3-D stage.
+
+        The Viewer's Run 3-D check button sets it for that run; a frozen brief
+        with ``run_3d: yes`` sets it for every run started from that brief.  The
+        lock is unchanged: a second click while one is in flight is refused here.
+        """
         if not self._lock.acquire(blocking=False):
             raise ApiError("run_in_progress",
                            "a run is already in flight", status=409)
@@ -350,6 +356,8 @@ class AppActions:
                                status=409)
             path = self._definition_path(definition)
             limits = self._limits_for(path)
+            if run_3d:
+                limits["run_3d"] = True
             self._run.update({"state": "running", "run_id": None, "stage": None,
                               "started_utc": _now(), "finished_utc": None,
                               "error": None, "definition": str(path.relative_to(self.root)),

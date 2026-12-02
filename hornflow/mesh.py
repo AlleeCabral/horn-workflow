@@ -430,13 +430,17 @@ def mesh_report(m: SurfaceMesh) -> dict:
 def ground_image_mesh(m: SurfaceMesh, axis: int = 0, at: float = None) -> SurfaceMesh:
     """The body plus its mirror image in the ground plane (decision D7a).
 
-    **The assumed orientation.**  The x-z plane is the fold's own plane, so x is
-    up, z is the horn axis (the mouth fires along -z) and y is the width; the
-    horn stands on its foot, and the ground is the horizontal plane through the
-    lowest point of the air body, ``x = min(nodes[:, 0])`` (for the JBL U fold
-    1.218 m below the throat plane, which is the outer lip of the mouth).  The
-    throat plane ``z = 0`` is not the ground: both ends of a fold lie in it, and
-    mirroring there would put a second horn in front of the mouth.
+    **The orientation.**  The mesh must already be in its *playing pose*: mouth
+    axis horizontal, fold plane vertical, resting on its lowest point.  That pose
+    is derived from the fold by ``domain.orientation.playing_candidate``, so this
+    function assumes nothing about which fold it is given; the U fold was the only
+    one whose drawing happened to be in it (Phase 3 review, blocking 1).  ``x`` is
+    up, ``z`` the mouth axis in the drawing, and ``y`` the width; the ground is the
+    horizontal plane through the lowest point of the air body,
+    ``x = min(nodes[:, 0])`` (for the JBL U fold 1.218 m below the throat plane,
+    which is the outer lip of the mouth).  The throat plane ``z = 0`` is not the
+    ground: both ends of a fold lie in it, and mirroring there would put a second
+    horn in front of the mouth.
 
     A rigid plane at ``at`` reflects sound the way an image source of equal
     strength does, so solving the pair in free space gives the half-space answer

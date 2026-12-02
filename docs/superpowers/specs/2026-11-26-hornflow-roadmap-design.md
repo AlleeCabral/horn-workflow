@@ -191,6 +191,26 @@ transport.max_total_mass_kg  = None   # report only
 
 Applied in: Phase 4 Tasks 4.3 to 4.9.
 
+### D10. Playing orientation (open, working assumption recorded)
+
+The 3-D stage needs to know which way the horn faces when it plays. The working
+assumption, applied since 2026-12-02 (HORN-144):
+
+- the mouth axis is horizontal and the fold plane is vertical;
+- the horn rests on its lowest point, and the floor is the horizontal plane through
+  that point, parallel to the mouth axis;
+- `x` is up in the pose, the way the side view and the plots already read the model.
+
+The pose is derived from the fold (`hornflow/domain/orientation.py`), not assumed to
+be the U fold's drawing: the J fold's mouth fires along `-x` and the straight fold's
+section height is `x`, so only the U happened to be drawn in the playing pose. The
+brief may override which of the fold's own axes is vertical with the validated field
+`placement.up_axis` (`x` / `y` / `z`); absent means "derive it".
+
+This is an assumption until the owner decides: the alternative is a placement the
+owner names (on its side, on a wall bracket, mouth at a stated height). Applied in:
+Phase 3 review Batch 0 (HORN-144), and recorded in ADR-0018.
+
 ## Decided by the owner (2026-11-30)
 
 ### D11. Usage and packaging (HORN-77)

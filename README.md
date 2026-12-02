@@ -72,8 +72,8 @@ Where to read next:
 |---|---|---|---|
 | 0 | a trustworthy core: one writer for state, a guarded local API, bounded BEM tolerance, corrected physics | done, 2026-11-30 | [HORN-4](https://hornflow.atlassian.net/browse/HORN-4) |
 | 1 | a live tuning bench, a design diary, an evidence label on every number | done, 2026-12-01 | [HORN-5](https://hornflow.atlassian.net/browse/HORN-5) |
-| 2 | interactive bending of the horn path | planned | [HORN-6](https://hornflow.atlassian.net/browse/HORN-6) |
-| 3 | headless BEM, so the 3-D check runs without clicking | planned | [HORN-7](https://hornflow.atlassian.net/browse/HORN-7) |
+| 2 | interactive bending of the horn path | live, 2026-12-02 | [HORN-6](https://hornflow.atlassian.net/browse/HORN-6) |
+| 3 | headless BEM, so the 3-D check runs without clicking | live (not yet validated: HORN-142) | [HORN-7](https://hornflow.atlassian.net/browse/HORN-7) |
 | 4 | build companion and telescoping horn | planned | [HORN-8](https://hornflow.atlassian.net/browse/HORN-8) |
 | 5 | measurement loop, so a build can be measured against its model | planned | [HORN-9](https://hornflow.atlassian.net/browse/HORN-9) |
 | 6 | consolidation and documentation | planned | [HORN-10](https://hornflow.atlassian.net/browse/HORN-10) |
@@ -117,6 +117,19 @@ python3 -m hornflow.app
 
 It prints the address it serves (default `http://127.0.0.1:8765`) and the run it
 opened. Stop it with Ctrl-C; the app only answers requests from your own machine.
+
+The 3-D check is a choice, because it costs minutes: the Workflow tab's **Start run**
+does not solve it, and two things do:
+
+- the app's **Run 3-D check** button in the bend editor (mockup 02), which starts one
+  run with `limits.run_3d` set and says how long it should take;
+- `python3 -m hornflow.cli params/horn_jbl_1200b.yaml --run-3d`, or a frozen brief with
+  `run_3d: yes`.
+
+The solver is headless `bempp-cl` (`requirements-optional.txt`); when it is not
+installed the run records `skipped` with the install line, and no 3-D number is
+printed. Every 3-D figure carries the badge "3-D BEM, not validated" until HORN-142
+closes.
 
 ## How a design run works
 
@@ -220,8 +233,8 @@ The CI rule on `main` lives in [docs/github-ruleset.json](docs/github-ruleset.js
 
 ## Glossary
 
-- **AKABAK**: the acoustics solver used for the 3-D check; it runs in its own window under Wine.
-- **BEM**: boundary element method, a 3-D solve of the acoustic field; here the manual AKABAK step.
+- **AKABAK**: the Windows acoustics program used as an occasional cross-check of the headless BEM, not as the solver; the pipeline's 3-D answer comes from `bempp-cl` inside the app or the CLI.
+- **BEM**: boundary element method, a 3-D solve of the acoustic field; hornflow runs it headlessly with `bempp-cl` (decision D1), and AKABAK is the cross-check.
 - **Butterworth**: the standard filter shape the DSP high-pass uses, of order 2 or 4.
 - **cut-off frequency (fc)**: below this frequency the horn stops loading the driver and output falls.
 - **driver**: the loudspeaker unit itself, before it goes into any box.
