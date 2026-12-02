@@ -67,8 +67,15 @@ def field_part(candidate, field):
     values = np.asarray(values_rows[index], dtype=float)
     if values.size != rows * cols:
         return None
-    lo, hi = float(values.min()), float(values.max())
-    t = (values - lo) / max(hi - lo, 1e-9)
+    # One scale for the key and the scene: the model's own scale for the
+    # frequency this map shows (should-fix 4), never a second one computed here.
+    scale = field.get("scale") or {}
+    lo, hi = scale.get("min_db"), scale.get("max_db")
+    if lo is None or hi is None:
+        lo, hi = float(np.min(values)), float(np.max(values))
+    if not np.isfinite(values).all():
+        values = np.nan_to_num(values, nan=float(lo))
+    t = np.clip((values - float(lo)) / max(float(hi) - float(lo), 1e-9), 0.0, 1.0)
     hot = np.array([0.95, 0.64, 0.23, 1.0])
     cold = np.array([0.11, 0.16, 0.22, 1.0])
     colours = cold + (hot - cold) * t[:, None]

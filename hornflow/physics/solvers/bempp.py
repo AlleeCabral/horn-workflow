@@ -300,7 +300,7 @@ class BemppSolver:
 
     def solve(self, *, master, candidate, frequencies=None, ground: bool = False,
               formulation: str = "exterior-open", observation_points=None,
-              acoustic_wall_mm: float = 80.0, **_kw) -> SimulationRun:
+              acoustic_wall_mm: float = 80.0, body=None, **_kw) -> SimulationRun:
         from ...domain import orientation
         from ...manufacturing.meshbuild import exterior_body_mesh
         from ... import mesh, response, theory
@@ -314,23 +314,30 @@ class BemppSolver:
         # cases share this mesh, so their difference is one mesh's difference.
         # The body is built in the fold's playing pose: mouth axis horizontal,
         # fold plane vertical, resting on its lowest point (domain.orientation).
+        # A caller that already built it passes it in (`body`), so the stage
+        # builds one body mesh instead of one per solve and per block.
         up_axis = orientation.up_axis_for(self.params)
         posed = orientation.playing_candidate(candidate, up_axis)
-        body = exterior_body_mesh(posed, acoustic_wall_mm=acoustic_wall_mm, k=4,
-                                  stride=2)
+        if body is None:
+            body = exterior_body_mesh(posed, acoustic_wall_mm=acoustic_wall_mm, k=4,
+                                      stride=2)
         body_sha = mesh_fingerprint(body, float(np.max(f)), sim.c)["mesh_sha256"]
         solved = mesh.ground_image_mesh(body) if ground else body
         fingerprint = mesh_fingerprint(solved, float(np.max(f)), sim.c)
         mouth = np.asarray(posed.centreline.points[-1], dtype=float)
         out = np.asarray(posed.centreline.tangents[-1], dtype=float)
-        points = (np.asarray(observation_points, dtype=float).reshape(-1, 3)
-                  if observation_points is not None else
-                  (mouth + out * float(sim.observation_distance))[None, :])
+        # The mic is always the first probe, so ``spl_db`` is the level at the
+        # configured distance whatever points the caller asked for; ``p_obs``
+        # still holds exactly the caller's points (should-fix 9).
+        mic = (mouth + out * float(sim.observation_distance))[None, :]
+        observed = (np.asarray(observation_points, dtype=float).reshape(-1, 3)
+                    if observation_points is not None else None)
+        points = mic if observed is None else np.vstack([mic, observed])
         zt = np.empty(len(f), dtype=complex)
-        p_per_u = np.empty((len(f), len(points)), dtype=complex)
+        probe = np.empty((len(f), len(points)), dtype=complex)
         for i, fi in enumerate(f):
-            # one solve per frequency answers both the throat and the field
-            zt[i], p_per_u[i] = exterior_response(
+            # one solve per frequency answers the throat and the whole field
+            zt[i], probe[i] = exterior_response(
                 solved, frequency=float(fi), c=sim.c, rho=sim.rho, points=points)
         # the driver network loaded by the 3-D throat impedance: the network has
         # its own 400-point grid, so the 24 measured impedances are interpolated
@@ -344,8 +351,10 @@ class BemppSolver:
         u_drive = coupled.velocity * self.params.driver.Sd
         u_throat = (np.interp(f, grid, u_drive.real)
                     + 1j * np.interp(f, grid, u_drive.imag))
+        p_per_u = probe if observed is None else probe[:, 1:]
         p_obs = p_per_u * u_throat[:, None]
-        spl = 20.0 * np.log10(np.maximum(np.abs(p_obs[:, 0]), 1e-12) / theory.P_REF)
+        mic_p = p_obs[:, 0] if observed is None else probe[:, 0] * u_throat
+        spl = 20.0 * np.log10(np.maximum(np.abs(mic_p), 1e-12) / theory.P_REF)
         return SimulationRun(
             candidate_id=candidate.fold_id, architecture_id=master.architecture_id,
             solver=self.name, solver_version=version(), fidelity=self.fidelity,
@@ -357,7 +366,8 @@ class BemppSolver:
             radiation_condition=(
                 f"ground, image mesh in the plane {solved.meta['ground_plane']}"
                 if ground else "free-standing, open mouth (exterior domain)"),
-            observation_points=[list(map(float, q)) for q in points],
+            observation_points=[list(map(float, q))
+                                for q in (observed if observed is not None else points)],
             c=sim.c, rho=sim.rho,
             settings_hash=hashlib.sha256(
                 f"{sim.c}|{sim.rho}|{acoustic_wall_mm}|{formulation}|"

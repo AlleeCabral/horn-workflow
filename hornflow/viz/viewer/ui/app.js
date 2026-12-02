@@ -33,6 +33,22 @@
     if (v === null || v === undefined || v === '') return '-';
     return (typeof v === 'number') ? v.toFixed(digits === undefined ? 2 : digits) : String(v);
   }
+
+  // A pair field (width x depth): shown as "10, 8", sent as two numbers.  An
+  // input that is not two numbers goes to the model as typed, so the model's
+  // field error is what the user sees - the browser never accepts it itself.
+  function pairText(v) {
+    if (v === null || v === undefined || v === '') return '';
+    return Array.isArray(v) ? v.join(', ') : String(v);
+  }
+
+  function pairParse(raw) {
+    var parts = String(raw).split(',').map(function (s) { return s.trim(); });
+    if (parts.length !== 2 || parts[0] === '' || parts[1] === '') return raw;
+    var nums = [Number(parts[0]), Number(parts[1])];
+    if (!isFinite(nums[0]) || !isFinite(nums[1])) return raw;
+    return nums;
+  }
   function copyText(text, btn) {
     function done() {
       if (!btn) return;
@@ -584,7 +600,8 @@
   // could say "wave A complete" while required values were blank).
   function fieldRow(f) {
     var isSet = f.accepted === true;
-    var val = isSet ? (fmt(f.value, 3) + (f.unit ? ' ' + f.unit : ''))
+    var setText = (f.type === 'pair') ? pairText(f.value) : fmt(f.value, 3);
+    var val = isSet ? (setText + (f.unit ? ' ' + f.unit : ''))
                     : (f.required ? 'Required' : 'Optional');
     var wrap = h('div', { class: 'field' + (f.required && !isSet ? ' needs' : '') });
     var current = live.on && (f.key in live.dirty) ? live.dirty[f.key] : f.value;
@@ -603,6 +620,12 @@
           control.appendChild(o);
         });
         if (f.required && current === null) { control.selectedIndex = -1; }
+      } else if (f.type === 'pair') {
+        attrs.type = 'text';
+        attrs.value = pairText(current);
+        attrs.placeholder = '10, 8';
+        if (f.required) { attrs.required = 'required'; }
+        control = h('input', attrs);
       } else {
         attrs.type = (f.type === 'number') ? 'number' : 'text';
         attrs.step = 'any';
@@ -611,6 +634,10 @@
         control = h('input', attrs);
       }
       control.addEventListener('change', function () {
+        if (f.type === 'pair') {
+          setField(f.key, pairParse(control.value), false);
+          return;
+        }
         setField(f.key, control.value, f.type === 'number');
       });
       wrap.appendChild(h('div', { class: 'fline' }, [

@@ -151,10 +151,10 @@ def bend_view(state: dict, *, host: str = "static") -> dict:
 
 
 # The 3-D check's price, measured rather than guessed: the JBL U fold on
-# 2026-12-02 ran the whole pipeline in 661.6 s with the 3-D stage (24
-# frequencies, ground and free-standing, then the field map and the event) as
-# most of it.  The button prints this before anyone presses it.
-THREE_D_CHECK_MINUTES = 11
+# 2026-12-02 ran the whole pipeline in 296.9 s with the 3-D stage (48 solves: 24
+# frequencies x ground and free-standing, carrying the field-map and event
+# points in the same solves) at 295.4 s of it.  The button prints this first.
+THREE_D_CHECK_MINUTES = 5
 
 
 def _run_3d_action(state: dict, host: str) -> dict:
@@ -171,11 +171,11 @@ def _run_3d_action(state: dict, host: str) -> dict:
               else "this is a static copy: open it through the app to run one")
     return {"label": "Run 3-D check",
             "action": "act.run3d",
-            "expected": (f"about {THREE_D_CHECK_MINUTES} minutes: 24 frequencies, "
-                         "ground and free-standing, then the field map and the "
-                         "event"),
-            "why": ("measured on the JBL U fold: the whole pipeline took 661.6 s "
-                    "with the 3-D stage as most of it"),
+            "expected": (f"about {THREE_D_CHECK_MINUTES} minutes: 48 solves at 24 "
+                         "frequencies, ground and free-standing, and the field map "
+                         "and the event read off the same solves"),
+            "why": ("measured on the JBL U fold on 2026-12-02: 295.4 s of the whole "
+                    "pipeline's 296.9 s, 48 solves"),
             "enabled": bool(run_id) and live,
             "reason": reason}
 

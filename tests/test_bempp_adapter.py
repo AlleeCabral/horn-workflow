@@ -200,6 +200,46 @@ def test_the_solver_records_both_ground_and_free_standing_on_one_body_mesh():
 
 
 
+def test_the_mic_stays_the_level_point_when_observation_points_are_given(monkeypatch):
+    """should-fix 9: the grid points must not move ``spl_db`` off the mic.
+
+    The stage passes the field-map and event points to the same solve; the level
+    at the configured distance is still measured at the mic, and ``p_obs`` still
+    holds exactly the points the caller asked for.
+    """
+    from hornflow import config, fold
+    from hornflow.architecture.front_loaded import build_master
+    from hornflow.domain import orientation
+
+    params = config.load(ROOT / "params" / "horn_jbl_1200b.yaml")
+    _, master = build_master(params, "folded_horn")
+    candidate = fold.StraightFold().generate(master, {"wall_mm": 18.0})[0]
+    seen = {}
+
+    def fake(solved, *, frequency, c, rho, points):
+        seen["points"] = np.asarray(points, dtype=float)
+        p = np.full(len(points), 0.1 + 0j)
+        p[0] = 1.0 + 0j                     # the mic reads ten times the grid
+        return 1.0 + 0j, p
+
+    monkeypatch.setattr(adapter, "exterior_response", fake)
+    posed = orientation.playing_candidate(candidate)
+    mouth = np.asarray(posed.centreline.points[-1], dtype=float)
+    out = np.asarray(posed.centreline.tangents[-1], dtype=float)
+    obs = (mouth + out * 5.0)[None, :]
+    run = adapter.BemppSolver(params).solve(
+        master=master, candidate=candidate, frequencies=[60.0],
+        observation_points=obs)
+    assert seen["points"].shape == (2, 3)
+    assert np.allclose(seen["points"][0],
+                       mouth + out * params.simulation.observation_distance)
+    assert np.allclose(seen["points"][1], obs[0])
+    assert run.p_obs.shape == (1, 1)
+    assert np.allclose(run.observation_points, obs)
+    level_at_grid = 20.0 * np.log10(abs(run.p_obs[0, 0]) / 20.0e-6)
+    assert run.spl_db[0] - level_at_grid == pytest.approx(20.0, abs=1e-9)
+
+
 def _monopole_pair(frequency, radius, height, points):
     """The two analytic monopoles: the driven sphere and its mirror.
 
