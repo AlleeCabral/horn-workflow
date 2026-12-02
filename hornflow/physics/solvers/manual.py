@@ -38,10 +38,8 @@ MANIFEST_SCHEMA = "1.0"
 class ManualSolveState(str, Enum):
     """The lifecycle of the external, human-driven BEM solve."""
 
-    INPUTS_GENERATED = "INPUTS_GENERATED"
     GUI_REQUIRED = "GUI_REQUIRED"
     MANUAL_SOLVE_PENDING = "MANUAL_SOLVE_PENDING"
-    MANUAL_SOLVE_COMPLETED = "MANUAL_SOLVE_COMPLETED"
     VIPS_IMPORTED = "VIPS_IMPORTED"
     BEM_COMPARISON_COMPLETED = "BEM_COMPARISON_COMPLETED"
     BEM_VALIDATED = "BEM_VALIDATED"
@@ -60,10 +58,8 @@ REIMPORT_FROM = (ManualSolveState.BEM_VALIDATED.value,
                  ManualSolveState.BEM_ACCEPTED_WITH_TOLERANCE.value)
 
 ALLOWED_TRANSITIONS: dict[str, tuple[str, ...]] = {
-    ManualSolveState.INPUTS_GENERATED.value: (ManualSolveState.GUI_REQUIRED.value,),
     ManualSolveState.GUI_REQUIRED.value: (ManualSolveState.MANUAL_SOLVE_PENDING.value,),
-    ManualSolveState.MANUAL_SOLVE_PENDING.value: (ManualSolveState.MANUAL_SOLVE_COMPLETED.value,),
-    ManualSolveState.MANUAL_SOLVE_COMPLETED.value: (ManualSolveState.VIPS_IMPORTED.value,),
+    ManualSolveState.MANUAL_SOLVE_PENDING.value: (ManualSolveState.VIPS_IMPORTED.value,),
     ManualSolveState.VIPS_IMPORTED.value: (ManualSolveState.BEM_COMPARISON_COMPLETED.value,),
     ManualSolveState.BEM_COMPARISON_COMPLETED.value: (
         ManualSolveState.BEM_VALIDATED.value,
@@ -76,14 +72,31 @@ ALLOWED_TRANSITIONS: dict[str, tuple[str, ...]] = {
 
 # The order the pipeline walks through; useful for reporting.
 STATE_CHAIN: tuple[str, ...] = (
-    ManualSolveState.INPUTS_GENERATED.value,
     ManualSolveState.GUI_REQUIRED.value,
     ManualSolveState.MANUAL_SOLVE_PENDING.value,
-    ManualSolveState.MANUAL_SOLVE_COMPLETED.value,
     ManualSolveState.VIPS_IMPORTED.value,
     ManualSolveState.BEM_COMPARISON_COMPLETED.value,
     ManualSolveState.BEM_VALIDATED.value,
 )
+
+# Runs written before 2026-12-01 stored two states the pipeline never entered:
+# the stage jumps straight to GUI_REQUIRED, and an import goes from the pending
+# state to VIPS_IMPORTED.  Reading is migrated in memory, never rewritten on disk.
+LEGACY_STATES = {
+    "INPUTS_GENERATED": ManualSolveState.GUI_REQUIRED.value,
+    "MANUAL_SOLVE_COMPLETED": ManualSolveState.VIPS_IMPORTED.value,
+}
+
+
+def migrate(state) -> str:
+    """A stored manual-solve state as the current machine spells it.
+
+    A run from before 2026-12-01 may carry either retired name.  This is a reading:
+    the state file is never rewritten, so an old run keeps its own bytes and only the
+    view and the import path see the migrated name.
+    """
+    value = str(state or "")
+    return LEGACY_STATES.get(value, value)
 
 
 def can_advance(current: str, target: str) -> bool:

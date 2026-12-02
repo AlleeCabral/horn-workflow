@@ -284,7 +284,7 @@ def test_mode_and_manual_bem_are_derived_from_the_state():
     assert view["mode"] == "review"                 # fixture ends BEM_VALIDATED
     mb = view["manual_bem"]
     assert mb["available"] is True and mb["state"] == "BEM_VALIDATED"
-    assert mb["chain"][0] == "INPUTS_GENERATED" and mb["chain"][-1] == "BEM_VALIDATED"
+    assert mb["chain"][0] == "GUI_REQUIRED" and mb["chain"][-1] == "BEM_VALIDATED"
     assert len(mb["checklist"]) == 9
     assert "GUI" in (mb["reason"] or "")
     # the open (manual) phase is a different mode on the same shape
@@ -296,6 +296,23 @@ def test_mode_and_manual_bem_are_derived_from_the_state():
     assert V.build_view(s, now=FIXED_NOW)["mode"] == "blocked"
 
 
+def test_an_old_run_with_a_retired_state_reads_as_the_migrated_one():
+    """3.9: a state file from before 2026-12-01 loads, and is not rewritten on disk."""
+    old = _state_with_bem("MANUAL_SOLVE_COMPLETED")
+    view = V.build_view(old, now=FIXED_NOW)
+
+    assert view["manual_bem"]["state"] == "VIPS_IMPORTED"
+    assert view["import_panel"]["state"] == "VIPS_IMPORTED"
+    # the documented chain is the current one, whatever the file says
+    assert view["manual_bem"]["chain"][0] == "GUI_REQUIRED"
+    assert "MANUAL_SOLVE_COMPLETED" not in view["manual_bem"]["chain"]
+    # reading migrated it in memory only: the caller's state is untouched
+    assert old["validation"]["bem_manual"]["state"] == "MANUAL_SOLVE_COMPLETED"
+    # the earlier retired name lands on the state it used to precede
+    assert V.build_view(_state_with_bem("INPUTS_GENERATED"),
+                        now=FIXED_NOW)["manual_bem"]["state"] == "GUI_REQUIRED"
+
+
 def test_import_panel_carries_the_cli_command():
     ip = _built()["import_panel"]
     assert ip["available"] is False                # the static host cannot mutate
@@ -304,7 +321,7 @@ def test_import_panel_carries_the_cli_command():
     assert "--bem-import" in ip["command"]
     assert ip["last_source"] and ip["last_utc"]    # the fixture records a real import
     # ready only while the manual phase is open
-    assert V.build_view(_state_with_bem("MANUAL_SOLVE_COMPLETED"),
+    assert V.build_view(_state_with_bem("MANUAL_SOLVE_PENDING"),
                         now=FIXED_NOW)["import_panel"]["ready"] is True
     assert ip["ready"] is False
 
@@ -337,7 +354,10 @@ def test_next_action_rules_first_match_wins():
 
     assert label(_state_with_bem("GUI_REQUIRED")) == "Copy AKABAK checklist"
     assert label(_state_with_bem("MANUAL_SOLVE_PENDING")) == "Import & validate (.vips)"
-    assert label(_state_with_bem("MANUAL_SOLVE_COMPLETED")) == "Import & validate (.vips)"
+    # the retired name still reads: it is migrated in memory to VIPS_IMPORTED, so the
+    # whole-panel answer is the one that state gives (3.9)
+    assert label(_state_with_bem("MANUAL_SOLVE_COMPLETED")) == \
+        label(_state_with_bem("VIPS_IMPORTED"))
 
     s = _state_with_bem("BEM_REJECTED", metrics={
         "curve": "Mic1", "n_points": 10, "worst_diff_db": 11.6, "mean_diff_db": -8.7,

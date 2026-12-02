@@ -33,20 +33,41 @@ VIEW_SCHEMA = "1.3"
 # The eight manual-solve states, in order (the authoritative definition lives in
 # hornflow.physics.solvers.manual; repeated here only as a display order).
 BEM_STATES = (
-    "INPUTS_GENERATED", "GUI_REQUIRED", "MANUAL_SOLVE_PENDING",
-    "MANUAL_SOLVE_COMPLETED", "VIPS_IMPORTED", "BEM_COMPARISON_COMPLETED",
-    "BEM_VALIDATED", "BEM_REJECTED", "BEM_ACCEPTED_WITH_TOLERANCE",
+    "GUI_REQUIRED", "MANUAL_SOLVE_PENDING", "VIPS_IMPORTED",
+    "BEM_COMPARISON_COMPLETED", "BEM_VALIDATED", "BEM_REJECTED",
+    "BEM_ACCEPTED_WITH_TOLERANCE",
 )
-BEM_OPEN = ("GUI_REQUIRED", "MANUAL_SOLVE_PENDING", "MANUAL_SOLVE_COMPLETED")
+BEM_OPEN = ("GUI_REQUIRED", "MANUAL_SOLVE_PENDING")
+
+
+def _bem_state(bem) -> str:
+    """The stored manual-solve state, migrated from the two retired names."""
+    from ..physics.solvers.manual import migrate
+
+    return migrate((bem or {}).get("state") or "GUI_REQUIRED")
+
+
+def _chain(bem) -> list:
+    """The display order of the states: the stored one, migrated, retired names dropped.
+
+    A run written before 2026-12-02 may carry a chain with the two retired states in
+    it; the page shows the machine it is running under, not the one it was written by.
+    """
+    from ..physics.solvers.manual import migrate
+
+    stored = [migrate(name) for name in ((bem or {}).get("chain") or BEM_STATES)]
+    seen: list = []
+    for name in stored:
+        if name in BEM_STATES and name not in seen:
+            seen.append(name)
+    return seen
 
 # The chip class the page gives each BEM state (HORN-67).  The class is a model
 # decision: special-casing one state in the page would render every other state
 # unstyled, so a state with no entry is a bug, not a blank chip.
 CHIP_CLASS = {
-    "INPUTS_GENERATED": "warn",
     "GUI_REQUIRED": "warn",
     "MANUAL_SOLVE_PENDING": "warn",
-    "MANUAL_SOLVE_COMPLETED": "warn",
     "VIPS_IMPORTED": "warn",
     "BEM_COMPARISON_COMPLETED": "warn",
     "BEM_VALIDATED": "ok",
@@ -677,7 +698,7 @@ def _manual_bem(bem: dict, stages: dict, exports: dict) -> dict:
                 "exported_files": exports["count"],
                 "newest_export_utc": exports["newest_utc"], "chain": list(BEM_STATES)}
     return {
-        "state": bem.get("state"),
+        "state": _bem_state(bem),
         "available": True,
         "reason": bem.get("reason"),
         "solver": bem.get("solver"),
@@ -686,7 +707,7 @@ def _manual_bem(bem: dict, stages: dict, exports: dict) -> dict:
         "export_dir": bem.get("export_dir"),
         "manifest": bem.get("manifest"),
         "recipe": _recipe_path(bem),
-        "chain": list(bem.get("chain") or BEM_STATES),
+        "chain": _chain(bem),
         "checklist": list(CHECKLIST_ITEMS),
         "exported_files": exports["count"],
         "newest_export_utc": exports["newest_utc"],
@@ -729,12 +750,12 @@ def _import_panel(bem: dict, state: dict, export_dir, project_root=None) -> dict
     if target is not None:
         start = Path(project_root) if project_root is not None else Path(".")
         command = f"python3 -m hornflow.cli --bem-import {project_rel(target, start)}"
-    bem_state = bem.get("state") or "INPUTS_GENERATED"
+    bem_state = _bem_state(bem)
     return {
         "available": False,            # static host: no mutation (M4 adds /api/import)
-        "ready": bem_state in ("MANUAL_SOLVE_PENDING", "MANUAL_SOLVE_COMPLETED"),
+        "ready": bem_state in ("MANUAL_SOLVE_PENDING",),
         "state": bem_state,
-        "enabled_when_state": "MANUAL_SOLVE_COMPLETED",
+        "enabled_when_state": "MANUAL_SOLVE_PENDING",
         "export_dir": export,
         "last_source": bem.get("source"),
         "last_utc": bem.get("imported_utc"),
@@ -746,8 +767,8 @@ def _outcome(bem: dict, state: dict, findings: list) -> dict:
     from ..workflow import decisions
 
     final = state.get("final_recommendations") or {}
-    bem_state = bem.get("state") or "INPUTS_GENERATED"
-    if bem_state in BEM_OPEN or bem_state in ("INPUTS_GENERATED", "VIPS_IMPORTED"):
+    bem_state = _bem_state(bem)
+    if bem_state in BEM_OPEN or bem_state == "VIPS_IMPORTED":
         exit_name = None
     elif bem_state in ("BEM_VALIDATED", "BEM_ACCEPTED_WITH_TOLERANCE"):
         exit_name = "record_decision"
@@ -1006,7 +1027,7 @@ def _next_action(mode: str, gates: list, questions: list, bem_state: str,
                    g.get("detail") or "A stage did not pass.",
                    "Acoustics", "copy_command", from_stage)
 
-    if bem_state in ("MANUAL_SOLVE_PENDING", "MANUAL_SOLVE_COMPLETED"):
+    if bem_state == "MANUAL_SOLVE_PENDING":
         return act("act.bem.import", "Import & validate (.vips)",
                    "The .vips export is the last manual step; the import validates "
                    "it and compares it with the 1-D reference.",
@@ -1149,7 +1170,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
     current_decision = _decisions.last_decision(s)
     accepted_unvalidated = bool(current_decision
                                 and current_decision.get("kind") == "accept_unvalidated")
-    bem_state = str(bem.get("state") or "INPUTS_GENERATED")
+    bem_state = _bem_state(bem)
     first_run = not run_rec.get("run_id")
 
     log_map = logs if logs is not None else _read_logs(run_dir)
