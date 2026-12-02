@@ -568,13 +568,33 @@ The rejected shape stays on the record: a closed driven cap of its own was built
 free-field value of a bare piston, because that cap closed the air and left the wall solid open.
 The plug closes the solid, not the air.
 
-**Dense LU below 8 000 unknowns, GMRES above.** `bempp.solve_strategy` picks the linear
-solve from the unknown count and every solve prints the choice (`bempp: 1 281 unknowns,
-dense LU`). LU is direct, gives the same answer on every run, and costs O(n^3) time and
-O(n^2) memory; above about 8 000 unknowns the factorisation stops fitting. On the 780 to
-5 000-unknown cases here it is the faster of the two as well, because a resonance makes
-GMRES stall while LU does not: the closed-closed pipe sweep below (9 frequencies, 642
-unknowns each) runs in about two minutes end to end.
+**What the plug, DP0 and quadrature 8 changed (2026-12-02, HORN-142).** Three things moved at
+once, and each is recorded in the run: the throat is a solid plug (above), the density and the
+Neumann data moved from P1 to DP0, so one unknown sits on each element and the drive lives only on
+the elements that carry the `throat` tag, and the regular quadrature order went from bempp's
+default 4 to 8, set by `bempp.configure_quadrature` on every solve and recorded in
+`validity_flags["quadrature_regular"]`. On the coarse pipe at 54 Hz the order alone moves |Z| from
+254 750 to 191 839, so it is not a detail.
+
+The pipe oracle on this laptop, commit `bb6e2ca`, 20 segments per ring and 32 stations (2 600
+elements, DP0, quadrature 8), a 1 Hz sweep from 52 to 58 Hz:
+
+| frequency | 52 | 53 | 54 | 55 | 56 | 57 | 58 |
+|---|---|---|---|---|---|---|---|
+| \|Z\| Pa s/m3 | 79 015 | 126 613 | 313 951 | 563 865 | 155 489 | 89 414 | 62 635 |
+
+The parabola through 54, 55 and 56 Hz gives **54.88 Hz**, +1.70 percent against the 53.96 Hz the
+finite-lip correction predicts, inside the 3 percent band. The 12 x 16 level read 55.01 Hz on the
+same code, so the peak moves toward the prediction as the mesh refines. The welded-membrane body
+on P1 with quadrature 4 read 55.86 Hz, +3.5 percent, outside the band.
+
+**Dense LU below 8 000 unknowns, GMRES above, counted in DP0 unknowns.** `bempp.solve_strategy`
+picks the linear solve from the unknown count and every solve prints the choice (`bempp: 792
+unknowns (DP0), quadrature 8, dense LU`). LU is direct, gives the same answer on every run, and
+costs O(n^3) time and O(n^2) memory; above about 8 000 unknowns the factorisation stops fitting.
+DP0 has one unknown per element, so the count is the element count and a mesh that was cheap in
+P1 is not cheap here: 20 x 32 is 2 600 unknowns and 32 x 64 is over 10 000, which is why the
+second level runs GMRES and a coarser sweep step.
 
 **The open pipe on the closed body, and it still misses (2026-12-02).** Uniform pipe,
 0.05309 m2, 1.499 m, driven at the throat, 80 mm acoustic wall, rings 20 / 32 stations,

@@ -174,6 +174,27 @@ def main(command: str, out: Path, *, table=None, env=None) -> int:
 
 
 
+def _running(gh) -> dict:
+    """The ``bem.yml`` run that is still going, if any: one measurement at a time.
+
+    ``gh workflow run`` does not return the id of the run it created, so two
+    dispatches in flight leave the poll guessing which run is whose; the first
+    version followed whichever finished first and printed another job's numbers.
+    """
+    code, out, _err = gh(["run", "list", "--workflow", "bem.yml", "--limit", "5",
+                          "--json", "databaseId,status,conclusion"])
+    if code != 0 or not (out or "").strip():
+        return {}
+    try:
+        rows = json.loads(out)
+    except ValueError:
+        return {}
+    for row in rows:
+        if str(row.get("status")) != "completed":
+            return row
+    return {}
+
+
 def remote(command: str, *, ref: str | None = None, gh=None, env=None,
            out_dir: Path | None = None, sleep=time.sleep) -> int:
     """Ask GitHub for one job, poll it with numbered polls, download the artifact."""
@@ -189,6 +210,11 @@ def remote(command: str, *, ref: str | None = None, gh=None, env=None,
             "-f", f"command={command}"]
     if ref:
         args += ["-f", f"ref={ref}"]
+    busy = _running(gh)
+    if busy:
+        print(f"remote: run {busy.get('databaseId')} is still {busy.get('status')}; "
+              "one measurement at a time", file=sys.stderr)
+        return 1
     code, _out, err = gh(args)
     if code != 0:
         print(f"remote: gh workflow run failed: {(err or '').strip()[:300]}",

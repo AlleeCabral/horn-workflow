@@ -82,12 +82,18 @@ class _Gh:
     def __init__(self, states):
         self.states = list(states)
         self.calls = []
+        self.looked = False
 
     def __call__(self, args):
         self.calls.append(list(args))
         if args[:2] == ["workflow", "run"]:
             return 0, "", ""
         if args[:2] == ["run", "list"]:
+            if not self.looked:
+                # the pre-dispatch look: nothing running yet
+                self.looked = True
+                return 0, json.dumps([{"databaseId": 6, "status": "completed",
+                                       "conclusion": "success"}]), ""
             state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
             return 0, json.dumps([state]), ""
         if args[:2] == ["run", "download"]:
@@ -109,7 +115,7 @@ def test_remote_polls_then_downloads_the_artifact(tmp_path):
                           out_dir=out, sleep=lambda seconds: None)
     assert code == 0
     polls = [call for call in gh.calls if call[:2] == ["run", "list"]]
-    assert len(polls) == 2
+    assert len(polls) == 3, polls          # the pre-dispatch look, then two polls
     downloads = [call for call in gh.calls if call[:2] == ["run", "download"]]
     assert downloads and downloads[0][2] == "42"
     assert str(out / "42") in downloads[0]
@@ -170,10 +176,23 @@ def test_remote_dispatches_from_the_ref_it_measures():
                           sleep=lambda seconds: None)
 
     assert code == 0
-    assert gh.calls[0] == ["workflow", "run", "bem.yml",
-                           "--ref", "fix/HORN-142-bem-solid-plug",
-                           "-f", "command=validate",
-                           "-f", "ref=fix/HORN-142-bem-solid-plug"]
+    runs = [call for call in gh.calls if call[:2] == ["workflow", "run"]]
+    assert runs == [["workflow", "run", "bem.yml",
+                     "--ref", "fix/HORN-142-bem-solid-plug",
+                     "-f", "command=validate",
+                     "-f", "ref=fix/HORN-142-bem-solid-plug"]], gh.calls
+
+
+def test_remote_refuses_while_another_run_is_in_flight():
+    """`gh workflow run` returns no id, so two in flight cannot be told apart."""
+    gh = _Gh([{"databaseId": 9, "status": "in_progress", "conclusion": ""}])
+    gh.looked = True                 # the pre-dispatch look is the one that sees it
+
+    code = bem_job.remote("validate", gh=gh, env={}, out_dir=Path("/tmp/x"),
+                          sleep=lambda seconds: None)
+
+    assert code == 1
+    assert not [call for call in gh.calls if call[:2] == ["workflow", "run"]], gh.calls
 
 
 def test_remote_dispatches_from_main_by_default():
@@ -182,9 +201,9 @@ def test_remote_dispatches_from_main_by_default():
     bem_job.remote("validate", gh=gh, env={}, out_dir=Path("/tmp/x"),
                    sleep=lambda seconds: None)
 
-    assert gh.calls[0][:4] == ["workflow", "run", "bem.yml", "--ref"]
-    assert gh.calls[0][4] == "main"
-    assert "ref=" not in " ".join(gh.calls[0])
+    runs = [call for call in gh.calls if call[:2] == ["workflow", "run"]]
+    assert runs[0][:5] == ["workflow", "run", "bem.yml", "--ref", "main"]
+    assert "ref=" not in " ".join(runs[0])
 
 
 def test_the_irregular_command_is_the_pipe_oracle_at_both_levels(tmp_path, monkeypatch):
