@@ -342,6 +342,16 @@ def test_the_pipe_command_is_the_oracle_at_both_levels(tmp_path, monkeypatch):
     assert summary["result"]["pass"] is True
 
 
+def test_the_pipe_cases_measure_the_oracle_mesh_levels():
+    """The case name says the level: 20 x 32 is the 20-segment ring, k=5, not k=20."""
+    import hornflow.bem_validate as bv
+
+    levels = {row["k"]: row["stations"] for row in bv.PIPE_ORACLE_LEVELS}
+    assert bem_job.PIPE_LEVELS == {"pipe-20x32": (5, 32), "pipe-32x64": (8, 64)}
+    assert bem_job.PIPE_LEVELS["pipe-20x32"] == (min(levels), levels[min(levels)])
+    assert bem_job.PIPE_LEVELS["pipe-32x64"] == (max(levels), levels[max(levels)])
+
+
 def test_the_workflow_has_plan_solve_collect_and_a_350_minute_limit():
     """One job per frequency, one collect that runs even when a solve died."""
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "bem.yml")

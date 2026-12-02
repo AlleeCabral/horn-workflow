@@ -35,7 +35,9 @@ REFERENCE_POINTS = 24
 PIPE_SWEEP = (52.0, 56.0, 0.25)
 PIPE_EXPECTED_HZ = 53.96        # the finite-lip prediction for the pipe's 80 mm wall
 PIPE_TOLERANCE = 0.03
-PIPE_LEVELS = {"pipe-20x32": (20, 32), "pipe-32x64": (32, 64)}
+PIPE_LEVELS = {"pipe-20x32": (5, 32), "pipe-32x64": (8, 64)}
+# meshbuild's k is a quarter of the ring: k=5 is the 20-segment ring of "20 x 32", the
+# same pair the oracle sweeps, so a case measures the level its name states.
 MODEL_CHECK_DB = 3.0
 WALL_THICK_MM = {"walls-120": 120.0, "walls-160": 160.0}
 WALL_SPL_DB = 0.5               # the ADR's modelling assumption, 80 against 120 mm
