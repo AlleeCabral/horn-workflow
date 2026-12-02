@@ -337,11 +337,15 @@ through the mouth into free space. AKABAK becomes an occasional cross-check.
 
 **What is measured.** `bempp-cl==0.4.2` in `.venv`, numba backend, no GPU.
 
-| Check | Result | Where |
-|---|---|---|
-| Pulsating sphere, radius 0.3 m, 60 and 200 Hz, real and imaginary parts | worst 1.8 percent of the analytic magnitude on a 1280-element icosphere | `tests/test_bempp_adapter.py::test_pulsating_sphere_matches_analytic` |
-| Driven interior sphere, 60 Hz, pressure magnitude at the centre | 0.5 percent | `test_interior_cavity_solves_the_driven_sphere` |
-| Straight JBL cavity, throat impedance at 60 Hz | `0.4 + 194 j` (3-D) against `3033 j` (1-D rigid mouth) | `tests/test_bempp_adapter.py`, measured 2026-12-01 |
+| Check | Result | Where | source | commit |
+|---|---|---|---|---|
+| Pulsating sphere, radius 0.3 m, 60 and 200 Hz, real and imaginary parts | worst 1.8 percent of the analytic magnitude on a 1280-element icosphere | `tests/test_bempp_adapter.py::test_pulsating_sphere_matches_analytic` | laptop | f22fc32 |
+| Driven interior sphere, 60 Hz, pressure magnitude at the centre | 0.5 percent | `test_interior_cavity_solves_the_driven_sphere` | laptop | f22fc32 |
+| Straight JBL cavity, throat impedance at 60 Hz | `0.4 + 194 j` (3-D) against `3033 j` (1-D rigid mouth) | `tests/test_bempp_adapter.py`, measured 2026-12-01, superseded: welded-membrane body, no plug | laptop | f22fc32 |
+
+The two oracles above are pinned by the suite and re-measured at every commit, so `f22fc32`
+is where they were last read; the straight-cavity row is history from the welded body and
+the model check below replaces it.
 
 The first two pin the time convention and the jump relation; bempp solves in
 `exp(-i w t)` with `exp(+i k r)`, HornFlow in `exp(+j w t)` with `exp(-j k r)`, and the
@@ -374,15 +378,19 @@ column is the harness after the fixes listed under the table.
 | mouth | `Mouth` interface Interior/Exterior, `baffle` unused | mouth open, one exterior domain | different |
 | radiation | free-standing 4 pi (the history verdict) | exterior free space, 4 pi | same |
 | 1-D SPL model | not used for the reference | `half_space` defaults to true, 2 pi | different, forced off in the harness |
-| frequencies | 60 to 200 Hz, logarithmic, N = 24 | the same 24 | same |
+| frequencies | 60 to 200, logarithmic, N = 24 | the same 24 | same |
 | drive level | 2.83 V, `Is rms` checked (Vpk 4.0) | `simulation.voltage` 2.83 V rms | same |
 | Mic1 | (0, 0, 2.499 m), 1.0 m in front of the mouth at z = 1.499 m | mouth + 1.0 m on axis = (0, 0, 2.499) | same |
-| SPL reference | rms-referenced dB SPL, 20 uPa | rms, 20 uPa | same |
+| SPL reference | rms-referenced, 20 uPa | rms, 20 uPa | same |
 | rear enclosure | `Encl` Vb = 0.028 m3 | `driver.rear_volume` 28 000 cm3 = 0.028 m3 | same |
 | diaphragm | `Diaph front` = `Diaph rear` = 259.43 mm, not referenced | Sd 528.60 cm2, dD 259.4 mm | same |
 | excursion | `LE1`, labelled Peak | rms, `velocity / (j w)` | different, sqrt(2) applied once in the comparison |
 | throat impedance | `RadImp1`, Pa s/m3, amplitude | mean throat pressure over volume velocity, amplitude | same |
 | volume velocity | `LE4` q_u, Peak, m3/s | unit volume velocity, amplitude | same |
+
+The frequencies are Hz and the SPL reference is dB SPL at 20 uPa; the table compares two set-ups,
+not two measurements, so it carries no source row. The only numbers it states are the model's own
+settings.
 
 Fixed in the harness before the Stage A run: the mic point is asserted to be the
 AKABAK point (0, 0, 2.499 m); the coupled solve runs free-standing (`half_space` off);
@@ -392,7 +400,8 @@ quarter model against the 5 104-triangle whole body, and the interior/exterior m
 interface against an open mouth in one exterior domain.
 
 **The D1 model check passes (1-D against 3-D, 3 dB).** (open annulus, superseded: see
-"The watertight body and the four reruns" below.) Straight JBL cavity, 60 Hz, the
+"The watertight body and the four reruns" below. Measured on the laptop at a pre-plug commit the
+log did not record, so the rows below claim no source.) Straight JBL cavity, 60 Hz, the
 single-layer exterior body against the 1-D Webster throat impedance of the same design
 with the configured mouth termination (`piston_infinite_baffle`, `568.7 + 5314.9 j`):
 
@@ -408,8 +417,8 @@ discretisation. The same reference at coarser meshes read 2.98, 1.73 and 1.31 at
 called `568.7 + 5314.9 j` a rigid-mouth value and that was wrong: it is the
 `piston_infinite_baffle` value, the termination the configuration asks for.
 
-**The D1 solver check (3-D against AKABAK, 1 to 2 dB)** (open annulus, superseded: see the
-rerun below). `python3 -m hornflow.bem_validate
+**The D1 solver check (3-D against AKABAK, 1 to 2 dB)** (open annulus, superseded, and a
+cross-check only: reference model disputed, see HORN-140). `python3 -m hornflow.bem_validate
 --solver-check` solves the 24 exact `Rad1_23Sept26` frequencies and compares three
 channels: the throat impedance against `RadImp1`, the on-axis SPL at the mic against
 `Mic1`, and the excursion against `LE1`. The two negative controls reuse the same 3-D
@@ -417,7 +426,8 @@ dataset against the wrong design (`Jbl1200B_horn_19Sept26`, `Rad1_22Sept26`), be
 check that cannot reject them proves nothing.
 
 **Measured, 2026-12-01, 5 104-element body, single-layer exterior, 24 frequencies.**
-(open annulus, superseded: see the rerun below.)
+(open annulus, superseded: see the rerun below. The reference is a cross-check only: reference
+model disputed, see HORN-140.)
 Differences are 3-D against AKABAK, in dB; the impedance is the magnitude ratio.
 
 | frequency | |Z| | SPL | excursion |
@@ -488,11 +498,14 @@ out.** Acoustics only,
 free-standing 4 pi, all 24 frequencies, no driver model. (a) the 1-D Webster model with
 `half_space` off, (b) the headless 3-D solve, (c) AKABAK. The frequency of the |Z| peak:
 
-| source | |Z| peak | p/q peak |
+| model | |Z| peak | p/q peak |
 |---|---|---|
-| 1-D Webster, free-standing | 82.14 Hz | 200 Hz |
-| headless, 5 104 elements | 82.14 Hz | 153.94 Hz |
-| AKABAK `Rad1_23Sept26` | 101.27 Hz | 200 Hz |
+| 1-D Webster, free-standing, superseded | 82.14 Hz | 200 Hz |
+| headless, 5 104 elements, superseded | 82.14 Hz | 153.94 Hz |
+| AKABAK `Rad1_23Sept26`, superseded, cross-check, reference model disputed, see HORN-140 | 101.27 Hz | 200 Hz |
+
+Kept as history: measured on the laptop at a pre-plug commit the log did not record, so the rows
+claim no source, and the comparison is a cross-check only (HORN-140).
 
 The 1-D model and the headless solve put the impedance peak on the same frequency to the
 last frequency in the grid, and disagree by 1.0 dB at 60 Hz, at most 1.6 dB up to 74 Hz,
@@ -529,9 +542,13 @@ rho = 1.205 kg/m3, so the length and the medium are not the explanation.
 
 | mesh | peak (parabola on a 0.5 Hz sweep) | delta/a | predicted |
 |---|---|---|---|
-| rings 12, 16 stations | 52.93 Hz | 0.93 | 0.693 |
-| rings 20, 16 stations | 52.26 Hz | 1.09 | 0.693 |
-| rings 20, 32 stations | 52.63 Hz | 1.00 | 0.693 |
+| rings 12, 16 stations, superseded | 52.93 Hz | 0.93 | 0.693 |
+| rings 20, 16 stations, superseded | 52.26 Hz | 1.09 | 0.693 |
+| rings 20, 32 stations, superseded | 52.63 Hz | 1.00 | 0.693 |
+
+These three are history from the open-annulus body (measured on the laptop at a pre-plug commit the
+log did not record); the plug, DP0 and quadrature 8 read a different peak, in "What the plug, DP0
+and quadrature 8 changed" below.
 
 **The mouth offset was a hole in the body mesh (2026-12-01).** `exterior_body_mesh` left
 the wall solid open in two places: an 80 mm annular gap at the mouth, where the lip face
@@ -577,15 +594,17 @@ default 4 to 8, set by `bempp.configure_quadrature` on every solve and recorded 
 254 750 to 191 839, so it is not a detail.
 
 The pipe oracle on this laptop, commit `bb6e2ca`, 20 segments per ring and 32 stations (2 600
-elements, DP0, quadrature 8), a 1 Hz sweep from 52 to 58 Hz:
+elements, DP0, quadrature 8), a 1 Hz sweep from 52 to 58 Hz (source: laptop, commit `bb6e2ca`,
+the run log `/tmp/hfl/pipe_2032b.log`):
 
 | frequency | 52 | 53 | 54 | 55 | 56 | 57 | 58 |
 |---|---|---|---|---|---|---|---|
 | \|Z\| Pa s/m3 | 79 015 | 126 613 | 313 951 | 563 865 | 155 489 | 89 414 | 62 635 |
 
 The parabola through 54, 55 and 56 Hz gives **54.88 Hz**, +1.70 percent against the 53.96 Hz the
-finite-lip correction predicts, inside the 3 percent band. The 12 x 16 level read 55.01 Hz on the
-same code, so the peak moves toward the prediction as the mesh refines. The welded-membrane body
+finite-lip correction predicts, inside the 3 percent band. The 12 x 16 level read **55.01 Hz** on
+the same code, from a 0.5 Hz sweep in `/tmp/hfl/pipe_sweep.log` (source: laptop, commit `bb6e2ca`),
+so the peak moves toward the prediction as the mesh refines. The welded-membrane body
 on P1 with quadrature 4 read 55.86 Hz, +3.5 percent, outside the band.
 
 **Dense LU below 8 000 unknowns, GMRES above, counted in DP0 unknowns.** `bempp.solve_strategy`
@@ -600,33 +619,35 @@ second level runs GMRES and a coarser sweep step.
 on GitHub from the branch under test, and every `summary.json` carries `measured_sha`, the commit
 the job checked out, so a number can be placed. All of these were measured on `bb6e2ca`.
 
-| measurement | what it did | numbers |
-|---|---|---|
-| `jbl-default` | the whole 3-D stage on the shipped example: 24 frequencies, 2 880 elements, 736.5 s | status passed; ground against free-standing at the mic: **4.04 dB mean, 8.94 dB worst** over 60 to 200 Hz; throat impedance moves -0.33 dB mean |
-| `validate` | the 24-frequency D1 solver check against `Rad1_23Sept26`, the Stage A table and the wall rows | not measured: the job passed its 120-minute limit on 2026-12-02 and was stopped before it wrote its summary |
-| `convergence` | the 1-D against 3-D model check at 60 Hz on three graded meshes, 1 255.7 s | 5 152 elements: **-0.72 dB**; 10 304: **-0.59 dB**; 20 608: **-0.28 dB**, against the 1-D Webster value of the same design |
-| `irregular` | the pipe oracle at 20 x 32 and 32 x 64 | 20 x 32 on this laptop, commit `bb6e2ca`: **54.88 Hz, +1.70 percent**; 32 x 64 not measured: the job passed its 120-minute limit |
+| measurement | what it did | numbers | source | commit |
+|---|---|---|---|---|
+| `jbl-default` | the whole 3-D stage on the shipped example: 24 frequencies, 2 880 elements, 736.5 s | status passed; ground against free-standing at the mic: **4.04 dB mean, 8.94 dB worst** over 60 to 200 Hz; throat impedance moves -0.33 dB mean. Measured on `bb6e2ca`, not validated | run 46935242310 | bb6e2ca |
+| `validate` | the 24-frequency D1 solver check against `Rad1_23Sept26`, the Stage A table and the wall rows | not measured: the job passed its 120-minute limit on 2026-12-02 and was stopped before it wrote its summary | run 46935239363 | bb6e2ca |
+| `convergence`, mesh convergence | the 1-D against 3-D magnitude ratio at 60 Hz on three graded meshes, 1 255.7 s | 5 152 elements: **-0.72 dB**; 10 304: **-0.59 dB**; 20 608: **-0.28 dB**, against the 1-D Webster value of the same design. This is the solver against itself, a mesh convergence result, and not the 24-frequency check | run 46935240873 | bb6e2ca |
+| `irregular`, 20 x 32 | the pipe oracle at 20 x 32, 52 to 58 Hz at 1 Hz, parabola fit | **54.88 Hz, +1.70 percent** against 53.96 Hz | laptop | bb6e2ca |
+| `irregular`, 32 x 64 | the pipe oracle at 32 x 64 | not measured: the job passed its 120-minute limit on 2026-12-02 | run 46935237984 | bb6e2ca |
 
-**The 3.8 conclusion, from these numbers and not from a target.** Ground against free-standing
+**The 3.8 numbers, measured on `bb6e2ca` and not validated.** Ground against free-standing
 differs by 4.04 dB mean at the mic over the band, worst 8.94 dB, and the throat impedance moves
 by -0.33 dB: a horn on the floor is not the free-standing horn, and the difference is larger than
 the 3 dB band at its worst. The old "-8.6 dB" line was the 3-D-against-1-D question; measured, the
-3-D ground case reads **+2.71 dB mean above the 1-D model, worst 15.21 dB**, so the 1-D level is
-not off by a constant that a placement change explains.
+3-D ground case reads **+2.71 dB mean above the 1-D model, worst 15.21 dB**. That is a number from
+an unvalidated solver, so it is recorded and not turned into a conclusion: the badge does not move
+until the pipe and the model check pass.
 
 **Parked again, 2026-12-02 (HORN-142, second attempt), and the badge does not move.** The solid
 plug, DP0 and quadrature 8 fix what the first attempt diagnosed: the surface is a 2-manifold, the
 drive sits on the throat's own elements, and the pipe oracle's peak is inside the 3 percent band at
 both levels that finished (55.01 Hz at 12 x 16 and 54.88 Hz at 20 x 32, against 53.96 Hz), while
-the 1-D against 3-D model check tightened from 1.05 and 1.18 dB to 0.72, 0.59 and 0.28 dB on
+the mesh convergence check tightened from 1.05 and 1.18 dB to 0.72, 0.59 and 0.28 dB at 60 Hz on
 graded meshes. What did not finish is what the badge needs: the 32 x 64 pipe level and the
-24-frequency D1 job each passed their 120-minute GitHub limit without writing a summary, and a
+24-frequency job each passed their 120-minute GitHub limit without writing a summary, and a
 measurement that did not complete is not a pass. So every 3-D number keeps the badge
 "3-D BEM, not validated", no `BEM_VALIDATED` state is written, and HORN-142 stays open.
 
 Next, in this order: one job per level (the tool now refuses two `bem.yml` runs at once, so a job
-cannot print another's numbers), the 32 x 64 pipe level on its own, and then the 24-frequency D1
-job split into the gate and the two cross-checks. Nothing about a tolerance changes.
+cannot print another's numbers), the 32 x 64 pipe level on its own, and then the 24-frequency model
+check as its own matrix job. Nothing about a tolerance changes.
 
 **The open pipe on the closed body, and it still misses (2026-12-02, superseded by HORN-142).**
 Uniform pipe,
@@ -662,12 +683,12 @@ until the pipe closes. No D1 value is claimed from them.
 **Parked, 2026-12-02: the state of 3.6, and every 3-D number keeps its badge.** Time box
 reached, so 3.6 stops here and the record is:
 
-| oracle | measured | expected | verdict |
-|---|---|---|---|
-| pulsating sphere, 0.3 m, 60 and 200 Hz | worst 1.8 percent | analytic | pass |
-| closed-closed pipe, rings 20 / 32 stations | 114.91 Hz | c/2L = 114.41 Hz, +0.44 percent | pass (0.5 percent band) |
-| uniform open pipe, rings 20 / 32 stations, 0.1 Hz parabola | 55.86 Hz | 53.96 Hz, +3.5 percent, delta/a 0.278 | fail |
-| rigid piston in a baffle | 2 dB against R1 and X1 | analytic | the 3-frequency version runs in the suite |
+| oracle | measured | expected | verdict | source | commit |
+|---|---|---|---|---|---|
+| pulsating sphere, 0.3 m, 60 and 200 Hz | worst 1.8 percent | analytic | pass | laptop | f22fc32 |
+| closed-closed pipe, rings 20 / 32 stations | 114.91 Hz | c/2L = 114.41 Hz, +0.44 percent | pass (0.5 percent band), superseded: measured before DP0 and quadrature 8 | none | none |
+| uniform open pipe, rings 20 / 32 stations, 0.1 Hz parabola | 55.86 Hz | 53.96 Hz, +3.5 percent, delta/a 0.278 | superseded: the plug, DP0 and quadrature 8 read 54.88 Hz at the same level | none | none |
+| rigid piston in a baffle | 2 dB against R1 and X1 | analytic | the 3-frequency version runs in the suite | laptop | f22fc32 |
 
 The open pipe's implied end correction, delta/a = 0.278, is *below* the 0.613 a that a thin
 unflanged opening carries, and no plain opening in air is below that: an opening whose
