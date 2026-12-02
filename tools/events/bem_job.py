@@ -1,16 +1,21 @@
-"""Heavy BEM solves on demand, off the laptop: one command, one summary, one artifact.
+"""Heavy BEM solves on demand: one case, one frequency per GitHub job, one collect.
 
-Called by ``.github/workflows/bem.yml`` (``workflow_dispatch``) and by the laptop
-through ``tools/task remote``.  The five commands map to the measurement functions the
-3-D work already exposes; nothing here guesses a number and nothing merges.
+Called by ``.github/workflows/bem.yml`` and by the laptop through ``tools/task remote``.
+A case is a list of frequencies.  The plan job prints that list as a matrix, one solve job
+measures one point and uploads it, and the collect job refuses to fit or judge unless
+every point exists and every point names the same commit.  Nothing here guesses a number
+and nothing merges.
 
-Run standalone (the workflow does this):
-    python3 tools/events/bem_job.py <command> [out_dir]
+    python3 tools/events/bem_job.py plan <case>
+    python3 tools/events/bem_job.py point <case> <frequency> [out_dir]
+    python3 tools/events/bem_job.py collect <case> [out_dir]
+    python3 tools/events/bem_job.py pipe|irregular|convergence|jbl-default [out_dir]
 """
 
 from __future__ import annotations
 
 import json
+import math
 import os
 import subprocess
 import sys
@@ -21,40 +26,404 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-COMMANDS = ("validate", "convergence", "irregular", "jbl-default")
+CASES = ("pipe-20x32", "pipe-32x64", "model-check", "walls-120", "walls-160", "ground-3.8")
+LEGACY = ("pipe", "irregular", "convergence", "jbl-default")
+COMMANDS = ("plan", "point", "collect", *LEGACY)
+
+BAND_HZ = (60.0, 200.0)
+REFERENCE_POINTS = 24
+PIPE_SWEEP = (52.0, 56.0, 0.25)
+PIPE_EXPECTED_HZ = 53.96        # the finite-lip prediction for the pipe's 80 mm wall
+PIPE_TOLERANCE = 0.03
+PIPE_LEVELS = {"pipe-20x32": (20, 32), "pipe-32x64": (32, 64)}
+MODEL_CHECK_DB = 3.0
+WALL_THICK_MM = {"walls-120": 120.0, "walls-160": 160.0}
+WALL_SPL_DB = 0.5               # the ADR's modelling assumption, 80 against 120 mm
+JBL_EXAMPLE = "params/horn_jbl_1200b.yaml"
 
 
-def _validate() -> dict:
-    """The D1 solver check, the Stage A cross-check and the wall sensitivity.
+class Refused(Exception):
+    """A collect cannot fit or judge, and says why instead of writing a number."""
 
-    Three measurements ride one job because each one is the same solve tree: the
-    3-D body against ``Rad1_23Sept26`` on its 24 frequencies (the gate), the
-    driver-free Stage A table (a cross-check only) and the 80 against 120 and 160
-    mm acoustic wall (the modelling assumption).
+
+def _band() -> list[float]:
+    """The 24 reference frequencies: 60 to 200 Hz, logarithmic, as the D1 work states them."""
+    import numpy as np
+
+    return [round(float(f), 3)
+            for f in np.geomspace(BAND_HZ[0], BAND_HZ[1], REFERENCE_POINTS)]
+
+
+def case_frequencies(case: str) -> list[float]:
+    """One case's frequency list: the pipe sweeps, or the 24 reference frequencies."""
+    if case in PIPE_LEVELS:
+        start, stop, step = PIPE_SWEEP
+        count = int(round((stop - start) / step)) + 1
+        return [round(start + step * index, 3) for index in range(count)]
+    if case in WALL_THICK_MM or case in ("model-check", "ground-3.8"):
+        return _band()
+    raise ValueError(f"unknown case {case!r}; choose one of " + ", ".join(CASES))
+
+
+def plan(case: str) -> dict:
+    """The plan job's output: the case's frequencies as a matrix of one-field entries."""
+    frequencies = case_frequencies(case)
+    return {"case": case, "frequencies": frequencies,
+            "matrix": {"include": [{"frequency": f} for f in frequencies]}}
+
+
+def _adapter():
+    from hornflow.physics.solvers import bempp
+
+    return bempp
+
+
+def _linear_method(adapter) -> dict:
+    """What the adapter's last solve chose: the DP0 unknowns and dense LU or GMRES."""
+    last = getattr(adapter, "last_solve", None)
+    record = dict(last() if last is not None else {})
+    return {"unknowns": record.get("unknowns"), "method": record.get("method")}
+
+
+def _pipe_point(case: str, frequency: float, adapter) -> dict:
+    """One sweep point of the uniform-pipe oracle, at the case's mesh level."""
+    from hornflow import bem_validate as bv
+
+    k, stations = PIPE_LEVELS[case]
+    mesh = bv.pipe_mesh(k=k, stations=stations)
+    z = bv._pipe_solve(float(frequency), mesh=mesh)
+    return {"z": complex(z), "p": None, "elements": len(mesh.tris)}
+
+
+def _model_check_point(frequency: float, adapter) -> dict:
+    """One frequency of the D1 model check: 3-D |Z| against the 1-D value, free-standing."""
+    from hornflow import bem_validate as bv
+
+    elements, _seconds, z = bv._measure(float(frequency), 4, bv.WALLS_MM[0])
+    z_1d = complex(bv._one_dimensional([float(frequency)])[0][0])
+    return {"z": complex(z), "p": None, "elements": int(elements),
+            "extra": {"z_1d_re": z_1d.real, "z_1d_im": z_1d.imag,
+                      "db": 20.0 * math.log10(abs(z) / abs(z_1d))}}
+
+
+def _wall_point(case: str, frequency: float, adapter) -> dict:
+    """One frequency of the wall check: the 80 mm wall against the case's acoustic wall."""
+    from hornflow import bem_validate as bv
+
+    thick = WALL_THICK_MM[case]
+    elements_thin, _s1, z_thin, p_thin = bv._measure_pair(float(frequency), 4, bv.WALLS_MM[0])
+    elements_thick, _s2, z_thick, p_thick = bv._measure_pair(float(frequency), 4, thick)
+    return {"z": complex(z_thick), "p": complex(p_thick), "elements": int(elements_thick),
+            "extra": {"wall_mm": thick, "elements_thin": int(elements_thin),
+                      "impedance_db": 20.0 * math.log10(abs(z_thick) / abs(z_thin)),
+                      "spl_db": 20.0 * math.log10(abs(p_thick) / abs(p_thin)),
+                      "z_thin_re": z_thin.real, "z_thin_im": z_thin.imag,
+                      "p_thin_re": p_thin.real, "p_thin_im": p_thin.imag}}
+
+
+def _jbl_body():
+    """The shipped example's chosen fold, built the way the 3-D stage builds it.
+
+    A ground case on any other body would not be comparable with the stage's numbers:
+    the pose puts the mouth horizontal and the horn on its lowest point, and the same
+    acoustic wall, mesh order and stride give the same surface.
     """
     import numpy as np
 
+    from hornflow import config
+    from hornflow.architecture.front_loaded import build_master
+    from hornflow.domain import orientation
+    from hornflow.fold import generators as fold_generators
+    from hornflow.fold import live as fold_live
+    from hornflow.manufacturing.meshbuild import exterior_body_mesh
+
+    params = config.load(ROOT / JBL_EXAMPLE)
+    _params, master = build_master(params, "folded_horn")
+    limits = {"f_passband_max": params.target.f_high, "c": params.simulation.c,
+              "wall_mm": 18.0, "min_bend_radius_m": 0.0,
+              "max_fold_count": 99, "area_rms_tol": 0.15}
+    candidates = [cand for gen in fold_generators() for cand in gen.generate(master, limits)]
+    valid = [cand for cand in candidates if cand.valid]
+    chosen = fold_live.choose_fold(valid, limits)["chosen"]
+    posed = orientation.playing_candidate(chosen, orientation.up_axis_for(params))
+    body = exterior_body_mesh(posed, acoustic_wall_mm=80.0, k=4, stride=2)
+    mouth = np.asarray(posed.centreline.points[-1], dtype=float)
+    out = np.asarray(posed.centreline.tangents[-1], dtype=float)
+    mic = (mouth + out * float(params.simulation.observation_distance))[None, :]
+    return params, body, mic
+
+
+def _ground_point(frequency: float, adapter) -> dict:
+    """One frequency of 3.8: the same body with and without the ground image.
+
+    The 1-D values of the same design travel with the point, so collect can load the
+    driver network on all 24 frequencies at once instead of inventing a drive per job.
+    """
+    from hornflow import bem_validate as bv
+    from hornflow import mesh as meshmod
+
+    params, body, mic = _jbl_body()
+    sim = params.simulation
+    free = adapter.exterior_response(body, frequency=float(frequency), c=sim.c, rho=sim.rho,
+                                     points=mic)
+    ground = adapter.exterior_response(meshmod.ground_image_mesh(body),
+                                       frequency=float(frequency), c=sim.c, rho=sim.rho,
+                                       points=mic)
+    z_1d, pq_1d = bv._one_dimensional([float(frequency)])
+    z_free, p_free = complex(free[0]), complex(free[1][0])
+    z_ground, p_ground = complex(ground[0]), complex(ground[1][0])
+    return {"z": z_ground, "p": p_ground, "elements": len(body.tris),
+            "extra": {"free_z_re": z_free.real, "free_z_im": z_free.imag,
+                      "free_p_re": p_free.real, "free_p_im": p_free.imag,
+                      "z_1d_re": complex(z_1d[0]).real,
+                      "z_1d_im": complex(z_1d[0]).imag,
+                      "pq_1d": float(pq_1d[0])}}
+
+
+POINT_TABLE = {
+    "pipe-20x32": _pipe_point,
+    "pipe-32x64": _pipe_point,
+    "model-check": lambda case, frequency, adapter: _model_check_point(frequency, adapter),
+    "walls-120": _wall_point,
+    "walls-160": _wall_point,
+    "ground-3.8": lambda case, frequency, adapter: _ground_point(frequency, adapter),
+}
+
+
+def _pair(real, imag):
+    """A complex value as two JSON numbers, or None when the point has none."""
+    if real is None or imag is None:
+        return None, None
+    return float(real), float(imag)
+
+
+def point(case: str, frequency: float, *, measure=None, adapter=None) -> dict:
+    """One measured point: what the case's measure returned, plus its provenance."""
+    if case not in POINT_TABLE:
+        raise ValueError(f"unknown case {case!r}; choose one of " + ", ".join(CASES))
+    adapter = adapter if adapter is not None else _adapter()
+    measure = measure if measure is not None else POINT_TABLE[case]
+    started = time.time()
+    data = measure(case, float(frequency), adapter)
+    z = data.get("z")
+    p = data.get("p")
+    record = {"case": case, "frequency": round(float(frequency), 3),
+              "elements": int(data.get("elements") or 0),
+              "seconds": round(time.time() - started, 1),
+              "measured_sha": _measured_sha()}
+    record["z_re"], record["z_im"] = _pair(None if z is None else z.real,
+                                           None if z is None else z.imag)
+    record["p_re"], record["p_im"] = _pair(None if p is None else p.real,
+                                           None if p is None else p.imag)
+    record.update(_linear_method(adapter))
+    record.update(data.get("extra") or {})
+    return record
+
+
+
+
+def _read_points(out_dir, case: str) -> dict:
+    """Every point of one case under ``out_dir``, by frequency."""
+    found: dict = {}
+    for path in sorted(Path(out_dir).rglob(f"{case}/*.json")):
+        if path.name == "summary.json":
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise Refused(f"{path} is not JSON: {exc}") from exc
+        if not isinstance(data, dict) or "frequency" not in data:
+            raise Refused(f"{path} carries no frequency")
+        found[round(float(data["frequency"]), 3)] = data
+    return found
+
+
+def _checked_points(out_dir, case: str) -> list[dict]:
+    """The case's points in frequency order, or a refusal that names what is wrong."""
+    expected = case_frequencies(case)
+    found = _read_points(out_dir, case)
+    missing = [frequency for frequency in expected if round(frequency, 3) not in found]
+    if missing:
+        raise Refused(f"{case} is missing {len(missing)} of {len(expected)} points: "
+                      + ", ".join(f"{frequency:g}" for frequency in missing))
+    commits: dict = {}
+    for frequency in expected:
+        sha = str(found[round(frequency, 3)].get("measured_sha") or "")
+        if not sha:
+            raise Refused(f"{case} at {frequency:g} Hz names no commit, so the number "
+                          "cannot be placed")
+        commits.setdefault(sha, []).append(frequency)
+    if len(commits) > 1:
+        named = "; ".join(f"{sha[:9]} ({len(values)} points)"
+                          for sha, values in commits.items())
+        raise Refused(f"{case} mixed commits: {named}")
+    return [found[round(frequency, 3)] for frequency in expected]
+
+
+def _fit_peak(frequencies, magnitudes) -> dict:
+    """The parabola vertex through the best point and its two neighbours."""
+    best = max(range(len(magnitudes)), key=lambda index: magnitudes[index])
+    if best in (0, len(magnitudes) - 1):
+        raise Refused(f"the |Z| maximum sits at {frequencies[best]:g} Hz, the sweep edge; "
+                      "peak at the sweep edge, widen the window")
+    x0, y0 = frequencies[best - 1], magnitudes[best - 1]
+    x1, y1 = frequencies[best], magnitudes[best]
+    x2, y2 = frequencies[best + 1], magnitudes[best + 1]
+    curvature = y0 - 2.0 * y1 + y2
+    peak = x1 if curvature >= 0.0 else x1 + (x1 - x0) * (y0 - y2) / (2.0 * curvature)
+    return {"peak_hz": float(peak), "at_grid_hz": float(x1), "magnitude": float(y1)}
+
+
+def _judge_pipe(case: str, points: list[dict]):
+    frequencies = [p["frequency"] for p in points]
+    magnitudes = [math.hypot(p["z_re"], p["z_im"]) for p in points]
+    fit = _fit_peak(frequencies, magnitudes)
+    error = 100.0 * (fit["peak_hz"] - PIPE_EXPECTED_HZ) / PIPE_EXPECTED_HZ
+    inside = abs(fit["peak_hz"] - PIPE_EXPECTED_HZ) <= PIPE_TOLERANCE * PIPE_EXPECTED_HZ
+    result = {"expected_hz": PIPE_EXPECTED_HZ, "tolerance": PIPE_TOLERANCE,
+              "peak_hz": round(fit["peak_hz"], 2), "at_grid_hz": fit["at_grid_hz"],
+              "magnitude": round(fit["magnitude"]), "error_pct": round(error, 2),
+              "elements": points[0].get("elements"), "points": len(points)}
+    rows = [(f"{p['frequency']:g}",
+             f"{math.hypot(p['z_re'], p['z_im']):,.0f} Pa s/m3", p) for p in points]
+    return ("pass" if inside else "fail"), result, rows
+
+
+def _judge_model_check(case: str, points: list[dict]):
+    pairs = [(p["frequency"], float(p["db"])) for p in points]
+    worst = max(pairs, key=lambda pair: abs(pair[1]))
+    failing = [frequency for frequency, value in pairs if abs(value) > MODEL_CHECK_DB]
+    result = {"band_db": MODEL_CHECK_DB, "points": len(pairs),
+              "worst_db": round(abs(worst[1]), 2), "worst_frequency": worst[0],
+              "worst_signed_db": round(worst[1], 2), "failing_frequencies": failing}
+    rows = [(f"{frequency:g}", f"{value:+.2f} dB", point)
+            for (frequency, value), point in zip(pairs, points)]
+    return ("pass" if not failing else "fail"), result, rows
+
+
+def _judge_wall(case: str, points: list[dict]):
+    impedance = [float(p["impedance_db"]) for p in points]
+    spl = [float(p["spl_db"]) for p in points]
+    result = {"wall_mm": WALL_THICK_MM[case], "band_db": WALL_SPL_DB, "points": len(points),
+              "mean_impedance_db": round(sum(impedance) / len(impedance), 2),
+              "worst_impedance_db": round(max(abs(v) for v in impedance), 2),
+              "mean_spl_db": round(sum(spl) / len(spl), 2),
+              "worst_spl_db": round(max(abs(v) for v in spl), 2)}
+    rows = [(f"{p['frequency']:g}",
+             f"{p['impedance_db']:+.2f} dB |Z|, {p['spl_db']:+.2f} dB SPL", p)
+            for p in points]
+    return ("pass" if result["worst_spl_db"] <= WALL_SPL_DB else "fail"), result, rows
+
+
+def _judge_ground(case: str, points: list[dict]):
+    """Ground against free, and the 3-D ground against the 1-D model, on one drive."""
     from hornflow import bem_validate as bv
 
-    out = bv.solver_check()
-    stage = bv.stage_a()
-    sensitivity = {
-        "80_against_120": bv.wall_sensitivity(bv.STAGE_A_FREQUENCIES[:2],
-                                              walls=(80.0, 120.0)),
-        "80_against_160": bv.wall_sensitivity(bv.STAGE_A_FREQUENCIES[:2],
-                                              walls=(80.0, 160.0)),
-    }
-    return {"elements": [int(e) for e in out.get("elements") or []],
-            "frequencies": [round(float(f), 2)
-                            for f in np.asarray(out.get("frequency", [])).ravel()],
-            "result": {"verdict": out.get("verdict"),
-                       "worst": {k: round(float(v), 2)
-                                 for k, v in (out.get("worst") or {}).items()},
-                       "controls": {k: (v.get("verdict") if isinstance(v, dict) else v)
-                                    for k, v in (out.get("controls") or {}).items()},
-                       "stage_a": {"rows": stage["rows"], "worst": stage["worst"],
-                                   "verdict": stage["verdict"]},
-                       "wall_sensitivity": sensitivity}}
+    frequencies = [p["frequency"] for p in points]
+
+    def series(real: str, imag: str) -> list[complex]:
+        return [complex(p[real], p[imag]) for p in points]
+
+    spl_ground = bv.finish_at(frequencies, series("z_re", "z_im"),
+                              series("p_re", "p_im"))["spl_db"]
+    spl_free = bv.finish_at(frequencies, series("free_z_re", "free_z_im"),
+                            series("free_p_re", "free_p_im"))["spl_db"]
+    spl_one_d = bv.finish_at(frequencies, series("z_1d_re", "z_1d_im"),
+                             [float(p["pq_1d"]) for p in points])["spl_db"]
+    difference = [float(g) - float(f) for g, f in zip(spl_ground, spl_free)]
+    against = [float(g) - float(w) for g, w in zip(spl_ground, spl_one_d)]
+    worst = max(range(len(against)), key=lambda index: abs(against[index]))
+    above = max(range(len(against)), key=lambda index: against[index])
+    result = {"points": len(points),
+              "mean_spl_diff_db": round(sum(difference) / len(difference), 2),
+              "worst_spl_diff_db": round(max(abs(v) for v in difference), 2),
+              "offset_mean_db": round(sum(against) / len(against), 2),
+              "offset_worst_db": round(abs(against[worst]), 2),
+              "offset_worst_frequency": frequencies[worst],
+              "furthest_above_frequency": frequencies[above],
+              "furthest_above_db": round(against[above], 2),
+              "badge": "3-D BEM, not validated"}
+    rows = [(f"{frequency:g}",
+             f"ground {float(g):.2f} dB, free {float(f):.2f} dB, 1-D {float(w):.2f} dB", point)
+            for frequency, g, f, w, point
+            in zip(frequencies, spl_ground, spl_free, spl_one_d, points)]
+    return "recorded", result, rows
+
+
+JUDGE = {"pipe-20x32": _judge_pipe, "pipe-32x64": _judge_pipe,
+         "model-check": _judge_model_check, "walls-120": _judge_wall,
+         "walls-160": _judge_wall, "ground-3.8": _judge_ground}
+
+
+def _summary_markdown(summary: dict) -> str:
+    lines = [f"## bem {summary['case']}",
+             "",
+             f"- run: {summary['run'] if summary['run'] is not None else '(laptop)'}",
+             f"- measured on: `{summary['measured_sha']}`",
+             f"- points: {summary['points']}",
+             f"- unknowns: {', '.join(str(n) for n in summary['unknowns']) or 'n/a'}",
+             f"- linear method: {', '.join(summary['methods']) or 'n/a'}",
+             f"- verdict: **{summary['verdict']}**",
+             "",
+             "| frequency | value | unknowns | method | seconds |",
+             "|---|---|---|---|---|"]
+    for name, value, point in summary["rows"]:
+        lines.append(f"| {name} | {value} | {point.get('unknowns') or 'n/a'} | "
+                     f"{point.get('method') or 'n/a'} | {point.get('seconds')} |")
+    lines += ["", "result: `" + json.dumps(summary["result"], default=str) + "`", ""]
+    return "\n".join(lines)
+
+
+def collect(case: str, out_dir, *, env=None) -> tuple[int, str]:
+    """Read every point of one case; write the summary, or refuse with the reason."""
+    env = dict(os.environ if env is None else env)
+    try:
+        points = _checked_points(out_dir, case)
+        verdict, result, rows = JUDGE[case](case, points)
+    except Refused as exc:
+        return 2, f"collect: {exc}"
+    run = str(env.get("GITHUB_RUN_ID") or "")
+    summary = {"case": case, "run": int(run) if run.isdigit() else None,
+               "measured_sha": points[0]["measured_sha"], "points": len(points),
+               "frequencies": [p["frequency"] for p in points],
+               "unknowns": sorted({int(p["unknowns"]) for p in points if p.get("unknowns")}),
+               "methods": sorted({str(p["method"]) for p in points if p.get("method")}),
+               "wall_s": round(sum(float(p.get("seconds") or 0.0) for p in points), 1),
+               "verdict": verdict, "result": result, "rows": rows}
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "summary.json").write_text(json.dumps(summary, indent=2, default=str),
+                                      encoding="utf-8")
+    markdown = _summary_markdown(summary)
+    (out / "summary.md").write_text(markdown, encoding="utf-8")
+    _step_summary(summary, env)
+    return 0, markdown
+
+
+
+# ---------------------------------------------------------------- one-command measurements
+
+def _pipe() -> dict:
+    """The uniform-pipe oracle at 20 x 32 and 32 x 64, against the finite-lip 53.96 Hz."""
+    from hornflow import bem_validate as bv
+
+    out = bv.pipe_oracle()
+    return {"elements": [int(row["elements"]) for row in out["levels"]],
+            "frequencies": [],
+            "result": {"expected_hz": out["expected_hz"], "levels": out["levels"],
+                       "pass": out["pass"]}}
+
+
+def _irregular() -> dict:
+    """The irregular-frequency probe (HORN-124): 1 Hz from 100 to 130 Hz."""
+    try:
+        from hornflow import bem_probe
+    except ImportError as exc:
+        raise RuntimeError("hornflow.bem_probe is on HORN-124's branch; merge it first") from exc
+    rows = bem_probe.sweep(100.0, 130.0, 1.0)
+    return {"elements": [],
+            "frequencies": [round(float(row["frequency"]), 2) for row in rows],
+            "result": {"rows": rows}}
 
 
 def _convergence() -> dict:
@@ -67,17 +436,6 @@ def _convergence() -> dict:
             "result": {"rows": rows, "verdict": bv.verdict(rows)}}
 
 
-def _irregular() -> dict:
-    """The uniform-pipe oracle at 20 x 32 and 32 x 64 (HORN-142, HORN-124 next)."""
-    from hornflow import bem_validate as bv
-
-    out = bv.pipe_oracle()
-    return {"elements": [int(row["elements"]) for row in out["levels"]],
-            "frequencies": [],
-            "result": {"expected_hz": out["expected_hz"], "levels": out["levels"],
-                       "pass": out["pass"]}}
-
-
 def _jbl_default() -> dict:
     """The shipped example with the whole 3-D stage: the run the owner usually asks for."""
     import tempfile
@@ -85,7 +443,7 @@ def _jbl_default() -> dict:
     from hornflow.workflow import run_pipeline
 
     root = Path(tempfile.mkdtemp(prefix="bem-job-", dir=str(ROOT)))
-    summary = run_pipeline(str(ROOT / "params" / "horn_jbl_1200b.yaml"),
+    summary = run_pipeline(str(ROOT / JBL_EXAMPLE),
                            out_root=str(root), limits={"run_3d": True})
     state = json.loads((Path(summary["run_dir"]) / "state.json")
                        .read_text(encoding="utf-8"))
@@ -100,29 +458,34 @@ def _jbl_default() -> dict:
                        "worst_spl_diff_db": comparison.get("worst_spl_diff_db"),
                        "mean_z_diff_db": comparison.get("mean_z_diff_db"),
                        "worst_z_diff_db": comparison.get("worst_z_diff_db"),
+                       "spl_diff_db": comparison.get("spl_diff_db"),
                        "band_hz": comparison.get("band_hz"),
-                       # the 1-D against 3-D offset the badge reports
                        "offset": comparison.get("offset")}}
 
 
-TABLE = {"validate": _validate, "convergence": _convergence,
-         "irregular": _irregular, "jbl-default": _jbl_default}
+TABLE = {"pipe": _pipe, "irregular": _irregular, "convergence": _convergence,
+         "jbl-default": _jbl_default}
 
 
 def _step_summary(summary: dict, env) -> None:
+    """The job's markdown in GITHUB_STEP_SUMMARY, when the environment names one."""
     path = str(env.get("GITHUB_STEP_SUMMARY") or "")
     if not path:
         return
-    lines = ["| field | value |", "| --- | --- |",
-             f"| command | {summary['command']} |",
-             f"| ref | {summary['ref']} |",
-             f"| elements | {', '.join(str(e) for e in summary['elements']) or 'n/a'} |",
-             f"| frequencies | {len(summary['frequencies'])} |",
-             f"| wall_s | {summary['wall_s']} |",
-             f"| result | {json.dumps(summary['result'], default=str)} |"]
+    if "rows" in summary:
+        text = _summary_markdown(summary)
+    else:
+        text = "\n".join([
+            "| field | value |", "| --- | --- |",
+            f"| command | {summary['command']} |",
+            f"| ref | {summary['ref']} |",
+            f"| elements | {', '.join(str(e) for e in summary['elements']) or 'n/a'} |",
+            f"| frequencies | {len(summary['frequencies'])} |",
+            f"| wall_s | {summary['wall_s']} |",
+            f"| result | {json.dumps(summary['result'], default=str)} |"])
     try:
         with open(path, "a", encoding="utf-8") as handle:
-            handle.write("\n".join(lines) + "\n")
+            handle.write(text + "\n")
     except OSError:
         pass
 
@@ -139,16 +502,44 @@ def _measured_sha() -> str:
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
-def main(command: str, out: Path, *, table=None, env=None) -> int:
-    """Run one command, write ``summary.json`` and the job summary. 0 or non-zero."""
+
+def main(command: str, out, *, table=None, env=None, case: str | None = None,
+         frequency: float | None = None, measure=None) -> int:
+    """Run one command. 0 done, 1 the measurement failed, 2 refused or bad usage."""
     env = dict(os.environ if env is None else env)
     if command not in COMMANDS:
         print(f"bem_job: unknown command {command!r}; choose one of "
               + ", ".join(COMMANDS), file=sys.stderr)
         return 2
-    table = TABLE if table is None else table
+    if command in ("plan", "point", "collect") and case not in CASES:
+        print(f"bem_job: unknown case {case!r}; choose one of " + ", ".join(CASES),
+              file=sys.stderr)
+        return 2
+    if command == "plan":
+        print(json.dumps(plan(case)["matrix"]))
+        return 0
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    if command == "point":
+        if frequency is None:
+            print("bem_job: point needs a frequency", file=sys.stderr)
+            return 2
+        try:
+            data = point(case, float(frequency), measure=measure)
+        except Exception as exc:                   # noqa: BLE001 - recorded, not hidden
+            print(f"bem_job: point {case} {frequency:g} Hz failed: {exc}", file=sys.stderr)
+            return 1
+        target = out / case / f"{float(frequency):.3f}.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+        print(f"bem_job: point {case} {frequency:g} Hz, {data['seconds']} s, "
+              f"{data.get('unknowns') or '?'} unknowns, {data.get('method') or '?'}")
+        return 0
+    if command == "collect":
+        status, message = collect(case, out, env=env)
+        print(message)
+        return status
+    table = TABLE if table is None else table
     started = time.time()
     status = 0
     try:
@@ -173,89 +564,74 @@ def main(command: str, out: Path, *, table=None, env=None) -> int:
     return status
 
 
-
-def _running(gh) -> dict:
-    """The ``bem.yml`` run that is still going, if any: one measurement at a time.
-
-    ``gh workflow run`` does not return the id of the run it created, so two
-    dispatches in flight leave the poll guessing which run is whose; the first
-    version followed whichever finished first and printed another job's numbers.
-    """
+def _recent(gh) -> list[dict]:
+    """The last few ``bem.yml`` runs, newest first."""
     code, out, _err = gh(["run", "list", "--workflow", "bem.yml", "--limit", "5",
                           "--json", "databaseId,status,conclusion"])
     if code != 0 or not (out or "").strip():
-        return {}
+        return []
     try:
         rows = json.loads(out)
     except ValueError:
-        return {}
-    for row in rows:
-        if str(row.get("status")) != "completed":
-            return row
-    return {}
+        return []
+    return rows if isinstance(rows, list) else []
 
 
-def remote(command: str, *, ref: str | None = None, gh=None, env=None,
+def remote(case: str, *, ref: str | None = None, gh=None, env=None,
            out_dir: Path | None = None, sleep=time.sleep) -> int:
-    """Ask GitHub for one job, poll it with numbered polls, download the artifact."""
+    """Dispatch one case from the ref under measure, watch it, download its summary."""
     env = dict(os.environ if env is None else env)
-    if command not in COMMANDS:
-        print(f"remote: unknown command {command!r}; choose one of "
-              + ", ".join(COMMANDS), file=sys.stderr)
+    if case not in CASES:
+        print(f"remote: unknown case {case!r}; choose one of " + ", ".join(CASES),
+              file=sys.stderr)
         return 2
     gh = gh or _gh_cli
-    # The run is dispatched FROM the ref under measure, so its head branch names the
-    # code the numbers belong to; the input makes the job check that ref out too.
-    args = ["workflow", "run", "bem.yml", "--ref", ref or "main",
-            "-f", f"command={command}"]
-    if ref:
-        args += ["-f", f"ref={ref}"]
-    busy = _running(gh)
+    # One measurement at a time: two dispatches in flight cannot be told apart.
+    busy = next((row for row in _recent(gh) if row.get("status") != "completed"), None)
     if busy:
         print(f"remote: run {busy.get('databaseId')} is still {busy.get('status')}; "
               "one measurement at a time", file=sys.stderr)
         return 1
+    before = {row.get("databaseId") for row in _recent(gh)}
+    # The run is dispatched FROM the ref under measure, so its head branch names the
+    # code the numbers belong to; the input makes the jobs check that ref out too.
+    args = ["workflow", "run", "bem.yml", "--ref", ref or "main", "-f", f"case={case}"]
+    if ref:
+        args += ["-f", f"ref={ref}"]
     code, _out, err = gh(args)
     if code != 0:
         print(f"remote: gh workflow run failed: {(err or '').strip()[:300]}",
               file=sys.stderr)
         return 1
-    for poll in range(1, 121):
-        code, out, _err = gh(["run", "list", "--workflow", "bem.yml", "--limit", "1",
-                              "--json", "databaseId,status,conclusion"])
-        runs = []
-        if code == 0 and (out or "").strip():
-            try:
-                runs = json.loads(out)
-            except ValueError:
-                runs = []
-        if not runs:
-            print(f"poll {poll}: no run listed yet")
-            sleep(10)
-            continue
-        run = runs[0]
-        state = str(run.get("status") or "")
-        conclusion = str(run.get("conclusion") or "")
-        print(f"poll {poll}: run {run.get('databaseId')} {state} {conclusion}".rstrip())
-        if state != "completed":
-            sleep(10)
-            continue
-        if conclusion != "success":
-            return 1
-        target = Path(out_dir or (ROOT / ".superpowers" / "remote")) / str(run["databaseId"])
-        target.mkdir(parents=True, exist_ok=True)
-        code, _out, err = gh(["run", "download", str(run.get("databaseId")),
-                              "-D", str(target)])
-        if code != 0:
-            print(f"remote: download failed: {(err or '').strip()[:300]}",
-                  file=sys.stderr)
-            return 1
-        summary = next(iter(target.rglob("summary.json")), None)
-        print(summary.read_text(encoding="utf-8") if summary else
-              f"remote: the artifact has no summary.json; see {target}")
-        return 0
-    print("remote: the run did not finish in time", file=sys.stderr)
-    return 1
+    run_id = None
+    for attempt in range(1, 61):
+        run_id = next((row.get("databaseId") for row in _recent(gh)
+                       if row.get("databaseId") not in before), None)
+        if run_id is not None:
+            break
+        print(f"dispatch poll {attempt}: no new run yet")
+        sleep(10)
+    if run_id is None:
+        print("remote: the dispatch created no run", file=sys.stderr)
+        return 1
+    print(f"remote: run {run_id} dispatched from {ref or 'main'}, watching it")
+    code, _out, _err = gh(["run", "watch", str(run_id), "--exit-status",
+                           "--interval", "30"])
+    if code != 0:
+        _code, out, err = gh(["run", "view", str(run_id), "--log-failed"])
+        print(((out or "") + (err or ""))[-2000:], file=sys.stderr)
+        print(f"remote: run {run_id} did not finish green", file=sys.stderr)
+        return 1
+    target = Path(out_dir or (ROOT / ".superpowers" / "remote")) / str(run_id)
+    target.mkdir(parents=True, exist_ok=True)
+    code, _out, err = gh(["run", "download", str(run_id), "-D", str(target)])
+    if code != 0:
+        print(f"remote: download failed: {(err or '').strip()[:300]}", file=sys.stderr)
+        return 1
+    markdown = next(iter(target.rglob("summary.md")), None)
+    print(markdown.read_text(encoding="utf-8") if markdown else
+          f"remote: the artifact has no summary.md; see {target}")
+    return 0
 
 
 def _gh_cli(args: list[str]):
@@ -265,12 +641,37 @@ def _gh_cli(args: list[str]):
     return done.returncode, done.stdout, done.stderr
 
 
-if __name__ == "__main__":
-    if len(sys.argv) >= 3 and sys.argv[1] == "--remote":
-        rest = sys.argv[2:]
+def _cli(argv: list[str]) -> int:
+    """The workflow's entry point: plan <case>, point <case> <Hz> [out], and the rest."""
+    if argv and argv[0] == "--remote":
+        rest = argv[1:]
+        if not rest:
+            return 2
         want_ref = rest[rest.index("--ref") + 1] if "--ref" in rest[:-1] else None
-        raise SystemExit(remote(rest[0], ref=want_ref, env=os.environ))
-    if len(sys.argv) < 2:
-        raise SystemExit("usage: python3 tools/events/bem_job.py <command> [out_dir]")
-    out_root = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "bem-out"
-    raise SystemExit(main(sys.argv[1], out_root, env=os.environ))
+        return remote(rest[0], ref=want_ref, env=os.environ)
+    if not argv:
+        print(__doc__, file=sys.stderr)
+        return 2
+    command, rest = argv[0], argv[1:]
+    out = ROOT / "bem-out"
+    case = frequency = None
+    if command == "point":
+        if len(rest) < 2:
+            print("bem_job: point <case> <frequency> [out_dir]", file=sys.stderr)
+            return 2
+        case, rest = rest[0], rest[1:]
+        frequency = float(rest[0])
+        rest = rest[1:]
+    elif command in ("plan", "collect"):
+        if not rest:
+            print(f"bem_job: {command} <case> [out_dir]", file=sys.stderr)
+            return 2
+        case, rest = rest[0], rest[1:]
+    if rest:
+        out = Path(rest[0])
+    return main(command, out, case=case, frequency=frequency, env=os.environ)
+
+
+if __name__ == "__main__":
+    raise SystemExit(_cli(sys.argv[1:]))
+

@@ -1,20 +1,23 @@
 name: bem
 
-# Heavy solves on demand: the laptop asks for one, GitHub runs it and the numbers
-# come back as an artifact. Nothing is merged here and nothing is scheduled.
+# Heavy solves on demand, one frequency per job: the laptop asks for a case, GitHub runs
+# a matrix of short jobs and one collect that refuses a gap, and the numbers come back as
+# an artifact. Nothing is merged here and nothing is scheduled.
 on:
   workflow_dispatch:
     inputs:
-      command:
+      case:
         description: "which measurement to run"
         type: choice
         required: true
-        default: validate
+        default: pipe-20x32
         options:
-          - validate
-          - convergence
-          - irregular
-          - jbl-default
+          - pipe-20x32
+          - pipe-32x64
+          - model-check
+          - walls-120
+          - walls-160
+          - ground-3.8
       ref:
         description: "the ref to measure (a branch or a tag)"
         required: false
@@ -24,9 +27,35 @@ permissions:
   contents: read
 
 jobs:
-  bem:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Print the frequency matrix
+        id: plan
+        run: |
+          matrix=$(python3 tools/events/bem_job.py plan "${{ inputs.case }}")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "plan: $matrix" >> "$GITHUB_STEP_SUMMARY"
+
+  solve:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,13 +71,53 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt -r requirements-dev.txt -r requirements-optional.txt
 
-      - name: Run the job
-        run: python3 tools/events/bem_job.py "${{ inputs.command }}" bem-out
+      - name: Measure one point
+        run: python3 tools/events/bem_job.py point "${{ inputs.case }}" "${{ matrix.frequency }}" bem-out
 
-      - name: Upload the numbers
+      - name: Upload the point
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bem-${{ inputs.command }}-${{ github.run_id }}
+          name: bem-point-${{ inputs.case }}-${{ matrix.frequency }}-${{ github.run_id }}
           path: bem-out/
+          if-no-files-found: warn
+
+  collect:
+    needs: [plan, solve]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt -r requirements-optional.txt
+
+      - name: Download every point
+        uses: actions/download-artifact@v4
+        with:
+          path: bem-out
+
+      - name: Fit, judge, or refuse
+        run: |
+          python3 tools/events/bem_job.py collect "${{ inputs.case }}" bem-out
+          cat bem-out/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bem-summary-${{ inputs.case }}-${{ github.run_id }}
+          path: |
+            bem-out/summary.json
+            bem-out/summary.md
           if-no-files-found: warn

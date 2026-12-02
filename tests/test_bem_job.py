@@ -1,9 +1,8 @@
-"""Heavy BEM solves on demand: one command, one summary, one artifact.
+"""Heavy BEM solves on demand: one case, one point per job, one strict collect.
 
-`tools/events/bem_job.py` is the job `bem.yml` runs and the same module the laptop
-calls through `tools/task remote`.  The four commands map to the measurement
-functions the 3-D work already exposes; nothing is guessed and nothing is merged.
-Every solver call is injected in these tests, so no BEM runs here.
+`tools/events/bem_job.py` is the module `bem.yml` runs and the same module the laptop
+calls through `tools/task remote`.  Every solver call is injected in these tests, so no
+BEM runs here.
 
 Run:  python3 -m pytest tests/test_bem_job.py -q
 """
@@ -15,6 +14,7 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,23 +23,38 @@ sys.path.insert(0, str(ROOT / "tools" / "events"))
 
 import bem_job                                                           # noqa: E402
 
+SHA = "c0ffee00" + "a" * 32
+
 
 def _table():
     calls = []
 
-    def measure(frequency=None, sides=None):
+    def measure():
         time.sleep(0.1)                      # wall_s must be a real interval
-        calls.append({"frequency": frequency, "sides": sides})
-        return {"elements": [1280, 2580], "frequencies": [52.0, 55.0],
-                "result": {"peak": 55.86}, "verdict": "fail"}
+        calls.append(1)
+        return {"elements": [1280], "frequencies": [52.0], "result": {"peak": 54.88}}
 
-    return {"convergence": measure, "validate": lambda: measure(60.0, [1])}, calls
+    return {"convergence": measure}, calls
+
+
+def _write_point(out, case, frequency, *, sha=SHA, z=(1000.0, 500.0), p=None, **extra):
+    """The file a solve job uploads, written here so collect can be tested without BEM."""
+    record = {"case": case, "frequency": round(float(frequency), 3),
+              "z_re": z[0], "z_im": z[1],
+              "p_re": None if p is None else p[0], "p_im": None if p is None else p[1],
+              "unknowns": 2580, "method": "dense LU", "seconds": 1.0,
+              "measured_sha": sha}
+    record.update(extra)
+    target = Path(out) / case / f"{float(frequency):.3f}.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(record), encoding="utf-8")
+    return target
 
 
 def test_an_unknown_command_is_refused_and_the_choices_are_named(capsys):
     assert bem_job.main("something", Path("/tmp/x"), table={}) == 2
     out = capsys.readouterr()
-    for choice in ("validate", "convergence", "irregular", "jbl-default"):
+    for choice in bem_job.COMMANDS:
         assert choice in out.out + out.err
 
 
@@ -48,22 +63,17 @@ def test_the_summary_has_timing_and_counts(tmp_path):
     code = bem_job.main("convergence", tmp_path, table=table, env={})
     assert code == 0
     summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
-    assert set(summary) >= {"command", "ref", "elements", "frequencies", "wall_s",
-                            "result"}
-    assert summary["command"] == "convergence"
+    assert set(summary) >= {"command", "ref", "elements", "frequencies", "wall_s", "result"}
     assert summary["wall_s"] > 0
-    assert summary["elements"] == [1280, 2580]
-    assert summary["frequencies"] == [52.0, 55.0]
+    assert summary["elements"] == [1280]
 
 
 def test_the_step_summary_is_written_when_the_env_names_one(tmp_path):
     table, _calls = _table()
     step = tmp_path / "step.md"
     env = {"GITHUB_STEP_SUMMARY": str(step), "GITHUB_SHA": "abc123"}
-    assert bem_job.main("validate", tmp_path, table=table, env=env) == 0
-    text = step.read_text(encoding="utf-8")
-    assert "| command | validate |" in text
-    assert "55.86" in text
+    assert bem_job.main("convergence", tmp_path, table=table, env=env) == 0
+    assert "| command | convergence |" in step.read_text(encoding="utf-8")
     summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
     assert summary["ref"] == "abc123"
 
@@ -72,133 +82,202 @@ def test_a_failing_command_is_a_non_zero_exit_with_a_summary(tmp_path):
     def boom():
         raise RuntimeError("the solver fell over")
 
-    code = bem_job.main("validate", tmp_path, table={"validate": boom}, env={})
+    code = bem_job.main("convergence", tmp_path, table={"convergence": boom}, env={})
     assert code == 1
     summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
     assert "the solver fell over" in summary["result"]["error"]
 
 
+def test_the_plan_prints_one_matrix_entry_per_frequency(capsys):
+    assert bem_job.main("plan", Path("/tmp/x"), case="pipe-20x32") == 0
+    matrix = json.loads(capsys.readouterr().out)
+    assert len(matrix["include"]) == 17
+    assert matrix["include"][0]["frequency"] == 52.0
+    assert matrix["include"][-1]["frequency"] == 56.0
+    assert len(bem_job.case_frequencies("model-check")) == 24
+
+
+def test_a_point_names_its_commit_and_carries_the_one_d_values(tmp_path):
+    def measure(case, frequency, adapter):
+        return {"z": complex(3.0, -4.0), "p": complex(2.0, 1.0), "elements": 10400,
+                "extra": {"z_1d_re": 1.0, "z_1d_im": 0.0, "db": 1.5}}
+
+    code = bem_job.main("point", tmp_path, case="model-check", frequency=63.224,
+                        measure=measure, env={})
+
+    assert code == 0
+    record = json.loads((tmp_path / "model-check" / "63.224.json")
+                        .read_text(encoding="utf-8"))
+    assert record["case"] == "model-check"
+    assert record["frequency"] == 63.224
+    assert (record["z_re"], record["z_im"]) == (3.0, -4.0)
+    assert (record["p_re"], record["p_im"]) == (2.0, 1.0)
+    assert record["measured_sha"]
+    assert record["z_1d_re"] == 1.0
+    assert record["db"] == 1.5
+
+
+def test_the_point_records_the_elements_the_solve_used(tmp_path):
+    def measure(case, frequency, adapter):
+        return {"z": complex(1.0, 0.0), "p": None, "elements": 33024}
+
+    assert bem_job.main("point", tmp_path, case="pipe-32x64", frequency=52.0,
+                        measure=measure, env={}) == 0
+    record = json.loads((tmp_path / "pipe-32x64" / "52.000.json")
+                        .read_text(encoding="utf-8"))
+    assert record["elements"] == 33024
+
+
+def test_collect_refuses_a_missing_point(tmp_path, capsys):
+    for frequency in bem_job.case_frequencies("pipe-20x32")[:-1]:
+        _write_point(tmp_path, "pipe-20x32", frequency)
+
+    assert bem_job.main("collect", tmp_path, case="pipe-20x32", env={}) == 2
+
+    out = capsys.readouterr().out
+    assert "missing 1 of 17" in out
+    assert "56" in out
+    assert not (tmp_path / "summary.json").exists()
+
+
+def test_collect_refuses_mixed_commits(tmp_path, capsys):
+    for index, frequency in enumerate(bem_job.case_frequencies("pipe-20x32")):
+        _write_point(tmp_path, "pipe-20x32", frequency,
+                     sha=SHA if index else "deadbeef" + "b" * 32)
+
+    assert bem_job.main("collect", tmp_path, case="pipe-20x32", env={}) == 2
+
+    out = capsys.readouterr().out
+    assert "mixed commits" in out
+    assert SHA[:9] in out
+    assert "deadbeef" in out
+
+
+def test_collect_refuses_a_point_that_names_no_commit(tmp_path, capsys):
+    for frequency in bem_job.case_frequencies("pipe-20x32"):
+        _write_point(tmp_path, "pipe-20x32", frequency, sha="")
+
+    assert bem_job.main("collect", tmp_path, case="pipe-20x32", env={}) == 2
+    assert "names no commit" in capsys.readouterr().out
+
+
+def test_collect_refuses_a_peak_at_the_sweep_edge(tmp_path, capsys):
+    for frequency in bem_job.case_frequencies("pipe-20x32"):
+        _write_point(tmp_path, "pipe-20x32", frequency, z=(frequency * 1000.0, 0.0))
+
+    assert bem_job.main("collect", tmp_path, case="pipe-20x32", env={}) == 2
+
+    out = capsys.readouterr().out
+    assert "sweep edge" in out
+    assert "widen the window" in out
+
+
+def test_collect_fits_the_pipe_peak(tmp_path):
+    for frequency in bem_job.case_frequencies("pipe-20x32"):
+        magnitude = 1.0e6 - 1.0e5 * (frequency - 54.10) ** 2
+        _write_point(tmp_path, "pipe-20x32", frequency, z=(magnitude, 0.0))
+
+    assert bem_job.main("collect", tmp_path, case="pipe-20x32", env={}) == 0
+
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["result"]["peak_hz"] == pytest.approx(54.10, abs=0.01)
+    assert summary["result"]["expected_hz"] == 53.96
+    assert summary["verdict"] == "pass"
+    assert summary["measured_sha"] == SHA
+    markdown = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert "dense LU" in markdown and "2580" in markdown
+
+
+def test_model_check_fails_on_one_frequency_over_3_db(tmp_path, capsys):
+    frequencies = bem_job.case_frequencies("model-check")
+    for index, frequency in enumerate(frequencies):
+        _write_point(tmp_path, "model-check", frequency,
+                     db=3.5 if index == 11 else 1.0)
+
+    assert bem_job.main("collect", tmp_path, case="model-check", env={}) == 0
+
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["verdict"] == "fail"
+    assert summary["result"]["failing_frequencies"] == [frequencies[11]]
+    assert summary["result"]["worst_frequency"] == frequencies[11]
+    assert summary["result"]["band_db"] == 3.0
+
+
+def test_model_check_passes_when_every_frequency_is_inside_3_db(tmp_path):
+    for frequency in bem_job.case_frequencies("model-check"):
+        _write_point(tmp_path, "model-check", frequency, db=-2.9)
+
+    assert bem_job.main("collect", tmp_path, case="model-check", env={}) == 0
+
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["verdict"] == "pass"
+    assert summary["result"]["worst_db"] == 2.9
+    assert summary["result"]["failing_frequencies"] == []
+
+
+def test_collect_records_the_wall_difference(tmp_path):
+    for frequency in bem_job.case_frequencies("walls-120"):
+        _write_point(tmp_path, "walls-120", frequency,
+                     impedance_db=0.2, spl_db=0.1, wall_mm=120.0)
+
+    assert bem_job.main("collect", tmp_path, case="walls-120", env={}) == 0
+
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["result"]["worst_spl_db"] == 0.1
+    assert summary["verdict"] == "pass"
+
+
+
 class _Gh:
-    def __init__(self, states):
-        self.states = list(states)
+    """gh as the tool calls it: a dispatch creates a run, watch reads it out."""
+
+    def __init__(self, rows=None, watch=0):
+        self.rows = list(rows or [])
+        self.watch_code = watch
         self.calls = []
-        self.looked = False
 
     def __call__(self, args):
         self.calls.append(list(args))
         if args[:2] == ["workflow", "run"]:
+            self.rows.insert(0, {"databaseId": 7, "status": "queued", "conclusion": ""})
             return 0, "", ""
         if args[:2] == ["run", "list"]:
-            if not self.looked:
-                # the pre-dispatch look: nothing running yet
-                self.looked = True
-                return 0, json.dumps([{"databaseId": 6, "status": "completed",
-                                       "conclusion": "success"}]), ""
-            state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
-            return 0, json.dumps([state]), ""
-        if args[:2] == ["run", "download"]:
+            return 0, json.dumps(self.rows), ""
+        if args[:2] == ["run", "watch"]:
+            return self.watch_code, "", ""
+        if args[:2] in (["run", "download"], ["run", "view"]):
             return 0, "", ""
         return 1, "", "unexpected"
 
 
-def test_remote_refuses_an_unknown_command():
-    gh = _Gh([])
-    assert bem_job.remote("nothing", gh=gh, env={}) == 2
+def test_remote_refuses_an_unknown_case():
+    gh = _Gh()
+    assert bem_job.remote("validate", gh=gh, env={}) == 2
     assert gh.calls == []
 
 
-def test_remote_polls_then_downloads_the_artifact(tmp_path):
-    gh = _Gh([{"databaseId": 42, "status": "in_progress", "conclusion": ""},
-              {"databaseId": 42, "status": "completed", "conclusion": "success"}])
-    out = tmp_path / "remote"
-    code = bem_job.remote("validate", gh=gh, env={"GITHUB_REPOSITORY": "o/r"},
-                          out_dir=out, sleep=lambda seconds: None)
-    assert code == 0
-    polls = [call for call in gh.calls if call[:2] == ["run", "list"]]
-    assert len(polls) == 3, polls          # the pre-dispatch look, then two polls
-    downloads = [call for call in gh.calls if call[:2] == ["run", "download"]]
-    assert downloads and downloads[0][2] == "42"
-    assert str(out / "42") in downloads[0]
-
-
-def test_remote_reports_a_failed_run_as_non_zero():
-    gh = _Gh([{"databaseId": 7, "status": "completed", "conclusion": "failure"}])
-    code = bem_job.remote("validate", gh=gh, env={}, out_dir=Path("/tmp/x"),
-                          sleep=lambda seconds: None)
-    assert code == 1
-
-
-def test_validate_carries_the_stage_a_table_and_the_wall_sensitivity(tmp_path, monkeypatch):
-    """One validate job: the 24-frequency gate, the cross-check and the wall rows."""
-    import hornflow.bem_validate as bv
-
-    monkeypatch.setattr(bv, "solver_check", lambda **kwargs: {
-        "frequency": [60.0], "elements": [5104], "seconds": [1.0],
-        "worst": {"z_db": 15.46}, "verdict": "outside", "controls": {}})
-    monkeypatch.setattr(bv, "stage_a", lambda **kwargs: {
-        "rows": [{"frequency": 60.0, "z_db": -1.0, "pq_db": 0.5}],
-        "worst": {"z_db": 1.0, "pq_db": 0.5}, "verdict": "inside"})
-    monkeypatch.setattr(bv, "wall_sensitivity",
-                        lambda freqs, walls=(): [{"frequency": 60.0,
-                                                  "impedance_db": 0.1,
-                                                  "spl_db": 0.2}])
-
-    code = bem_job.main("validate", tmp_path)
-
-    assert code == 0
-    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
-    assert summary["frequencies"] == [60.0]
-    assert summary["result"]["stage_a"]["verdict"] == "inside"
-    assert set(summary["result"]["wall_sensitivity"]) == {"80_against_120",
-                                                          "80_against_160"}
-    assert summary["result"]["wall_sensitivity"]["80_against_160"][0]["spl_db"] == 0.2
-
-
-def test_the_summary_records_the_commit_it_measured(tmp_path, monkeypatch):
-    """A number without the commit it was measured on cannot be placed."""
-    monkeypatch.setattr(bem_job, "_measured_sha", lambda: "abc123def456")
-
-    assert bem_job.main("convergence", tmp_path,
-                        table={"convergence": lambda: {"elements": [1],
-                                                       "frequencies": [],
-                                                       "result": {}}}) == 0
-
-    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
-    assert summary["measured_sha"] == "abc123def456"
-
-
-def test_remote_dispatches_from_the_ref_it_measures():
+def test_remote_dispatches_from_the_requested_ref():
     """`--ref` on the dispatch is what makes the run's head branch the measured one."""
-    gh = _Gh([{"databaseId": 7, "status": "completed", "conclusion": "success"}])
+    gh = _Gh()
 
-    code = bem_job.remote("validate", ref="fix/HORN-142-bem-solid-plug", gh=gh,
-                          env={}, out_dir=Path("/tmp/x"),
-                          sleep=lambda seconds: None)
+    code = bem_job.remote("pipe-20x32", ref="fix/HORN-142-bem-solid-plug", gh=gh, env={},
+                          out_dir=Path("/tmp/x"), sleep=lambda seconds: None)
 
     assert code == 0
     runs = [call for call in gh.calls if call[:2] == ["workflow", "run"]]
     assert runs == [["workflow", "run", "bem.yml",
                      "--ref", "fix/HORN-142-bem-solid-plug",
-                     "-f", "command=validate",
+                     "-f", "case=pipe-20x32",
                      "-f", "ref=fix/HORN-142-bem-solid-plug"]], gh.calls
-
-
-def test_remote_refuses_while_another_run_is_in_flight():
-    """`gh workflow run` returns no id, so two in flight cannot be told apart."""
-    gh = _Gh([{"databaseId": 9, "status": "in_progress", "conclusion": ""}])
-    gh.looked = True                 # the pre-dispatch look is the one that sees it
-
-    code = bem_job.remote("validate", gh=gh, env={}, out_dir=Path("/tmp/x"),
-                          sleep=lambda seconds: None)
-
-    assert code == 1
-    assert not [call for call in gh.calls if call[:2] == ["workflow", "run"]], gh.calls
+    watched = [call for call in gh.calls if call[:2] == ["run", "watch"]]
+    assert watched and watched[0][2] == "7", gh.calls
+    assert "--exit-status" in watched[0]
 
 
 def test_remote_dispatches_from_main_by_default():
-    gh = _Gh([{"databaseId": 7, "status": "completed", "conclusion": "success"}])
+    gh = _Gh()
 
-    bem_job.remote("validate", gh=gh, env={}, out_dir=Path("/tmp/x"),
+    bem_job.remote("model-check", gh=gh, env={}, out_dir=Path("/tmp/x"),
                    sleep=lambda seconds: None)
 
     runs = [call for call in gh.calls if call[:2] == ["workflow", "run"]]
@@ -206,40 +285,68 @@ def test_remote_dispatches_from_main_by_default():
     assert "ref=" not in " ".join(runs[0])
 
 
-def test_the_irregular_command_is_the_pipe_oracle_at_both_levels(tmp_path, monkeypatch):
-    """`irregular` is the oracle the review measured: 20 x 32 and 32 x 64 against 53.96."""
+def test_remote_refuses_while_another_run_is_in_flight():
+    """`gh workflow run` returns no id, so two in flight cannot be told apart."""
+    gh = _Gh([{"databaseId": 9, "status": "in_progress", "conclusion": ""}])
+
+    code = bem_job.remote("pipe-20x32", gh=gh, env={}, out_dir=Path("/tmp/x"),
+                          sleep=lambda seconds: None)
+
+    assert code == 1
+    assert not [call for call in gh.calls if call[:2] == ["workflow", "run"]], gh.calls
+
+
+def test_remote_refuses_a_run_that_did_not_finish_green():
+    """A refused collect (a missing point) is not a result to download."""
+    gh = _Gh(watch=1)
+
+    code = bem_job.remote("pipe-20x32", gh=gh, env={}, out_dir=Path("/tmp/x"),
+                          sleep=lambda seconds: None)
+
+    assert code == 1
+    assert ["run", "view", "7", "--log-failed"] in gh.calls
+
+
+def test_the_pipe_command_is_the_oracle_at_both_levels(tmp_path, monkeypatch):
     import hornflow.bem_validate as bv
 
     def fake_oracle(**_kwargs):
         return {"expected_hz": 53.96, "tolerance": 0.03, "pass": True,
-                "levels": [{"sides_per_ring": 20, "stations": 32, "elements": 2580,
-                            "peak_hz": 54.56, "at_grid_hz": 54.5, "magnitude": 1,
-                            "error_pct": 1.11, "within": True},
-                           {"sides_per_ring": 32, "stations": 64, "elements": 10304,
-                            "peak_hz": 53.49, "at_grid_hz": 53.5, "magnitude": 1,
-                            "error_pct": -0.87, "within": True}]}
+                "levels": [{"sides_per_ring": 20, "stations": 32, "elements": 10400,
+                            "peak_hz": 54.56, "error_pct": 1.11, "within": True},
+                           {"sides_per_ring": 32, "stations": 64, "elements": 33024,
+                            "peak_hz": 53.49, "error_pct": -0.87, "within": True}]}
 
     monkeypatch.setattr(bv, "pipe_oracle", fake_oracle)
 
-    code = bem_job.main("irregular", tmp_path)
+    assert bem_job.main("pipe", tmp_path, env={}) == 0
 
-    assert code == 0
     summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
-    assert summary["elements"] == [2580, 10304]
+    assert summary["elements"] == [10400, 33024]
     assert summary["result"]["expected_hz"] == 53.96
-    assert [row["peak_hz"] for row in summary["result"]["levels"]] == [54.56, 53.49]
     assert summary["result"]["pass"] is True
 
 
-def test_the_workflow_is_on_demand_with_four_choices():
+def test_the_workflow_has_plan_solve_collect_and_a_350_minute_limit():
+    """One job per frequency, one collect that runs even when a solve died."""
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "bem.yml")
                         .read_text(encoding="utf-8"))
     triggers = wf.get("on") or wf.get(True)
     assert "workflow_dispatch" in triggers
     inputs = triggers["workflow_dispatch"]["inputs"]
-    assert set(inputs["command"]["options"]) == {"validate", "convergence",
-                                                 "irregular", "jbl-default"}
-    assert wf["jobs"]["bem"]["timeout-minutes"] == 120
-    text = json.dumps(wf["jobs"])
-    assert "tools/events/bem_job.py" in text
-    assert "upload-artifact" in text
+    assert set(inputs["case"]["options"]) == set(bem_job.CASES)
+    jobs = wf["jobs"]
+    assert set(jobs) == {"plan", "solve", "collect"}
+    strategy = jobs["solve"]["strategy"]
+    assert strategy["matrix"] == "${{ fromJSON(needs.plan.outputs.matrix) }}"
+    assert strategy["max-parallel"] == 20
+    assert strategy["fail-fast"] is False
+    assert jobs["solve"]["timeout-minutes"] == 350
+    assert jobs["plan"]["outputs"]["matrix"] == "${{ steps.plan.outputs.matrix }}"
+    assert jobs["collect"]["needs"] == ["plan", "solve"]
+    assert jobs["collect"]["if"] == "always()"
+    text = json.dumps(jobs)
+    assert "bem_job.py point" in text
+    assert "bem_job.py collect" in text
+    assert "bem_job.py plan" in text
+    assert "upload-artifact" in text and "download-artifact" in text

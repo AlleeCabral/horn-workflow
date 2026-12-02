@@ -184,25 +184,25 @@ def _measure_pair(frequency: float, sides: int = 4, wall_mm: float = WALLS_MM[0]
     return len(mesh.tris), time.perf_counter() - started, complex(z), complex(p[0])
 
 
-def _finish(z, p_per_volume_velocity):
-    """Load the 1-D driver network with the 3-D throat impedance: SPL and excursion.
+def finish_at(frequencies, z, p_per_volume_velocity):
+    """Load the 1-D driver network with a measured throat impedance: SPL and excursion.
 
-    ``response.simulate`` holds the driver two-port on its own frequency grid, so
-    the 24 measured impedances are interpolated onto that grid (real and
-    imaginary parts separately), the network is solved once, and the outputs are
-    read back at the measured frequencies.  The grid is dense (400 points), so
-    the interpolation only fills the gaps between two measured points.
+    ``response.simulate`` holds the driver two-port on its own frequency grid, so the
+    measured impedances are interpolated onto that grid (real and imaginary parts
+    separately), the network is solved once, and the outputs are read back on
+    ``frequencies``.  The grid is dense (400 points), so the interpolation only fills
+    the gaps between two measured points.  Free-standing, because the 1-D default is
+    2 pi and the 3-D body radiates into 4 pi.
     """
     from . import response, theory
 
     from dataclasses import replace
 
     params, _candidate = _straight_candidate()
-    # AKABAK Rad1_23Sept26 radiates free-standing (4 pi); the 1-D default is 2 pi.
     params = replace(params, simulation=replace(params.simulation, half_space=False))
     grid = np.asarray(params.simulation.frequencies(), dtype=float)
+    measured = np.asarray(frequencies, dtype=float)
     z = np.asarray(z, dtype=complex)
-    measured = reference(REFERENCE, "Mic1")[0]
     on_grid = np.interp(grid, measured, z.real) + 1j * np.interp(grid, measured, z.imag)
     coupled = response.simulate(params, throat_impedance=on_grid)
     volume_velocity = np.interp(measured, grid, (coupled.velocity * params.driver.Sd).real) \
@@ -211,6 +211,12 @@ def _finish(z, p_per_volume_velocity):
     spl = 20.0 * np.log10(np.maximum(np.abs(p_obs), 1e-12) / theory.P_REF)
     excursion = np.interp(measured, grid, np.abs(coupled.excursion))
     return {"spl_db": spl, "excursion": excursion}
+
+
+def _finish(z, p_per_volume_velocity):
+    """The D1 harness's own call: the 24 reference frequencies, 1-D against 3-D."""
+    return finish_at(reference(REFERENCE, "Mic1")[0], z, p_per_volume_velocity)
+
 
 
 def channels(freq, data: dict, design: str, folder=None) -> dict:
