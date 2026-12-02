@@ -518,6 +518,17 @@ rho = 1.205 kg/m3, so the length and the medium are not the explanation.
 | rings 20, 16 stations | 52.26 Hz | 1.09 | 0.693 |
 | rings 20, 32 stations | 52.63 Hz | 1.00 | 0.693 |
 
+**The mouth offset was a hole in the body mesh (2026-12-01).** `exterior_body_mesh` left
+the wall solid open in two places: an 80 mm annular gap at the mouth, where the lip face
+was missing, and the same gap at the back plate. `edge_manifold_report` counted 60
+boundary edges. The mouth therefore radiated from an annulus between the bore and the
+outer wall instead of from the bore, and that is where the 0.3 a offset sat. Two rim
+faces close it: boundary edges 0, signed volume 0.1489 m3. A side effect is 20
+non-manifold edges where the back-plate annulus meets the driven cap, which still needs a
+clean solution. The rerun of the open pipe did not produce a peak inside the time box:
+with the surface closed, a solve at the resonance now takes minutes instead of seconds,
+which is the interior eigenvalue problem (task 3.7) arriving in force.
+
 **The closed-closed split (2026-12-01).** The same pipe, 1.499 m, piston cap at one end
 and a rigid lid at the other, so the problem is an interior one with no end correction
 whatever: the first |Z| peak must be c/2L = 114.41 Hz. Rings 20, 32 stations, 1280

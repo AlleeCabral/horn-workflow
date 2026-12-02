@@ -236,11 +236,15 @@ def exterior_body_mesh(candidate, acoustic_wall_mm: float = 80.0, k: int = 4,
         # out of the wall into the air: inner face inward, outer face outward
         _add_ring_quads(verts, tris, inner[i], inner[i + 1], n_ring, 2, flip=False)
         _add_ring_quads(verts, tris, outer[i], outer[i + 1], n_ring, 2, flip=True)
-    # throat disk, the driven patch (normal +t, into the bore).  The outer face
-    # starts at the same station but is not welded to it: sharing the rim with
-    # both faces made a non-manifold edge, and the single-layer needs a surface
-    # where every edge has two triangles.
+    # throat disk, the driven patch (normal +t, into the bore)
     _cap3d(verts, tris, inner[0], cl.points[stations[0]], 1, 1, flip=True)
+    # the two rims that close the wall solid: the back plate around the driven
+    # disk, and the lip at the mouth.  Without them the surface has a 80 mm wide
+    # gap at each end, the exterior domain leaks into the wall, and the open end
+    # radiates from an annulus instead of the bore (measured: the pipe
+    # resonance sat 3 percent low until these two faces existed).
+    _add_ring_quads(verts, tris, inner[0], outer[0], n_ring, 2, flip=True)
+    _add_ring_quads(verts, tris, inner[-1], outer[-1], n_ring, 2, flip=False)
     m = SurfaceMesh()
     m.nodes = verts
     m.tris = tris
