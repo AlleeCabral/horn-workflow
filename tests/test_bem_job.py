@@ -267,7 +267,7 @@ class _Gh:
 
 def test_remote_refuses_an_unknown_case():
     gh = _Gh()
-    assert bem_job.remote("validate", gh=gh, env={}) == 2
+    assert bem_job.remote("not-a-case", gh=gh, env={}) == 2
     assert gh.calls == []
 
 
