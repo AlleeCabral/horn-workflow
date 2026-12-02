@@ -306,3 +306,18 @@ def test_the_ground_image_matches_two_analytic_monopoles():
         got_db = 20.0 * math.log10(abs(p[0]))
         want_db = 20.0 * math.log10(abs(want[0]))
         assert abs(got_db - want_db) <= 1.0, (frequency, got_db, want_db)
+
+
+def test_the_burton_miller_field_matches_the_pulsating_sphere():
+    """The combined field is exact for the sphere, so a wrong eta or H sign shows here."""
+    radius = 0.3
+    sphere = _sphere(radius)
+    points = np.array([[0.0, 0.0, radius + 1.0], [0.0, 0.0, radius + 2.0]])
+    got = adapter.exterior_pressure_burton_miller(
+        sphere, frequency=60.0, c=C, rho=RHO, normal_velocity=1.0, points=points)
+    k = 2.0 * math.pi * 60.0 / C
+    r = np.array([radius + 1.0, radius + 2.0])
+    want = (RHO * C * (1j * k * radius) / (1.0 + 1j * k * radius)
+            * (radius / r) * np.exp(-1j * k * (r - radius)))
+    assert np.all(np.abs(got - want) <= 0.05 * np.abs(want)), (got, want)
+    assert adapter.last_solve()["formulation"] == "burton-miller"

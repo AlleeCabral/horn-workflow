@@ -223,6 +223,7 @@ def _solve_single_layer(mesh, k: float, boundary_value: np.ndarray, interior: bo
     operator = (0.5 * identity + adjoint) if interior else (-0.5 * identity + adjoint)
     rhs = api.GridFunction(space, coefficients=np.asarray(boundary_value, dtype=complex))
     sigma = _solve_linear(api, operator, rhs, space)
+    LAST_SOLVE["formulation"] = "single layer (interior)" if interior else "single layer"
     return api, space, sigma
 
 
@@ -231,6 +232,108 @@ def _potential(space, sigma, points: np.ndarray, k: float) -> np.ndarray:
     pts = np.asarray(points, dtype=float).reshape(-1, 3).T
     single = api.operators.potential.helmholtz.single_layer(space, pts, k)
     return np.asarray(single @ sigma).ravel()
+
+
+def _space_dp1(mesh):
+    """The discontinuous-P1 space the hypersingular operator requires."""
+    api = _api()
+    grid = grid_from_surface(mesh)
+    configure_quadrature()
+    return api, grid, api.function_space(grid, "P", 1, discontinuous=True)
+
+
+def _dp1_element_values(space, boundary_value) -> np.ndarray:
+    """Element constants as a discontinuous-P1 coefficient vector."""
+    coeff = np.zeros(int(space.global_dof_count), dtype=complex)
+    for index, value in enumerate(np.asarray(boundary_value, dtype=complex)):
+        for dof in space.cell_dofs(int(index)):
+            coeff[int(dof)] = value
+    return coeff
+
+
+def _solve_burton_miller(mesh, k: float, boundary_value: np.ndarray):
+    """The Burton-Miller combined field for the exterior Neumann problem.
+
+    The single-layer equation ``(-1/2 I + D') sigma = g`` is not unique at the body's
+    interior eigenfrequencies.  Burton-Miller adds ``eta`` times the hypersingular
+    equation, with the boundary pressure as the one unknown:
+
+        [(1/2 I + D) + eta H] p = S g + eta (D' - 1/2 I) g,   eta = i / k
+
+    which is unique at every frequency.  ``eta`` carries a length so that the
+    hypersingular trace and the pressure have the same units.  The hypersingular
+    operator exists for the discontinuous-P1 space only, so this path solves in DP1:
+    three unknowns per element instead of DP0's one, and the drive, constant per
+    element, is expanded onto the element's three dofs.
+    """
+    if len(boundary_value) != len(mesh.tris):
+        raise ValueError(f"the drive has {len(boundary_value)} values for "
+                         f"{len(mesh.tris)} elements")
+    api, _grid, space = _space_dp1(mesh)
+    identity = api.operators.boundary.sparse.identity(space, space, space)
+    double = api.operators.boundary.helmholtz.double_layer(space, space, space, k)
+    adjoint = api.operators.boundary.helmholtz.adjoint_double_layer(space, space, space, k)
+    single = api.operators.boundary.helmholtz.single_layer(space, space, space, k)
+    hypersingular = api.operators.boundary.helmholtz.hypersingular(space, space, space, k)
+    eta = 1j / float(k)
+    operator = (0.5 * identity + double) + eta * hypersingular
+    g = api.GridFunction(space, coefficients=_dp1_element_values(space, boundary_value))
+    rhs = single @ g + eta * ((adjoint - 0.5 * identity) @ g)
+    pressure = _solve_linear(api, operator, rhs, space)
+    LAST_SOLVE["formulation"] = "burton-miller"
+    return api, space, pressure, g
+
+
+def exterior_throat_impedance_burton_miller(mesh, *, frequency: float, c: float, rho: float,
+                                            volume_velocity: float = 1.0,
+                                            throat: str = THROAT) -> complex:
+    """Mean throat pressure over the volume velocity, from the combined field."""
+    ids, _area = _throat_patch(mesh, throat)
+    nodes = np.asarray(mesh.nodes, dtype=float)
+    z, _p = exterior_response_burton_miller(mesh, frequency=frequency, c=c, rho=rho,
+                                           points=nodes[ids],
+                                           volume_velocity=volume_velocity, throat=throat)
+    return z
+
+
+def exterior_pressure_burton_miller(mesh, *, frequency: float, c: float, rho: float,
+                                    normal_velocity: float, points) -> np.ndarray:
+    """Pressure at ``points`` from the combined field, for the sphere oracle."""
+    k = 2.0 * math.pi * float(frequency) / float(c)
+    g = _element_values(mesh, {name: 1j * 2.0 * math.pi * frequency * rho * normal_velocity
+                               for name in mesh.physical.values()})
+    api, space, pressure, g_fun = _solve_burton_miller(mesh, k, g)
+    field = _representation(api, space, pressure, g_fun, k,
+                            np.asarray(points, dtype=float).reshape(-1, 3))
+    return np.conjugate(field)
+
+
+def _representation(api, space, pressure, g, k: float, points) -> np.ndarray:
+    """``p(x) = S g - D p``: the exterior field of the combined-field solution."""
+    pts = np.asarray(points, dtype=float).reshape(-1, 3).T
+    single = api.operators.potential.helmholtz.single_layer(space, pts, k)
+    double = api.operators.potential.helmholtz.double_layer(space, pts, k)
+    return np.asarray(single @ g - double @ pressure).ravel()
+
+
+def exterior_response_burton_miller(mesh, *, frequency: float, c: float, rho: float,
+                                    points, volume_velocity: float = 1.0,
+                                    throat: str = THROAT) -> tuple:
+    """Throat impedance and pressure from the Burton-Miller combined field.
+
+    Same drive, same points and the same conjugation as ``exterior_response``, so the
+    two formulations are read against each other without a second convention.
+    """
+    k = 2.0 * math.pi * float(frequency) / float(c)
+    g_values = _exterior_drive(mesh, frequency, rho, volume_velocity, throat)
+    api, space, pressure, g = _solve_burton_miller(mesh, k, g_values)
+    ids, _area = _throat_patch(mesh, throat)
+    nodes = np.asarray(mesh.nodes, dtype=float)
+    p_throat = _representation(api, space, pressure, g, k, nodes[ids])
+    p_points = _representation(api, space, pressure, g, k,
+                               np.asarray(points, dtype=float).reshape(-1, 3))
+    z = complex(np.conjugate(np.mean(p_throat))) / float(volume_velocity)
+    return z, np.conjugate(p_points) / float(volume_velocity)
 
 
 def exterior_pressure(mesh, *, frequency: float, c: float, rho: float,
