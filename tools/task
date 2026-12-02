@@ -6,7 +6,7 @@
     tools/task ship
     tools/task ci-log <pr>
     tools/task land --batch <pr> [<pr> ...]
-    tools/task remote <command> [--ref R]
+    tools/task remote <case> [--ref R]
     tools/task hygiene [--fix]
 
 Every Git and GitHub step of a task goes through here, so the open-PR cap, the
@@ -46,6 +46,9 @@ FALLBACK_SLUG = "AlleeCabral/horn-workflow"
 CHECK = "test"
 SHIP_TESTS_TIMEOUT = 60
 CI_LOG_TAIL = 30
+# The bem.yml cases `tools/task remote` can dispatch, in the order a run takes them.
+BEM_CASES = ("pipe-20x32", "pipe-32x64", "model-check", "walls-120", "walls-160",
+             "ground-3.8")
 
 
 def say(text: str) -> None:
@@ -800,10 +803,10 @@ def cmd_hygiene(args: list[str]) -> int:
 
 
 def cmd_remote(args: list[str]) -> int:
-    """`tools/task remote <command> [--ref R]`: one heavy job, on GitHub, downloaded."""
+    """`tools/task remote <case> [--ref R]`: one heavy case, on GitHub, downloaded."""
     if not args:
-        refuse("usage: tools/task remote <validate|convergence|irregular|"
-               "jbl-default> [--ref R]")
+        refuse("usage: tools/task remote <" + "|".join(BEM_CASES)
+               + "> [--ref R]")
     command = args[0]
     script = Path(__file__).resolve().parent / "events" / "bem_job.py"
     done = _run([sys.executable, str(script), "--remote", *args], cwd=repo_root(),

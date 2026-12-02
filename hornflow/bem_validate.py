@@ -184,25 +184,27 @@ def _measure_pair(frequency: float, sides: int = 4, wall_mm: float = WALLS_MM[0]
     return len(mesh.tris), time.perf_counter() - started, complex(z), complex(p[0])
 
 
-def _finish(z, p_per_volume_velocity):
-    """Load the 1-D driver network with the 3-D throat impedance: SPL and excursion.
+def finish_at(frequencies, z, p_per_volume_velocity, *, half_space: bool = False):
+    """Load the 1-D driver network with a measured throat impedance: SPL and excursion.
 
-    ``response.simulate`` holds the driver two-port on its own frequency grid, so
-    the 24 measured impedances are interpolated onto that grid (real and
-    imaginary parts separately), the network is solved once, and the outputs are
-    read back at the measured frequencies.  The grid is dense (400 points), so
-    the interpolation only fills the gaps between two measured points.
+    ``response.simulate`` holds the driver two-port on its own frequency grid, so the
+    measured impedances are interpolated onto that grid (real and imaginary parts
+    separately), the network is solved once, and the outputs are read back on
+    ``frequencies``.  The grid is dense (400 points), so the interpolation only fills
+    the gaps between two measured points.  ``half_space`` is the configuration's own
+    mounting: off is free-standing 4 pi, which is what the D1 comparison needs, and on is
+    the 2 pi the 3.8 ground case compares with.
     """
     from . import response, theory
 
     from dataclasses import replace
 
     params, _candidate = _straight_candidate()
-    # AKABAK Rad1_23Sept26 radiates free-standing (4 pi); the 1-D default is 2 pi.
-    params = replace(params, simulation=replace(params.simulation, half_space=False))
+    params = replace(params, simulation=replace(params.simulation,
+                                                half_space=bool(half_space)))
     grid = np.asarray(params.simulation.frequencies(), dtype=float)
+    measured = np.asarray(frequencies, dtype=float)
     z = np.asarray(z, dtype=complex)
-    measured = reference(REFERENCE, "Mic1")[0]
     on_grid = np.interp(grid, measured, z.real) + 1j * np.interp(grid, measured, z.imag)
     coupled = response.simulate(params, throat_impedance=on_grid)
     volume_velocity = np.interp(measured, grid, (coupled.velocity * params.driver.Sd).real) \
@@ -211,6 +213,12 @@ def _finish(z, p_per_volume_velocity):
     spl = 20.0 * np.log10(np.maximum(np.abs(p_obs), 1e-12) / theory.P_REF)
     excursion = np.interp(measured, grid, np.abs(coupled.excursion))
     return {"spl_db": spl, "excursion": excursion}
+
+
+def _finish(z, p_per_volume_velocity):
+    """The D1 harness's own call: the 24 reference frequencies, 1-D against 3-D."""
+    return finish_at(reference(REFERENCE, "Mic1")[0], z, p_per_volume_velocity)
+
 
 
 def channels(freq, data: dict, design: str, folder=None) -> dict:
@@ -375,10 +383,11 @@ def closed_pipe_peak(start: float, stop: float, step: float, *, k: int = 5,
 def pipe_length_from_mesh(mesh) -> float:
     """Piston face to lip face, measured on the mesh nodes.
 
-    The exterior body carries a driven cap two millimetres behind the throat
-    plane, so its plain coordinate range is longer than the bore: the face of
-    that cap is what the acoustics sees, and ``bore_length_m`` measures that.
-    The closed cavity has no such cap and its range is the length.
+    The exterior body closes behind the throat plane with the plug's back, so its
+    plain coordinate range runs longer than the bore by the plug's depth: the
+    driven face at the throat plane is what the acoustics sees, and
+    ``bore_length_m`` measures from that face.  The closed cavity has no plug and
+    its range is the length.
     """
     if mesh.meta.get("kind") == "exterior-body":
         from .manufacturing import meshbuild
@@ -390,13 +399,14 @@ def pipe_length_from_mesh(mesh) -> float:
 
 def pipe_peak(start: float, stop: float, step: float, *, k: int = 3,
               wall_mm: float = WALLS_MM[0], stations: int = 16,
-              solve=None) -> dict:
+              solve=None, mesh=None) -> dict:
     """Sweep the band, then fit a parabola to the three points around the maximum.
 
     A grid maximum is quantised to the step; the vertex of the parabola through the
     best point and its two neighbours is the resonance with sub-step precision.
     """
-    solve = solve or (lambda f: _pipe_solve(f, mesh=_pipe_built(k, wall_mm, stations)))
+    built = mesh if mesh is not None else _pipe_built(k, wall_mm, stations)
+    solve = solve or (lambda f: _pipe_solve(f, mesh=built))
     points = []
     frequency = float(start)
     while frequency <= float(stop) + 1e-9:
@@ -412,7 +422,10 @@ def pipe_peak(start: float, stop: float, step: float, *, k: int = 3,
         if curvature < 0.0:
             peak = x1 + (x1 - x0) * (y0 - y2) / (2.0 * curvature)
     return {"peak": float(peak), "at_grid": float(points[best][0]),
-            "magnitude": float(value), "points": points}
+            "magnitude": float(value), "points": points,
+            "elements": int(len(built.tris)),
+            "sides_per_ring": 4 * int(built.meta.get("sides_per_ring") or k),
+            "stations": int(built.meta.get("stations") or stations)}
 
 
 def _pipe_built(k: int, wall_mm: float, stations: int):
@@ -443,6 +456,42 @@ def pipe_peak_within(frequency: float, *, tolerance: float = 0.03,
     high = abs(pipe_impedance(frequency * (1.0 + tolerance), solve=solve))
     return {"frequency": float(frequency), "low": low, "centre": centre, "high": high,
             "within": bool(centre > low and centre > high)}
+
+
+PIPE_ORACLE_LEVELS = ({"k": 5, "stations": 32, "step": 0.5},
+                      {"k": 8, "stations": 64, "step": 1.0})
+
+
+def pipe_oracle(start: float = 52.0, stop: float = 58.0, levels=PIPE_ORACLE_LEVELS,
+                tolerance: float = 0.03) -> dict:
+    """The pipe oracle on the mesh levels the review measured (HORN-142).
+
+    ``levels`` are dicts of ``k`` (segments per ring / 4, so 5 is the 20-segment
+    ring), ``stations`` and the sweep ``step``.  The step is coarser on 32 x 64
+    because one solve there assembles sixteen times the pairs of 20 x 32, and the
+    job that runs it has a 120-minute timeout.  The reference is the finite-lip
+    (Dalmont) prediction for the pipe's 80 mm acoustic wall, 53.96 Hz; the band is
+    3 percent around it.
+    """
+    radius = math.sqrt(PIPE_AREA / math.pi)
+    delta = end_correction_prediction(WALLS_MM[0]) * radius
+    expected = C_AIR / (4.0 * (PIPE_LENGTH + delta))
+    rows = []
+    for level in levels:
+        out = pipe_peak(start, stop, float(level.get("step", 0.5)),
+                        k=int(level["k"]), stations=int(level["stations"]))
+        peak = float(out["peak"])
+        rows.append({"sides_per_ring": int(out["sides_per_ring"]),
+                     "stations": int(out["stations"]),
+                     "elements": int(out["elements"]),
+                     "step_hz": float(level.get("step", 0.5)),
+                     "peak_hz": round(peak, 2),
+                     "at_grid_hz": round(float(out["at_grid"]), 2),
+                     "magnitude": round(float(out["magnitude"])),
+                     "error_pct": round(100.0 * (peak - expected) / expected, 2),
+                     "within": bool(abs(peak - expected) <= tolerance * expected)})
+    return {"expected_hz": round(expected, 2), "tolerance": float(tolerance),
+            "levels": rows, "pass": all(row["within"] for row in rows)}
 
 
 PISTON_RADIUS = 0.13            # [m], the JBL throat radius

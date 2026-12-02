@@ -72,7 +72,7 @@ def test_mouth_is_the_interface_variant():
 
 
 def test_exterior_body_is_the_closed_thick_wall():
-    """The air's boundary: inner face, outer face, both rims and the driven disk."""
+    """The air's boundary: inner face, outer face, the lip and the throat plug."""
     candidate = _candidates()["straight"]
     m = meshbuild.exterior_body_mesh(candidate, acoustic_wall_mm=80.0, k=2,
                                      max_edge_m=0.30, stride=4)
@@ -82,24 +82,54 @@ def test_exterior_body_is_the_closed_thick_wall():
     assert report["groups"]["wall"]["area_m2"] > 0.0
     manifold = meshbuild.edge_manifold_report(m)
     assert manifold["boundary_edges"] == 0, manifold
-    # the driven disk seals the bore, so its rim ring carries three faces: the one
-    # junction a welded drive cannot avoid, and no more than one ring of it
-    assert manifold["nonmanifold_edges"] == 4 * m.meta["sides_per_ring"], manifold
+    # the throat end is a solid plug: the driven face seals the bore and the
+    # wall's back is a disk of its own, so no edge carries three faces
+    assert manifold["nonmanifold_edges"] == 0, manifold
     assert report["boundary_edges"] == 0
     assert report["outward"] is True
 
 
+def test_the_throat_plug_is_driven_over_the_bore_and_closed_behind_it():
+    """The driven face is the bore's area at the throat; the plug closes behind."""
+    candidate = _candidates()["straight"]
+    m = meshbuild.exterior_body_mesh(candidate, acoustic_wall_mm=80.0, k=4)
+    nodes = np.asarray(m.nodes, dtype=float)
+    tag = m.tag_of("throat")
+    area = 0.0
+    for n0, n1, n2, t in m.tris:
+        if t == tag:
+            area += 0.5 * float(np.linalg.norm(
+                np.cross(nodes[n1] - nodes[n0], nodes[n2] - nodes[n0])))
+    assert area == pytest.approx(float(candidate.sections[0].area), rel=1e-9)
+    centre, normal = meshbuild.throat_plane(m)
+    assert centre[2] == pytest.approx(0.0, abs=1e-9)
+    depth = m.meta["plug_depth_m"]
+    assert depth > 0.0
+    assert float(np.min(nodes @ normal)) == pytest.approx(-depth, abs=1e-9), \
+        "the plug's back is not behind the driven face"
+
+
 def test_the_body_is_a_sound_mesh_that_encloses_the_wall_solid():
-    """The guard passes, and the signed volume is the analytic wall volume."""
+    """The guard passes, and the signed volume is the wall plus the plug slab."""
     from hornflow.physics.solvers import bempp as adapter
 
     candidate = _candidates()["straight"]
     m = meshbuild.exterior_body_mesh(candidate, acoustic_wall_mm=80.0, k=4)
     report = adapter.require_sound_mesh(m)
     wall = meshbuild.wall_volume_m3(candidate, 80.0)
-    assert report["signed_volume_m3"] == pytest.approx(wall, rel=1e-6)
+    # the plug closes the body behind the throat plane: its slab spans the whole
+    # outer profile, so the enclosed solid is the wall plus one profile times
+    # the plug's depth
+    profile = meshbuild.ring_local(candidate.sections[0], m.meta["sides_per_ring"],
+                                   m.meta["acoustic_wall_m"])
+    xs = [p[0] for p in profile]
+    ys = [p[1] for p in profile]
+    area = 0.5 * abs(sum(xs[i] * ys[(i + 1) % len(xs)] - xs[(i + 1) % len(xs)] * ys[i]
+                         for i in range(len(xs))))
+    plug = area * m.meta["plug_depth_m"]
+    assert report["signed_volume_m3"] == pytest.approx(wall + plug, rel=1e-6)
     assert report["boundary_edges"] == 0
-    assert report["welded_drive_edges"] == 16
+    assert report["nonmanifold_edges"] == 0
 
 
 def test_the_piston_face_stays_at_the_throat_and_the_bore_keeps_its_length():

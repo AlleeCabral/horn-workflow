@@ -43,7 +43,10 @@ import tempfile
 from pathlib import Path
 from xml.etree import ElementTree
 
-CODE = (".py", ".js", ".css", ".html", ".yaml", ".yml", ".json", ".sh")
+CODE = (".py", ".js", ".css", ".html", ".yaml", ".yml", ".json", ".sh", ".md")
+# `.md` is production too: a number's source and a decision's text live in a document,
+# and a test that guards the document (tests/test_adr_bem_sources.py) passes with the
+# document undone unless the proof reverts it.
 ADDED_TEST = re.compile(r"^\+(async\s+)?def (test_\w+)")
 ADDED_METHOD = re.compile(r"^\+\s+(async\s+)?def (test_\w+)")
 RESULT = re.compile(r"^(FAILED|ERROR) (\S+)", re.MULTILINE)

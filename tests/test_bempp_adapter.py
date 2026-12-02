@@ -83,11 +83,35 @@ def test_grid_and_fingerprint_follow_the_surface():
     assert 0.0 < fp["max_edge_over_lambda"] < 1.0
 
 
-def test_the_linear_solve_is_dense_lu_up_to_eight_thousand_unknowns():
-    """A small system gets the direct solve; a big one gets GMRES."""
-    assert adapter.solve_strategy(642) == "dense LU"
-    assert adapter.solve_strategy(8000) == "dense LU"
-    assert adapter.solve_strategy(8001) == "GMRES"
+def test_lu_limit_on_a_16_gb_runner():
+    """16 GB reaches the 20 000 cap (the raw limit there is 20 724)."""
+    assert adapter.lu_max_unknowns(16 * 2**30) == 20000
+
+
+def test_lu_limit_on_an_8_gb_laptop():
+    """floor(sqrt(0.4 * 8 GB / 16)) is 14 654, not the runner's cap."""
+    assert adapter.lu_max_unknowns(8 * 2**30) == 14654
+
+
+def test_strategy_switches_above_the_limit():
+    """The threshold is the machine's memory, so two machines stop in two places."""
+    runner = 16 * 2**30
+    laptop = 8 * 2**30
+    assert adapter.solve_strategy(20000, mem_bytes=runner) == "dense LU"
+    assert adapter.solve_strategy(20001, mem_bytes=runner) == "GMRES"
+    assert adapter.solve_strategy(14654, mem_bytes=laptop) == "dense LU"
+    assert adapter.solve_strategy(14655, mem_bytes=laptop) == "GMRES"
+
+
+def test_every_solve_records_its_unknowns_and_its_method():
+    """A number nobody can trace to a linear method is not a result."""
+    sphere = _sphere(0.3, subdivisions=1)
+    adapter.exterior_pressure(sphere, frequency=60.0, c=C, rho=RHO, normal_velocity=1.0,
+                              points=np.array([[0.0, 0.0, 1.6]]))
+    record = adapter.last_solve()
+    assert record["unknowns"] == len(sphere.tris)
+    assert record["method"] in ("dense LU", "GMRES")
+    assert record["space"] == "DP0"
 
 
 def test_one_response_call_equals_the_two_single_purpose_ones():

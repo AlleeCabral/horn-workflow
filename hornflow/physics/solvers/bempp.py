@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 
 import numpy as np
 
@@ -24,6 +25,12 @@ SOLVER_NAME = "bempp-cl"
 THROAT = "throat"
 WALL = "wall"
 MOUTH = "mouth"
+# DP0: one unknown per element, and the drive lives on the elements that carry
+# the throat tag.  With P1 the drive spread through every node on the rim
+# (HORN-142, measured in ADR-0018).
+SPACE = "DP"
+DEGREE = 0
+QUADRATURE_ORDER = 8
 # The plan's budget is 24 frequencies, and the AKABAK reference grid is 24
 # geometric points across the passband, so the 3-D grid is that grid: a run
 # lines up with its cross-check instead of inventing a second one.
@@ -73,13 +80,10 @@ def mesh_fingerprint(mesh, frequency: float, c: float) -> dict:
 def require_sound_mesh(mesh) -> dict:
     """Refuse a surface the single-layer formulation cannot be applied to.
 
-    A boundary edge leaks the exterior domain, an inward normal inverts the jump.
-    The one tolerated defect is the driven weld: where the driven disk seals the
-    bore's opening, the rim ring carries three faces, the disk, the back plate and
-    the bore's first row, because a membrane welded into a tube's opening is a
-    line contact. A closed cap on its own would fix the count and was measured on
-    2026-12-02 to break the solve instead (|Z_throat| 54 against 133 601 Pa s/m3
-    at 53.5 Hz), so the joint stays and is required to be no wider than one ring.
+    A boundary edge leaks the exterior domain, an inward normal inverts the jump,
+    and a non-manifold edge leaves the double-layer's jump undefined.  The throat
+    is a solid plug, whose driven face and rigid back are separate disks, so a
+    sound body has no exception of any kind (HORN-142).
     """
     from ...manufacturing.meshbuild import edge_manifold_report
 
@@ -87,11 +91,8 @@ def require_sound_mesh(mesh) -> dict:
     problems = []
     if report.get("boundary_edges"):
         problems.append(f"{report['boundary_edges']} boundary edges")
-    allowed = (4 * int(mesh.meta.get("sides_per_ring", 0))
-               if mesh.meta.get("welded_drive") else 0)
-    if report.get("nonmanifold_edges", 0) > allowed:
-        problems.append(f"{report['nonmanifold_edges']} non-manifold edges, "
-                        f"{allowed} allowed at the driven weld")
+    if report.get("nonmanifold_edges", 0):
+        problems.append(f"{report['nonmanifold_edges']} non-manifold edges")
     nodes = np.asarray(mesh.nodes, dtype=float)
     volume = 0.0
     for n0, n1, n2, _tag in mesh.tris:
@@ -99,7 +100,6 @@ def require_sound_mesh(mesh) -> dict:
     if volume <= 0.0:
         problems.append(f"signed volume {volume:.6g} is not outward")
     report["signed_volume_m3"] = volume
-    report["welded_drive_edges"] = allowed
     if problems:
         raise ValueError("the mesh is not a closed, outward, manifold surface: "
                          + ", ".join(problems))
@@ -109,37 +109,81 @@ def require_sound_mesh(mesh) -> dict:
 def _space(mesh):
     api = _api()
     grid = grid_from_surface(mesh)
-    # an open body (the mouth has no surface) has boundary vertices; the P1
-    # space drops them by default, which would leave the edge unknown
-    return api, grid, api.function_space(grid, "P", 1, include_boundary_dofs=True)
+    configure_quadrature()
+    return api, grid, api.function_space(grid, SPACE, DEGREE)
 
 
-def _tag_values(mesh, values: dict) -> np.ndarray:
-    """A P1 coefficient per node: the value of the strongest tag it belongs to."""
-    nodes = np.asarray(mesh.nodes, dtype=float)
-    coeff = np.zeros(len(nodes), dtype=complex)
-    for n0, n1, n2, tag in mesh.tris:
+def configure_quadrature(order: int = None) -> None:
+    """Set the regular quadrature order every assembly in this process uses.
+
+    bempp keeps the order in one global; its default is 4, and a driven face whose
+    element size is a fraction of the end-correction length needs more
+    (HORN-142, ADR-0018).  ``_space`` sets it on every solve, so a caller that
+    changes it cannot leave a run recorded at an order it did not use.
+    """
+    api = _api()
+    api.GLOBAL_PARAMETERS.quadrature.regular = (QUADRATURE_ORDER if order is None
+                                               else int(order))
+
+
+def _element_values(mesh, values: dict) -> np.ndarray:
+    """A DP0 coefficient per element: the value of the element's own tag.
+
+    A P1 coefficient lives on the nodes, so a driven patch leaks into every
+    element that touches one of its nodes; DP0 keeps the drive on the elements
+    that carry the tag.
+    """
+    coeff = np.zeros(len(mesh.tris), dtype=complex)
+    for index, (_n0, _n1, _n2, tag) in enumerate(mesh.tris):
         name = mesh.physical.get(tag, str(tag))
-        value = values.get(name, 0.0)
-        if value != 0.0:
-            for i in (n0, n1, n2):
-                coeff[i] = value
+        coeff[index] = values.get(name, 0.0)
     return coeff
 
 
-LU_MAX_UNKNOWNS = 8000
+LU_MAX_UNKNOWNS = 20000
+# A dense complex matrix costs 16 bytes per entry and the solve holds about two
+# copies, so an unknown buys 40 bytes of memory: mem / 40 = 0.4 * mem / 16, the
+# share of the machine the factorisation may take.
+BYTES_PER_UNKNOWN = 40
 
 
-def solve_strategy(unknowns: int) -> str:
-    """Dense LU up to ``LU_MAX_UNKNOWNS`` unknowns, GMRES above it.
+def machine_memory() -> int:
+    """The memory this machine reports, in bytes; 0 when the system will not say."""
+    try:
+        return int(os.sysconf("SC_PAGE_SIZE")) * int(os.sysconf("SC_PHYS_PAGES"))
+    except (AttributeError, OSError, ValueError):
+        return 0
 
-    LU is direct: no tolerance, no stagnation, the same answer every run. Its
-    cost is O(n^3) in time and O(n^2) in memory, and 8 000 unknowns (about a
-    1 GB factorisation) is where that stops fitting a laptop. Above it GMRES
-    re-applies the operator on demand and converges in a handful of iterations
-    on these surfaces.
+
+def lu_max_unknowns(mem_bytes: int) -> int:
+    """Dense LU up to the unknown count this machine can hold, capped at 20 000.
+
+    floor(sqrt(0.4 * mem / 16)), never above ``LU_MAX_UNKNOWNS``: a 16 GB runner
+    reaches the cap at 20 724 unknowns and an 8 GB laptop holds 14 654.
     """
-    return "dense LU" if int(unknowns) <= LU_MAX_UNKNOWNS else "GMRES"
+    return min(LU_MAX_UNKNOWNS, math.isqrt(max(0, int(mem_bytes)) // BYTES_PER_UNKNOWN))
+
+
+def solve_strategy(unknowns: int, mem_bytes: int | None = None) -> str:
+    """Dense LU while the factorisation fits this machine, GMRES above it.
+
+    LU is direct: no tolerance, no stagnation, the same answer every run, and it
+    is the faster of the two near a resonance, where GMRES stalls.  Its cost is
+    O(n^3) in time and O(n^2) in memory, so the threshold is the machine's own
+    memory and not a constant: a laptop and a 16 GB runner do not stop in the
+    same place.  DP0 has one unknown per element, so the count is the element
+    count.
+    """
+    limit = lu_max_unknowns(machine_memory() if mem_bytes is None else mem_bytes)
+    return "dense LU" if int(unknowns) <= limit else "GMRES"
+
+
+LAST_SOLVE: dict = {}
+
+
+def last_solve() -> dict:
+    """What the most recent solve chose, so a job can record its own provenance."""
+    return dict(LAST_SOLVE)
 
 
 def _log(text: str) -> None:
@@ -151,7 +195,11 @@ def _solve_linear(api, operator, rhs, space):
     """The one place the linear solve is chosen, so a run records which it got."""
     unknowns = int(space.global_dof_count)
     strategy = solve_strategy(unknowns)
-    _log(f"{unknowns} unknowns, {strategy}")
+    LAST_SOLVE.update({"unknowns": unknowns, "method": strategy,
+                       "space": f"{SPACE}{DEGREE}", "quadrature": QUADRATURE_ORDER,
+                       "lu_max_unknowns": lu_max_unknowns(machine_memory())})
+    _log(f"{unknowns} unknowns, {strategy} ({SPACE}{DEGREE}, "
+         f"quadrature {QUADRATURE_ORDER})")
     if strategy == "dense LU":
         return api.linalg.lu(operator, rhs)
     sigma, _info = api.gmres(operator, rhs, tol=1e-8)
@@ -160,7 +208,16 @@ def _solve_linear(api, operator, rhs, space):
 
 def _solve_single_layer(mesh, k: float, boundary_value: np.ndarray, interior: bool):
     """Solve p = S sigma with the jump relation for the chosen domain."""
+    if len(boundary_value) != len(mesh.tris):
+        raise ValueError(f"the drive has {len(boundary_value)} values for "
+                         f"{len(mesh.tris)} elements")
     api, _grid, space = _space(mesh)
+    if int(space.global_dof_count) != len(mesh.tris):
+        # the element coefficients are matched to the mesh's own element order,
+        # so a space that dropped or reordered elements would misplace the drive
+        raise ValueError(f"the {SPACE}{DEGREE} space has "
+                         f"{int(space.global_dof_count)} unknowns for "
+                         f"{len(mesh.tris)} elements")
     identity = api.operators.boundary.sparse.identity(space, space, space)
     adjoint = api.operators.boundary.helmholtz.adjoint_double_layer(space, space, space, k)
     operator = (0.5 * identity + adjoint) if interior else (-0.5 * identity + adjoint)
@@ -185,7 +242,7 @@ def exterior_pressure(mesh, *, frequency: float, c: float, rho: float,
     """
     k = 2.0 * math.pi * float(frequency) / float(c)
     # bempp convention: dp/dn = +i w rho v_n on the exterior side
-    g = _tag_values(mesh, {name: 1j * 2.0 * math.pi * frequency * rho * normal_velocity
+    g = _element_values(mesh, {name: 1j * 2.0 * math.pi * frequency * rho * normal_velocity
                            for name in mesh.physical.values()})
     api, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
     return np.conjugate(_potential(space, sigma, np.asarray(points, dtype=float), k))
@@ -217,7 +274,7 @@ def _exterior_drive(mesh, frequency: float, rho: float, volume_velocity: float,
     values = {name: 0.0 for name in mesh.physical.values()}
     # bempp convention: dp/dn = +i w rho v_n; the patch normal points into the air
     values[throat] = 1j * 2.0 * math.pi * frequency * rho * normal_velocity
-    return _tag_values(mesh, values)
+    return _element_values(mesh, values)
 
 
 
@@ -277,7 +334,7 @@ def interior_throat_impedance(mesh, *, frequency: float, c: float, rho: float,
     # into the cavity is -v; bempp: dp/dn = +i w rho (outward v) = -i w rho v
     values = {name: 0.0 for name in mesh.physical.values()}
     values[throat] = -1j * 2.0 * math.pi * frequency * rho * float(velocity)
-    g = _tag_values(mesh, values)
+    g = _element_values(mesh, values)
     api, space, sigma = _solve_single_layer(mesh, k, g, interior=True)
     if probe is None:
         tag = mesh.tag_of(throat)
@@ -371,12 +428,16 @@ class BemppSolver:
             c=sim.c, rho=sim.rho,
             settings_hash=hashlib.sha256(
                 f"{sim.c}|{sim.rho}|{acoustic_wall_mm}|{formulation}|"
-                f"{'ground' if ground else 'free'}".encode()).hexdigest(),
+                f"{'ground' if ground else 'free'}|{SPACE}{DEGREE}|q{QUADRATURE_ORDER}"
+                .encode()).hexdigest(),
             **fingerprint,
             validity_flags={"z_throat": "3-D bempp mean throat pressure",
                             "spl": "3-D field at the observation point",
                             "3-D": "not validated (HORN-142)",
                             "acoustic_wall_mm": float(acoustic_wall_mm),
+                            "space": f"{SPACE}{DEGREE}",
+                            "quadrature_regular": int(QUADRATURE_ORDER),
+                            "unknowns": int(len(solved.tris)),
                             "body_mesh_sha256": body_sha,
                             "pose": orientation.pose_record(candidate, up_axis),
                             "ground_plane_m": solved.meta.get("ground_plane_m")})
