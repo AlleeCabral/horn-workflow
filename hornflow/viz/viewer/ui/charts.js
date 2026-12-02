@@ -179,5 +179,43 @@
     return svg;
   }
 
-  window.HornflowCharts = { line: line };
+  // HORNFLOW-COORDINATES-ONLY BEGIN
+  // A polar point: radius maps the level between the model's own min and max,
+  // the angle is the model's own angle (0 = straight out of the mouth).
+  function polarPoint(angleDeg, value, lo, hi, cx, cy, r) {
+    var t = (hi === lo) ? 0.5 : (value - lo) / (hi - lo);
+    var a = angleDeg * Math.PI / 180.0;
+    return [cx + r * t * Math.cos(a), cy - r * t * Math.sin(a)];
+  }
+  // HORNFLOW-COORDINATES-ONLY END
+
+  function polar(node, spec) {
+    var size = 200, cx = size / 2, cy = size / 2, r = size * 0.42;
+    var svg = el('svg', { width: '100%', height: size, viewBox: '0 0 ' + size + ' ' + size,
+                          role: 'img', 'aria-label': spec.label || 'polar plot' });
+    [0.33, 0.66, 1.0].forEach(function (k) {
+      svg.appendChild(el('circle', { cx: cx, cy: cy, r: (r * k).toFixed(1),
+                                     class: 'polar-grid' }));
+    });
+    svg.appendChild(el('line', { x1: cx - r, y1: cy, x2: cx + r, y2: cy,
+                                 class: 'polar-grid' }));
+    svg.appendChild(el('line', { x1: cx, y1: cy - r, x2: cx, y2: cy + r,
+                                 class: 'polar-grid' }));
+    (spec.series || []).forEach(function (series, i) {
+      var d = '', j, p;
+      for (j = 0; j < (series.db || []).length; j += 1) {
+        if (!finite(series.db[j])) { continue; }
+        p = polarPoint(spec.angles_deg[j], series.db[j], spec.min_db, spec.max_db,
+                       cx, cy, r);
+        d += (d ? ' L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1);
+      }
+      if (d) {
+        svg.appendChild(el('path', { d: d + ' Z', class: 'polar-series',
+                                     'stroke-opacity': (1 - 0.12 * i).toFixed(2) }));
+      }
+    });
+    node.appendChild(svg);
+  }
+
+  window.HornflowCharts = { line: line, polar: polar };
 }());

@@ -503,6 +503,7 @@ class Pipeline:
                                     for name, run in cases.items()},
                           "comparison": self._ground_comparison(
                               cases["free"], ground)}
+                self.state.validation["field"] = self._field_block()
         self.state.validation["three_d"] = record
         self.log.log(Stage.THREE_DIMENSIONAL_VERIFICATION.value, record["status"],
                      severity="warning" if record["status"] == "skipped" else "info",
@@ -536,6 +537,12 @@ class Pipeline:
         # gated curve therefore stays the 1-D model's, and the 3-D evidence
         # reaches the user through the record, the report and the app's block.
         return cases, None
+
+    def _field_block(self) -> dict:
+        """The 3.10 field map: the mouth grid and the two arcs, one solve per frequency."""
+        from ..physics import field_map
+
+        return field_map.evaluate(self.params, self.chosen_fold, master=self.master)
 
     @staticmethod
     def _run_summary(run) -> dict:
@@ -730,6 +737,7 @@ class Pipeline:
             self.viz_files = viz_export.write_viewer(
                 self.chosen_fold, self.deliverables / "viewer",
                 title=f"{self.params.project} - {self.chosen_fold.family}",
+                field=self.state.validation.get("field"),
                 app_view=view)
             app_view_mod.emit_view(view, self.deliverables / "viewer" / "app_view.json")
             self.state.visualization_artifacts = [

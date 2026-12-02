@@ -494,3 +494,16 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 
 .acoustics-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
                   padding: 6px 0; }
+
+/* The 3-D field map's key and polars (task 3.10): one hue, five levels, so the
+   colour never carries a meaning of its own; the labels come from the model. */
+.heat-key { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--muted); }
+.heat-stop { display: inline-flex; gap: 6px; align-items: center; }
+.heat-swatch { width: 14px; height: 14px; border-radius: 3px; background: var(--accent); }
+.heat-1 { opacity: .8; }
+.heat-2 { opacity: .62; }
+.heat-3 { opacity: .44; }
+.heat-4 { opacity: .26; }
+.polar-cell { flex: 1 1 200px; min-width: 180px; }
+.polar-grid { fill: none; stroke: var(--border); }
+.polar-series { fill: none; stroke: var(--accent); stroke-width: 1.6; }

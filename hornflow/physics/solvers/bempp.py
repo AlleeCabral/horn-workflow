@@ -318,8 +318,9 @@ class BemppSolver:
         fingerprint = mesh_fingerprint(solved, float(np.max(f)), sim.c)
         mouth = np.asarray(candidate.centreline.points[-1], dtype=float)
         out = np.asarray(candidate.centreline.tangents[-1], dtype=float)
-        points = np.asarray(observation_points, dtype=float) if observation_points \
-            else (mouth + out * float(sim.observation_distance))[None, :]
+        points = (np.asarray(observation_points, dtype=float).reshape(-1, 3)
+                  if observation_points is not None else
+                  (mouth + out * float(sim.observation_distance))[None, :])
         zt = np.empty(len(f), dtype=complex)
         p_per_u = np.empty((len(f), len(points)), dtype=complex)
         for i, fi in enumerate(f):
