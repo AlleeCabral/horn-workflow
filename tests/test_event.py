@@ -1,0 +1,136 @@
+"""The 3.11 sound at the event: the map above, the line, the floor, the figures.
+
+Run:  python3 -m pytest tests/test_event.py -q
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from hornflow import config, fold                                      # noqa: E402
+from hornflow.app import view as V                                      # noqa: E402
+from hornflow.architecture.front_loaded import build_master             # noqa: E402
+from hornflow.physics import field_map                                   # noqa: E402
+from hornflow.physics.solvers import registry                            # noqa: E402
+
+EXAMPLE = ROOT / "params" / "horn_jbl_1200b.yaml"
+FIXED_NOW = "2026-10-03T00:00:00+00:00"
+LIMITS = {"f_passband_max": 200.0, "wall_mm": 18.0, "min_bend_radius_m": 0.0}
+
+
+def _candidate():
+    params = config.load(EXAMPLE)
+    _, master = build_master(params, "folded_horn")
+    return params, master, fold.StraightFold().generate(master, LIMITS)[0]
+
+
+def test_the_map_and_the_line_sit_at_ear_height():
+    params, _master, candidate = _candidate()
+    ear = field_map.ground_height(candidate) + field_map.EAR_HEIGHT_M
+    grid = field_map.map_points(candidate)
+    line = field_map.distance_points(candidate)
+    assert grid.shape == (13 * 17, 3)
+    assert np.allclose(grid[:, 0], ear) and np.allclose(line[:, 0], ear)
+    # the line runs 1 to 40 m ahead of the mouth
+    centre, axis, _w, _u = field_map._frame(candidate)
+    ahead = (line - centre) @ axis
+    assert float(ahead.min()) == pytest.approx(1.0, abs=1e-9)
+    assert float(ahead.max()) == pytest.approx(40.0, abs=1e-9)
+    assert ear > float(field_map.ground_height(candidate))
+
+
+def test_the_floor_size_comes_from_the_brief_with_a_default():
+    assert field_map.dance_floor(SimpleNamespace(raw={})) == (10.0, 8.0)
+    brief = SimpleNamespace(raw={"brief": {"dance_floor_m": [12.0, 6.0]}})
+    assert field_map.dance_floor(brief) == (12.0, 6.0)
+
+
+class _Run:
+    def __init__(self, spl_db):
+        self.p_obs = np.array([[field_map.P_REF * 10.0 ** (v / 20.0) for v in spl_db]])
+        self.n_elements = 2848
+        self.max_edge_over_lambda = 0.35
+
+
+def _solve(spl_by_case):
+    def fake(params, *, master=None, candidate=None, frequencies=None, ground=False,
+             observation_points=None, **_kw):
+        values = spl_by_case["ground" if ground else "free"]
+        assert len(values) == len(observation_points)
+        return _Run(values), None
+
+    return fake
+
+
+def test_the_event_derives_cells_figures_and_the_floor(monkeypatch):
+    """One row of loud cells, everything else quiet: the width and cells follow."""
+    params, master, candidate = _candidate()
+    grid_n = len(field_map.map_points(candidate))
+    line_n = len(field_map.distance_points(candidate))
+    points = grid_n + line_n
+    quiet, loud = 100.0, 112.0
+    ground = [quiet] * points
+    free = [quiet - 2.0] * points
+    rows, cols = field_map.MAP_SHAPE
+    centre_col = cols // 2
+    for col in range(centre_col - 2, centre_col + 3):
+        for row in range(rows):
+            ground[row * cols + col] = loud
+    for i, d in enumerate(field_map.DISTANCES_M):
+        ground[grid_n + i] = 100.0 + 10.0 * np.log10(1.0 / d)
+        free[grid_n + i] = 100.0 + 10.0 * np.log10(1.0 / d) - 2.0
+    monkeypatch.setattr(registry, "solve",
+                        _solve({"ground": ground, "free": free}))
+    out = field_map.event(params, candidate, master=master)
+    assert out["available"] is True and out["badge"] == "3-D BEM, not validated"
+    assert len(out["legend"]) == 5
+    cells = out["map"]["cells"]
+    assert len(cells) == rows and len(cells[0]) == cols
+    assert cells[0][centre_col] == "heat-0"            # the loud column is the top stop
+    assert cells[0][0] in ("heat-3", "heat-4")           # a quiet corner is a low stop
+    floor = out["floor"]
+    assert floor["col0"] < floor["col1"] and floor["row0"] < floor["row1"]
+    assert floor["label"] == "dance floor 10 x 8 m"
+    labels = [f["label"] for f in out["figures"]]
+    assert labels[0].startswith("Level 10 m ahead")
+    assert out["figures"][1]["value"].startswith("+")
+    width = float(out["figures"][2]["value"].split()[0])
+    assert width > 0.0
+    assert len(out["distance"]["ground_db"]) == len(field_map.DISTANCES_M)
+
+
+def test_the_event_view_carries_the_map_the_curves_and_the_figures():
+    state = {"validation": {"event": {
+        "available": True, "badge": "3-D BEM, not validated", "frequency_hz": 80.0,
+        "shape": [2, 2], "extent_m": [40.0, 30.0],
+        "legend": [{"db": 110.0, "label": "110+ dB", "class": "heat-0"}],
+        "map": {"cells": [["heat-0", "heat-4"], ["heat-2", "heat-3"]]},
+        "floor": {"row0": 0, "row1": 1, "col0": 0, "col1": 1,
+                  "label": "dance floor 10 x 8 m"},
+        "distance": {"distances_m": [1.0, 10.0], "ground_db": [120.0, 100.0],
+                     "free_db": [118.0, 98.0], "min_db": 98.0, "max_db": 120.0},
+        "figures": [{"label": "Level 10 m ahead, ear height", "value": "100 dB"}],
+        "n_elements": 2848, "max_edge_over_lambda": 0.35}}}
+    block = V.build_view(state, now=FIXED_NOW)["event"]
+    assert block["available"] is True
+    assert block["label"] == "From above, ear height 1.6 m, 80 Hz"
+    assert block["badge"] == "3-D BEM, not validated"
+    assert block["map"]["cells"][0][0] == "heat-0"
+    assert block["distance"]["x"] == [1.0, 10.0]
+    assert [s["label"] for s in block["distance"]["series"]] == ["on the ground",
+                                                                 "free-standing"]
+    assert block["figures"][0]["value"] == "100 dB"
+    assert block["polar"] is None          # no 3.10 field in this state
+
+
+def test_no_event_block_without_an_event_run():
+    block = V.build_view({}, now=FIXED_NOW)["event"]
+    assert block["available"] is False and block["figures"] == []

@@ -504,6 +504,7 @@ class Pipeline:
                           "comparison": self._ground_comparison(
                               cases["free"], ground)}
                 self.state.validation["field"] = self._field_block()
+                self.state.validation["event"] = self._event_block()
         self.state.validation["three_d"] = record
         self.log.log(Stage.THREE_DIMENSIONAL_VERIFICATION.value, record["status"],
                      severity="warning" if record["status"] == "skipped" else "info",
@@ -543,6 +544,12 @@ class Pipeline:
         from ..physics import field_map
 
         return field_map.evaluate(self.params, self.chosen_fold, master=self.master)
+
+    def _event_block(self) -> dict:
+        """The 3.11 sound at the event: the map above, the distance line, two cases."""
+        from ..physics import field_map
+
+        return field_map.event(self.params, self.chosen_fold, master=self.master)
 
     @staticmethod
     def _run_summary(run) -> dict:

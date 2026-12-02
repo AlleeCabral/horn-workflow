@@ -26,7 +26,8 @@ from ..io.artifacts import atomic_write, sha256_file
 from ..io.run_paths import project_rel
 from ..workflow.stages import (OPTIONAL_STAGES, STAGE_ORDER, Stage,
                                prerequisites)
-from .bend import acoustics_view, bend_view, ground_view
+from .bend import acoustics_view, bend_view
+from .evidence import event_view, field_view, ground_view
 
 VIEW_SCHEMA = "1.3"
 
@@ -1132,56 +1133,6 @@ def _rerun(gates: list) -> dict:
 
 #  public API
 # ---------------------------------------------------------------------------
-def _field_block(state: dict) -> dict:
-    """The 3.10 field map: the mouth-plane scale, its legend and the two polars.
-
-    Every number is the model's own (the solver's pressure at the grid points);
-    the page draws the map it was given and prints the key, so a colour and its
-    label cannot drift apart.  The badge is on all of it until HORN-142 closes.
-    """
-    from ..physics.field_map import LEGEND_STOPS
-
-    field = (state.get("validation") or {}).get("field") or {}
-    if not field.get("available"):
-        return {"available": False, "label": None, "badge": None,
-                "frequency_hz": None, "legend": [], "polar": None, "note": None}
-    mouth = field.get("mouth") or {}
-    lo = float(mouth.get("min_db") or 0.0)
-    hi = float(mouth.get("max_db") or 0.0)
-    stops = []
-    for i in range(LEGEND_STOPS):
-        db = hi - (hi - lo) * i / float(LEGEND_STOPS - 1)
-        stops.append({"db": round(db, 1),
-                      "label": (f"{hi:.0f}+ dB" if i == 0 else f"{db:.0f}"),
-                      "class": f"heat-{i}"})
-    labels = [f"{float(v):.0f} Hz" for v in field.get("frequencies_hz") or []]
-    angles = field.get("angles_deg") or []
-    polar = {"angles_deg": angles,
-             "legend": f"{labels[0]} to {labels[-1]}, {len(labels)} curves" if labels else "",
-             "horizontal": {"title": "Horizontal", "series": [
-                 {"label": label, "db": row} for label, row
-                 in zip(labels, field.get("horizontal") or [])]},
-             "vertical": {"title": "Vertical", "series": [
-                 {"label": label, "db": row} for label, row
-                 in zip(labels, field.get("vertical") or [])]}}
-    bands = [v for key in ("horizontal", "vertical") for row in field.get(key) or []
-             for v in row]
-    polar["min_db"] = round(min(bands), 1) if bands else 0.0
-    polar["max_db"] = round(max(bands), 1) if bands else 0.0
-    return {"available": True,
-            "label": f"The mouth plane at {float(field.get('frequency_hz') or 0):.0f} Hz",
-            "badge": field.get("badge") or "3-D BEM, not validated",
-            "badge_class": "attention",
-            "frequency_hz": field.get("frequency_hz"),
-            "shape": mouth.get("shape"),
-            "legend": stops,
-            "polar": polar,
-            "note": ("Colours and curves are the 3-D field at "
-                     f"{float(field.get('radius_m') or 0):.0f} m from the mouth; the "
-                     "mouth grid is inset from the lip, where one element length is "
-                     "too coarse to read. 3-D BEM, not validated.")}
-
-
 def _diary_block(run_dir, run_rec) -> dict:
     """The Diary tab's read-only form: the run on screen, and nothing else.
 
@@ -1305,7 +1256,8 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "bend": bend_view(s, host=host),
         "acoustics": acoustics_view(s),
         "ground": ground_view(s),
-        "field": _field_block(s),
+        "field": field_view(s),
+        "event": event_view(s),
         "diary": diary,
         "tables": _tables(s),
         "artifacts": _artifacts(run_dir),

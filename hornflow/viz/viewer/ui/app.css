@@ -507,3 +507,14 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .polar-cell { flex: 1 1 200px; min-width: 180px; }
 .polar-grid { fill: none; stroke: var(--border); }
 .polar-series { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+
+/* The sound-at-the-event view (task 3.11): the map, its floor and the figures.
+   Colours come from the same one-hue ramp as the field key, so the map, the key
+   and the polar plots cannot disagree about what is loud. */
+.field-cell { fill: var(--accent); }
+.field-floor { fill: none; stroke: var(--text); stroke-width: 1.6; stroke-dasharray: 6 5; }
+.field-mark { fill: var(--text); font-size: 12px; font-family: Inter, sans-serif; }
+.event-view { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; }
+.event-figures { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.event-figure { display: flex; justify-content: space-between; gap: 18px; color: var(--muted); }
+.event-figure strong { color: var(--text); font-weight: 600; }

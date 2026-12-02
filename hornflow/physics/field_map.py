@@ -124,3 +124,155 @@ def evaluate(params, candidate, *, master=None, frequencies=None,
         "max_edge_over_lambda": run.max_edge_over_lambda,
         "mesh_sha256": run.mesh_sha256,
     }
+# ---------------------------------------------------------------- 3.11 event
+EVENT_FREQUENCY_HZ = 80.0        # the bass frequency the mockup picks
+EAR_HEIGHT_M = 1.6               # ear height above the ground
+MAP_SHAPE = (13, 17)             # rows ahead (2 to 40 m), columns across (30 m)
+MAP_EXTENT_M = (40.0, 30.0)
+MAP_FLOOR_FROM_M = 10.0          # the dance floor's near edge, ahead on the axis
+DISTANCES_M = (1.0, 2.0, 4.0, 8.0, 10.0, 12.0, 20.0, 30.0, 40.0)
+DANCE_FLOOR_M = (10.0, 8.0)      # width across the axis, depth along it
+WIDTH_DROP_DB = 3.0              # how far down the "good bass" band reaches
+
+
+def ground_height(candidate) -> float:
+    """The floor the horn stands on: the body's lowest x (x is up, see 3.8)."""
+    from ..manufacturing.meshbuild import exterior_body_mesh
+
+    body = exterior_body_mesh(candidate, acoustic_wall_mm=80.0, k=4, stride=2)
+    return float(np.asarray(body.nodes, dtype=float)[:, 0].min())
+
+
+def _at_ear_height(candidate, point) -> np.ndarray:
+    """The same horizontal position, lifted to ear height above the ground."""
+    p = np.asarray(point, dtype=float).copy()
+    p[0] = ground_height(candidate) + EAR_HEIGHT_M
+    return p
+
+
+def map_points(candidate, shape=MAP_SHAPE, extent=MAP_EXTENT_M) -> np.ndarray:
+    """The ear-height grid ahead of the mouth, row by row from near to far."""
+    centre, axis, width, _up = _frame(candidate)
+    ahead = np.linspace(2.0, float(extent[0]), int(shape[0]))
+    side = np.linspace(-float(extent[1]) / 2.0, float(extent[1]) / 2.0, int(shape[1]))
+    return np.array([_at_ear_height(candidate, centre + a * axis + s * width)
+                     for a in ahead for s in side])
+
+
+def distance_points(candidate, distances=DISTANCES_M) -> np.ndarray:
+    """The straight-ahead line at ear height."""
+    centre, axis, _width, _up = _frame(candidate)
+    return np.array([_at_ear_height(candidate, centre + float(d) * axis)
+                     for d in distances])
+
+
+def dance_floor(params) -> tuple:
+    """The floor's size from the brief, defaulting to 10 x 8 m (width x depth)."""
+    brief = ((getattr(params, "raw", None) or {}).get("brief") or {})
+    size = brief.get("dance_floor_m")
+    try:
+        return float(size[0]), float(size[1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        return DANCE_FLOOR_M
+
+
+def _cell_class(value: float, lo: float, hi: float) -> str:
+    span = max(float(hi) - float(lo), 1e-9)
+    index = int(round((float(hi) - float(value)) / span * (LEGEND_STOPS - 1)))
+    return f"heat-{min(max(index, 0), LEGEND_STOPS - 1)}"
+
+
+def _widest_run(flags) -> int:
+    best = run = 0
+    for flag in flags:
+        run = run + 1 if flag else 0
+        best = max(best, run)
+    return best
+def event(params, candidate, *, master=None, frequency: float = EVENT_FREQUENCY_HZ,
+          shape=MAP_SHAPE, extent=MAP_EXTENT_M) -> dict:
+    """The sound at the event (3.11): one map from above, two cases, one frequency.
+
+    The map and the distance line come from two solves (ground and free-standing)
+    of one body mesh; the polar coverage is 3.10's.  Every number and every cell
+    colour is derived here, so the page only draws what it was given.
+    """
+    from .solvers import registry
+
+    shape = (int(shape[0]), int(shape[1]))
+    rows, cols = shape
+    grid = map_points(candidate, shape, extent)
+    line = distance_points(candidate)
+    points = np.vstack([grid, line])
+    cases = {}
+    for case in ("ground", "free"):
+        run, skipped = registry.solve(params, master=master, candidate=candidate,
+                                      frequencies=[float(frequency)],
+                                      ground=(case == "ground"),
+                                      observation_points=points)
+        if run is None:
+            return {"available": False, "badge": "3-D BEM, not validated",
+                    "reason": skipped.get("reason"), "detail": skipped.get("detail")}
+        p = np.asarray(run.p_obs, dtype=complex)
+        if p.ndim == 1 and len(p) == len(points):
+            p = p.reshape(1, -1)       # a solver that returned one row of points
+        if p.ndim != 2 or p.shape != (1, len(points)):
+            return {"available": False, "badge": "3-D BEM, not validated",
+                    "reason": "the solver returned no field at the grid",
+                    "detail": f"p_obs is {p.shape}, the grid is {len(points)} points"}
+        spl = 20.0 * np.log10(np.maximum(np.abs(p[0]), 1e-12) / P_REF)
+        cases[case] = {"map": spl[:len(grid)], "line": spl[len(grid):],
+                       "n_elements": run.n_elements,
+                       "max_edge_over_lambda": run.max_edge_over_lambda}
+    ground, free = cases["ground"], cases["free"]
+    lo = float(min(ground["map"].min(), free["map"].min()))
+    hi = float(max(ground["map"].max(), free["map"].max()))
+    stops = []
+    for i in range(LEGEND_STOPS):
+        db = hi - (hi - lo) * i / float(LEGEND_STOPS - 1)
+        stops.append({"db": round(db, 1),
+                      "label": (f"{hi:.0f}+ dB" if i == 0 else f"{db:.0f}"),
+                      "class": f"heat-{i}"})
+    cells = [[_cell_class(v, lo, hi) for v in ground["map"][r * cols:(r + 1) * cols]]
+             for r in range(rows)]
+    ahead = np.linspace(2.0, float(extent[0]), rows)
+    side = np.linspace(-float(extent[1]) / 2.0, float(extent[1]) / 2.0, cols)
+    width_m, depth_m = dance_floor(params)
+    floor = {
+        "row0": int(np.searchsorted(ahead, MAP_FLOOR_FROM_M)),
+        "row1": int(np.clip(np.searchsorted(ahead, MAP_FLOOR_FROM_M + depth_m),
+                            1, rows - 1)),
+        "col0": int(np.searchsorted(side, -width_m / 2.0)),
+        "col1": int(np.clip(np.searchsorted(side, width_m / 2.0), 1, cols - 1)),
+        "label": f"dance floor {width_m:.0f} x {depth_m:.0f} m",
+    }
+    distances = [float(d) for d in DISTANCES_M]
+    ground_db = [round(float(v), 2) for v in ground["line"]]
+    free_db = [round(float(v), 2) for v in free["line"]]
+    at_ten = distances.index(10.0)
+    row = int(np.argmin(np.abs(ahead - MAP_FLOOR_FROM_M)))
+    row_values = np.asarray(ground["map"][row * cols:(row + 1) * cols], dtype=float)
+    width = (_widest_run(row_values >= float(row_values.max()) - WIDTH_DROP_DB)
+             * float(side[1] - side[0]))
+    figures = [
+        {"label": "Level 10 m ahead, ear height", "value": f"{ground_db[at_ten]:.0f} dB"},
+        {"label": "Ground against free-standing at 10 m",
+         "value": f"{ground_db[at_ten] - free_db[at_ten]:+.1f} dB"},
+        {"label": f"Width {WIDTH_DROP_DB:.0f} dB down at 10 m", "value": f"{width:.0f} m"},
+    ]
+    return {
+        "available": True,
+        "badge": "3-D BEM, not validated",
+        "frequency_hz": float(frequency),
+        "shape": [rows, cols],
+        "extent_m": [float(extent[0]), float(extent[1])],
+        "legend": stops,
+        "map": {"cells": cells},
+        "floor": floor,
+        "distance": {"distances_m": distances, "ground_db": ground_db,
+                     "free_db": free_db,
+                     "min_db": round(min(min(ground_db), min(free_db)), 1),
+                     "max_db": round(max(max(ground_db), max(free_db)), 1)},
+        "figures": figures,
+        "n_elements": ground["n_elements"],
+        "max_edge_over_lambda": ground["max_edge_over_lambda"],
+    }
