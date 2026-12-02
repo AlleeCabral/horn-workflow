@@ -31,11 +31,15 @@
 ## Checks
 - `tools/check.sh --fast` while working: preflight, then the tests that touch your modules.
 - `tools/task ship` refuses unless that fast check is green; `tools/task land` runs
-  `tools/check.sh` and `tools/revert_proof.py` once on the batch tip before it arms a merge.
-- Python 3.12 only (decision D13): `.venv/bin/python3`, never the system interpreter. A command that runs over 30 s goes in
-  the background (`nohup ... > /tmp/x.log &`) and you read the log back; short commands are
-  read from the command itself. Never wait for CI. Reports are at most 10 lines.
-- A long command: poll it with `timeout 28 bash -c 'until grep -q "^check:" /tmp/x.log; do sleep 2; done'`, one numbered echo per call, never the same fixed sleep twice.
+  `tools/check.sh` once on the batch tip; the full suite and the revert proof run in CI.
+- Python 3.12 only (decision D13): `.venv/bin/python3`, never the system interpreter.
+  Reports are at most 10 lines.
+- The guard enforces what used to be prose (`tools/events/agent_guard.py`): the raw
+  forms of the commands this tool owns, a full suite in the foreground and the third
+  identical command in a row are blocked, each with the fix in the message.
+  So: background a long command with `nohup ... > /tmp/x.log &`, poll it with
+  `timeout 28 bash -c 'until grep -q ...; do sleep 2; done'`, one numbered echo per
+  call, and never wait for CI.
 - A fresh Cline task starts each batch; `HANDOFF.md` and Jira carry the state.
 
 ## Logins
