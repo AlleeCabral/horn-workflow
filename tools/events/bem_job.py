@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-COMMANDS = ("validate", "convergence", "irregular", "pipe", "jbl-default")
+COMMANDS = ("validate", "convergence", "irregular", "jbl-default")
 
 
 def _validate() -> dict:
@@ -51,25 +51,13 @@ def _convergence() -> dict:
 
 
 def _irregular() -> dict:
-    """The uniform-pipe oracle sweep (the measurement HORN-124 needs next)."""
-    from hornflow import bem_validate as bv
-
-    out = bv.pipe_peak(52.0, 62.0, 0.5)
-    return {"elements": [],
-            "frequencies": [round(float(f), 2) for f, _z in out.get("points") or []],
-            "result": {"peak": round(float(out["peak"]), 2),
-                       "expected": round(float(out["expected"]), 2)}}
-
-
-def _pipe() -> dict:
-    """The pipe oracle at 20 x 32 and 32 x 64, against the finite-lip prediction."""
+    """The uniform-pipe oracle at 20 x 32 and 32 x 64 (HORN-142, HORN-124 next)."""
     from hornflow import bem_validate as bv
 
     out = bv.pipe_oracle()
-    rows = out["levels"]
-    return {"elements": [int(row["elements"]) for row in rows],
+    return {"elements": [int(row["elements"]) for row in out["levels"]],
             "frequencies": [],
-            "result": {"expected_hz": out["expected_hz"], "levels": rows,
+            "result": {"expected_hz": out["expected_hz"], "levels": out["levels"],
                        "pass": out["pass"]}}
 
 
@@ -95,7 +83,7 @@ def _jbl_default() -> dict:
 
 
 TABLE = {"validate": _validate, "convergence": _convergence,
-         "irregular": _irregular, "pipe": _pipe, "jbl-default": _jbl_default}
+         "irregular": _irregular, "jbl-default": _jbl_default}
 
 
 def _step_summary(summary: dict, env) -> None:

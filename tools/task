@@ -791,7 +791,7 @@ def cmd_hygiene(args: list[str]) -> int:
 def cmd_remote(args: list[str]) -> int:
     """`tools/task remote <command> [--ref R]`: one heavy job, on GitHub, downloaded."""
     if not args:
-        refuse("usage: tools/task remote <validate|convergence|irregular|pipe|"
+        refuse("usage: tools/task remote <validate|convergence|irregular|"
                "jbl-default> [--ref R]")
     command = args[0]
     script = Path(__file__).resolve().parent / "events" / "bem_job.py"

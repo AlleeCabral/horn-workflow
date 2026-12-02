@@ -14,7 +14,6 @@ on:
           - validate
           - convergence
           - irregular
-          - pipe
           - jbl-default
       ref:
         description: "the ref to measure (a branch or a tag)"

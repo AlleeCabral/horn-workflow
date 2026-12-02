@@ -1,7 +1,7 @@
 """Heavy BEM solves on demand: one command, one summary, one artifact.
 
 `tools/events/bem_job.py` is the job `bem.yml` runs and the same module the laptop
-calls through `tools/task remote`.  The five commands map to the measurement
+calls through `tools/task remote`.  The four commands map to the measurement
 functions the 3-D work already exposes; nothing is guessed and nothing is merged.
 Every solver call is injected in these tests, so no BEM runs here.
 
@@ -39,7 +39,7 @@ def _table():
 def test_an_unknown_command_is_refused_and_the_choices_are_named(capsys):
     assert bem_job.main("something", Path("/tmp/x"), table={}) == 2
     out = capsys.readouterr()
-    for choice in ("validate", "convergence", "irregular", "pipe", "jbl-default"):
+    for choice in ("validate", "convergence", "irregular", "jbl-default"):
         assert choice in out.out + out.err
 
 
@@ -122,8 +122,8 @@ def test_remote_reports_a_failed_run_as_non_zero():
     assert code == 1
 
 
-def test_the_pipe_command_reports_both_mesh_levels(tmp_path, monkeypatch):
-    """`pipe` is the oracle the review measured: 20 x 32 and 32 x 64 against 53.96."""
+def test_the_irregular_command_is_the_pipe_oracle_at_both_levels(tmp_path, monkeypatch):
+    """`irregular` is the oracle the review measured: 20 x 32 and 32 x 64 against 53.96."""
     import hornflow.bem_validate as bv
 
     def fake_oracle(**_kwargs):
@@ -137,7 +137,7 @@ def test_the_pipe_command_reports_both_mesh_levels(tmp_path, monkeypatch):
 
     monkeypatch.setattr(bv, "pipe_oracle", fake_oracle)
 
-    code = bem_job.main("pipe", tmp_path)
+    code = bem_job.main("irregular", tmp_path)
 
     assert code == 0
     summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
@@ -147,15 +147,14 @@ def test_the_pipe_command_reports_both_mesh_levels(tmp_path, monkeypatch):
     assert summary["result"]["pass"] is True
 
 
-def test_the_workflow_is_on_demand_with_five_choices():
+def test_the_workflow_is_on_demand_with_four_choices():
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "bem.yml")
                         .read_text(encoding="utf-8"))
     triggers = wf.get("on") or wf.get(True)
     assert "workflow_dispatch" in triggers
     inputs = triggers["workflow_dispatch"]["inputs"]
     assert set(inputs["command"]["options"]) == {"validate", "convergence",
-                                                 "irregular", "pipe",
-                                                 "jbl-default"}
+                                                 "irregular", "jbl-default"}
     assert wf["jobs"]["bem"]["timeout-minutes"] == 120
     text = json.dumps(wf["jobs"])
     assert "tools/events/bem_job.py" in text
