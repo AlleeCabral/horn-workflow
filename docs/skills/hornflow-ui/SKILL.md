@@ -101,14 +101,18 @@ Live controls debounce input (about 150 ms) and never block the slider while wai
 
 ## 9. Visual check before the pull request
 
-1. `tools/shoot_ui.sh` at 1280 and 1440 for every tab you touched, from the LIVE app
-   (`python3 -m hornflow.app` on a fresh run), never the static page. Drag at least one
-   slider and shoot again: the tiles, the chart and the readouts must all follow it.
-2. Put each screenshot next to its mockup and write, in the pull request, one line per
+1. A pull request that touches `hornflow/viz/**`, `hornflow/app/view.py` or
+   `hornflow/app/bend.py` gets the `ui-shots` workflow automatically: it runs one fresh
+   design, starts the LIVE app, shoots every tab at 1280 and 1440 and posts one comment
+   with the artifact. Read that artifact; do not shoot the same screens again on the
+   laptop. `tools/shoot_ui.sh` is the fallback when the workflow did not run.
+2. Drag at least one slider in the live app and shoot it again: the tiles, the chart and
+   the readouts must all follow it. The workflow cannot do this, so it stays yours.
+3. Put each screenshot next to its mockup and write, in the pull request, one line per
    region: matches / differs (why) / not built (which issue).
-3. Look at the screenshots yourself: axis direction, units, badges, truncation, overlap,
+4. Look at the screenshots yourself: axis direction, units, badges, truncation, overlap,
    empty space, alignment of numbers (right-aligned, same decimals in a column).
-4. Attach the screenshots to the pull request.
+5. Link the artifact (or attach the screenshots when the workflow did not run).
 
 ## 10. Review checklist (for the reviewer)
 

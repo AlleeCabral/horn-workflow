@@ -1,0 +1,47 @@
+name: ui-shots
+
+# Every pull request that can change a pixel is shot at 1280 and 1440 px, and the
+# images land as one artifact with one comment on the PR. The agent reads that
+# artifact instead of shooting the app locally (UI skill, section 9).
+on:
+  pull_request:
+    paths:
+      - "hornflow/viz/**"
+      - "hornflow/app/view.py"
+      - "hornflow/app/bend.py"
+      - "docs/ui/mockups/**"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Shoot every tab at both widths
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.number }}
+          CHROME: chromium
+        run: python3 tools/events/ui_shots.py ui-shots
+
+      - name: Upload the gallery
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-shots
+          path: ui-shots/
+          if-no-files-found: warn
