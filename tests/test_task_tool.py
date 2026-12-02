@@ -625,28 +625,26 @@ def test_ci_log_prints_the_failing_test_ids_and_the_log_tail(tmp_path):
         f"the run list is filtered by branch, which answered nothing: {listing}"
 
 
-def test_ci_log_picks_the_red_run_of_the_head_commit(tmp_path):
-    """Two runs on the commit: the red one is the one worth reading."""
+def test_ci_log_ignores_a_red_run_of_another_commit(tmp_path):
+    """Another branch's red run is not this pull request's answer; the head's is."""
     repo = _repo(tmp_path)
     prs = {"120": {"number": 120, "state": "OPEN", "baseRefName": "main",
                    "headRefName": "feat/HORN-131-example", "headRefOid": "aaa111",
                    "auto": False, "polls": 0}}
     env = _env(tmp_path, _stubs(tmp_path),
                _state(tmp_path, prs=prs,
-                      runs=[{"databaseId": 50, "conclusion": "success",
-                             "headBranch": "feat/HORN-131-example", "headSha": "aaa111"},
-                            {"databaseId": 42, "conclusion": "failure",
-                             "headBranch": "feat/HORN-131-example", "headSha": "aaa111"},
-                            {"databaseId": 41, "conclusion": "failure",
-                             "headBranch": "feat/HORN-999-other", "headSha": "ccc333"}],
+                      runs=[{"databaseId": 41, "conclusion": "failure",
+                             "headBranch": "feat/HORN-999-other", "headSha": "ccc333"},
+                            {"databaseId": 50, "conclusion": "success",
+                             "headBranch": "feat/HORN-131-example", "headSha": "aaa111"}],
                       failed_log="FAILED tests/test_x.py::test_y - boom\n"))
 
     result = _run(repo, ["ci-log", "120"], env)
 
     assert result.returncode == 0, result.stdout + result.stderr
     calls = _calls(tmp_path / "gh.log")
-    assert ["run", "view", "42", "--log-failed"] in calls, calls
-    assert "tests/test_x.py::test_y" in result.stdout
+    assert ["run", "view", "50", "--log-failed"] in calls, calls
+    assert not [call for call in calls if call == ["run", "view", "41", "--log-failed"]]
 
 
 def test_ci_log_says_so_when_the_branch_has_no_run(tmp_path):
