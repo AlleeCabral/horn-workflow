@@ -1,0 +1,54 @@
+name: bem
+
+# Heavy solves on demand: the laptop asks for one, GitHub runs it and the numbers
+# come back as an artifact. Nothing is merged here and nothing is scheduled.
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "which measurement to run"
+        type: choice
+        required: true
+        default: validate
+        options:
+          - validate
+          - convergence
+          - irregular
+          - jbl-default
+      ref:
+        description: "the ref to measure (a branch or a tag)"
+        required: false
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  bem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt -r requirements-optional.txt
+
+      - name: Run the job
+        run: python3 tools/events/bem_job.py "${{ inputs.command }}" bem-out
+
+      - name: Upload the numbers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bem-${{ inputs.command }}-${{ github.run_id }}
+          path: bem-out/
+          if-no-files-found: warn
