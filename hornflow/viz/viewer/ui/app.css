@@ -656,6 +656,15 @@ dialog::backdrop { background: var(--overlay); }
 .build-tick { fill: var(--muted); font: 11px "Inter", sans-serif; }
 .build-sheet { fill: var(--sheet-fill); stroke: var(--accent); stroke-width: 1.5; }
 .build-part { min-width: 0; }
+/* a developed sheet is long and thin: cap the drawing so the card keeps its
+   shape and the switch, the parts and the downloads stay on screen. */
+.build-part .build-svg { max-height: 320px; }
+.card input[type="file"], .card input[type="number"], .card input[type="text"] {
+  background: var(--code-bg); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius-control); padding: 6px 8px; font: inherit;
+  max-width: 100%;
+}
+
 .build-checks { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .build-check-ok { color: var(--ok); }
 .build-check-warn { color: var(--accent); }
