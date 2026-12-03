@@ -5,4 +5,5 @@
 # Production code must import nothing from this file.
 pytest>=8,<10
 pytest-xdist>=3
+pytest-split>=0.9
 hypothesis>=6

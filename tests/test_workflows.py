@@ -46,6 +46,39 @@ def test_the_proof_job_runs_on_pull_requests():
     assert "pull_request" in triggers
 
 
+def test_ci_has_four_shards_and_a_test_gate():
+    workflow = yaml.safe_load(CI.read_text(encoding="utf-8"))
+    jobs = workflow["jobs"]
+    shards = [f"pytest-{number}" for number in range(1, 5)]
+
+    for number, name in enumerate(shards, start=1):
+        assert name in jobs, f"{name} is not a job"
+        text = _steps(jobs[name])
+        assert f"--splits 4 --group {number}" in text
+        assert "-n 4" in text
+        assert "tests/" in text
+        assert "-k " not in text and "--ignore" not in text
+
+    for name in ("legacy", "baseline", "pipeline", "cli"):
+        assert name in jobs, f"{name} is not its own job"
+    assert "test_theory.py" in _steps(jobs["legacy"])
+    assert "test_baseline.py" in _steps(jobs["baseline"])
+    assert "run_pipeline.py" in _steps(jobs["pipeline"])
+    assert "viewer.html" in _steps(jobs["pipeline"])
+    assert "run_workflow.py" in _steps(jobs["cli"])
+
+    gate = jobs["test"]
+    assert "always()" in str(gate.get("if", ""))
+    assert set(shards + ["legacy", "baseline", "pipeline", "cli"]) <= set(gate["needs"])
+    text = _steps(gate)
+    for name in shards + ["legacy", "baseline", "pipeline", "cli"]:
+        assert f"needs.{name}.result" in text
+
+    durations = json.loads((ROOT / ".test_durations").read_text(encoding="utf-8"))
+    assert len(durations) >= 100
+    assert "pytest-split" in (ROOT / "requirements-dev.txt").read_text(encoding="utf-8")
+
+
 def test_ruleset_requires_test_and_proof():
     data = json.loads(RULESET.read_text(encoding="utf-8"))
     checks = {check["context"]
