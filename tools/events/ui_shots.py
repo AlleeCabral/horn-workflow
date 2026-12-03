@@ -31,6 +31,7 @@ TABS = ("viewer", "workflow", "results", "bench", "diary")
 WIDTHS = (1280, 1440)
 HEIGHT = 1000
 MARKER = "<!-- ui-shots -->"
+MEASUREMENT_FIXTURE = ROOT / "tests" / "fixtures" / "measure" / "rew_spl.txt"
 MOCKUPS = {
     "viewer": "02-viewer-bend",
     "workflow": "no mockup (the nine-stage accordion)",
@@ -177,8 +178,28 @@ def _index_failed(out: Path, log: str) -> None:
     (out / "index.md").write_text(text, encoding="utf-8")
 
 
+def _import_measurement(port: int, run_dir: Path) -> bool:
+    """Load the fixture REW file through the app, so Results shows a comparison."""
+    body = json.dumps({
+        "run_id": Path(run_dir).name,
+        "text": MEASUREMENT_FIXTURE.read_text(encoding="utf-8"),
+        "source_name": MEASUREMENT_FIXTURE.name,
+        "distance_m": 2.0, "drive_vrms": 2.83, "on_ground": True,
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{int(port)}/api/measure", data=body, method="POST",
+        headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status == 200
+    except (urllib.error.HTTPError, OSError) as exc:
+        print(f"ui_shots: the measurement import failed: {exc}")
+        return False
+
+
 def main(out_dir, *, widths=WIDTHS, port: int = 8765, run=None, start=None,
-         ready=None, shoot=None, gh=None, env=None, repo=None, pr=None) -> int:
+         ready=None, shoot=None, gh=None, env=None, repo=None, pr=None,
+         import_measurement=None) -> int:
     """Shoot every tab at every width; 0 when all of them landed, 1 otherwise."""
     env = dict(os.environ if env is None else env)
     run = run or run_design
@@ -191,10 +212,15 @@ def main(out_dir, *, widths=WIDTHS, port: int = 8765, run=None, start=None,
     work = out / "run"
     app = None
     try:
-        app = start(run(work), int(port))
+        run_dir = run(work)
+        app = start(run_dir, int(port))
         if not ready(int(port)):
             _index_failed(out, app.log_text())
             print("ui_shots: the app did not start; see index.md")
+            return 1
+        if import_measurement is not None and not import_measurement(int(port), run_dir):
+            _index_failed(out, "the measurement import failed; see the job log")
+            print("ui_shots: the measurement import failed; see index.md")
             return 1
         rows = []
         for tab in TABS:
@@ -228,5 +254,6 @@ if __name__ == "__main__":
     repo = os.environ.get("GITHUB_REPOSITORY")
     pr = os.environ.get("PR_NUMBER")
     raise SystemExit(main(target, env=os.environ, repo=repo,
+                          import_measurement=_import_measurement,
                           pr=int(pr) if str(pr or "").isdigit() else None))
 

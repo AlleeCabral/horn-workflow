@@ -290,11 +290,18 @@
       series.push({ name: 'this tweak', y: live.spl_db, style: 'solid',
                     tone: 'model' });
     }
+    var measured = (state.view || {}).measurement;
+    if (measured && measured.spl_db && source.f_hz &&
+        measured.spl_db.length === source.f_hz.length) {
+      series.push({ name: 'MEASURED', y: measured.spl_db, style: 'solid',
+                    tone: 'measured' });
+    }
     var band = source.band_hz;
     box.appendChild(el('div', { class: 'chart-title', text: 'On-axis level (dB)' }));
     box.appendChild(legend([
       { cls: 'model', text: 'this tweak' },
       { cls: 'ghost', text: 'ghost: the run as saved' },
+      { cls: 'measured', text: 'MEASURED' },
       { cls: 'band', text: 'your band ' + (band ? band[0] + ' to ' + band[1]
                                                  : 'n/a') + ' Hz' }
     ]));

@@ -1266,6 +1266,9 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         # The 1-D model check's own sentence: it describes the 1-D model, so the page
         # prints it beside the 1-D curves and never as a verdict on the 3-D solve.
         "one_d_note": ONE_D_NOTE,
+        "measurement": s.get("measurement"),
+        "measurement_import": {"enabled": host != "static",
+                               "action": "/api/measure"},
         "bench": bench,
         "bend": bend_view(s, host=host),
         "acoustics": acoustics_view(s),

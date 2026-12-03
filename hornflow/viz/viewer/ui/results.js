@@ -69,11 +69,27 @@
       return wrap;
     }
     var x = c.f_hz || [];
+    var splSeries = [{ name: '1-D model', y: c.spl_db, style: 'solid',
+                       tone: 'model' }];
+    var measured = view.measurement;
+    if (measured && measured.spl_db && measured.f_hz &&
+        measured.f_hz.length === x.length) {
+      splSeries.push({ name: 'MEASURED', y: measured.spl_db, style: 'solid',
+                       tone: 'measured' });
+    }
     wrap.appendChild(chartBlock('On-axis level (dB)', {
       x: x, xLog: true, band: c.band_hz,
       xLabel: 'Frequency (Hz)', yLabel: 'Level (dB)',
-      series: [{ name: '1-D model', y: c.spl_db, style: 'solid', tone: 'model' }]
+      series: splSeries
     }));
+    if (measured) {
+      wrap.appendChild(el('div', { class: 'chart-legend', 'data-measured': 'overlay' }, [
+        el('span', { class: 'legend-item' }, [
+          el('span', { class: 'legend-swatch model' }), el('span', { text: '1-D model' })]),
+        el('span', { class: 'legend-item' }, [
+          el('span', { class: 'legend-swatch measured' }), el('span', { text: 'MEASURED' })])
+      ]));
+    }
     wrap.appendChild(chartBlock('|Ze| (ohm)', {
       x: x, xLog: true,
       xLabel: 'Frequency (Hz)', yLabel: '|Ze| (ohm)',
@@ -410,6 +426,115 @@
     return wrap;
   }
 
+  function measurementSection(view) {
+    var m = view.measurement;
+    if (!m) { return null; }
+    var wrap = el('div', { class: 'table-box', 'data-measured': 'section' }, []);
+    wrap.appendChild(el('div', { class: 'chart-title',
+                                 text: 'Measured against modelled' }));
+    wrap.appendChild(el('div', { class: 'muted',
+      text: (m.source_name || 'measurement') + ': ' + num(m.distance_m, 2) +
+            ' m, ' + num(m.drive_vrms, 2) + ' V rms' +
+            (m.on_ground ? ', on the ground' : ', free space') }));
+    wrap.appendChild(el('div', { class: 'muted',
+      text: 'worst ' + num(m.worst_db, 2) + ' dB at ' + num(m.worst_hz, 0) +
+            ' Hz; label ' + (m.label || 'MEASURED') }));
+    (m.rules || []).forEach(function (rule) {
+      wrap.appendChild(el('div', { class: 'muted', text: 'rule: ' + rule }));
+    });
+    (m.warnings || []).forEach(function (warning) {
+      wrap.appendChild(el('div', { class: 'muted', text: 'warning: ' + warning }));
+    });
+    var table = el('table', { class: 'tbl' }, [
+      el('tr', {}, [el('th', { text: 'third octave (Hz)' }),
+                    el('th', { text: 'mean deviation (dB)' })])
+    ]);
+    (m.third_octave || []).forEach(function (row) {
+      table.appendChild(el('tr', {}, [
+        el('td', { text: num(row.hz, 0) }),
+        el('td', { text: num(row.mean_db, 2) })
+      ]));
+    });
+    wrap.appendChild(el('div', { class: 'chart-title', text: 'third octave' }));
+    wrap.appendChild(table);
+    if (m.three_d) {
+      wrap.appendChild(el('div', { class: 'muted',
+                                   text: '3-D: ' + (m.three_d.badge || '') }));
+      var three = el('table', { class: 'tbl' }, [
+        el('tr', {}, [el('th', { text: 'third octave (Hz)' }),
+                      el('th', { text: 'mean deviation (dB)' }),
+                      el('th', { text: 'badge' })])
+      ]);
+      (m.three_d.rows || []).forEach(function (row) {
+        three.appendChild(el('tr', {}, [
+          el('td', { text: num(row.hz, 0) }),
+          el('td', { text: num(row.mean_db, 2) }),
+          el('td', { text: row.badge || m.three_d.badge || '' })
+        ]));
+      });
+      wrap.appendChild(three);
+    }
+    return wrap;
+  }
+
+  function importPanel(view) {
+    var meta = view.measurement_import || {};
+    if (!meta.enabled) { return null; }
+    var form = el('form', { class: 'table-box', 'data-import': 'panel' }, []);
+    form.appendChild(el('div', { class: 'chart-title', text: 'Import measurement' }));
+    var file = el('input', { type: 'file', name: 'measurement_file',
+                             accept: '.txt,.csv' });
+    var distance = el('input', { type: 'number', name: 'measurement_distance',
+                                 step: '0.01', min: '0.1',
+                                 placeholder: 'distance (m)' });
+    var drive = el('input', { type: 'number', name: 'measurement_drive',
+                              step: '0.01', min: '0.01',
+                              placeholder: 'drive (V rms)' });
+    var ground = el('input', { type: 'checkbox', name: 'measurement_ground' });
+    var note = el('div', { class: 'muted', 'data-import': 'note' });
+    var button = el('button', { type: 'submit' }, [el('span', { text: 'Import' })]);
+    form.appendChild(file);
+    form.appendChild(distance);
+    form.appendChild(drive);
+    form.appendChild(el('label', {}, [ground, el('span', { text: ' on the ground' })]));
+    form.appendChild(button);
+    form.appendChild(note);
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      if (distance.value === '') {
+        note.textContent = 'give the measurement distance in metres';
+        return;
+      }
+      if (drive.value === '') {
+        note.textContent = 'give the measurement drive in V rms';
+        return;
+      }
+      var chosen = file.files && file.files[0];
+      if (!chosen) {
+        note.textContent = 'choose a REW text export';
+        return;
+      }
+      var reader = new FileReader();
+      reader.onload = function () {
+        window.HornflowDom.post(meta.action, {
+          text: String(reader.result), source_name: chosen.name,
+          distance_m: Number(distance.value), drive_vrms: Number(drive.value),
+          on_ground: ground.checked
+        }).then(function () {
+          return fetch('/api/view');
+        }).then(function (response) {
+          return response.ok ? response.json() : null;
+        }).then(function (next) {
+          if (next && window.HornflowApplyView) { window.HornflowApplyView(next); }
+        }).catch(function (error) {
+          note.textContent = error.message || 'the import failed';
+        });
+      };
+      reader.readAsText(chosen);
+    });
+    return form;
+  }
+
   function render(pane, view) {
     if (!pane) { return; }
     while (pane.firstChild) { pane.removeChild(pane.firstChild); }
@@ -432,6 +557,10 @@
     // artifact shows it; the charts and tables follow.
     var portable = portableSection(view);
     if (portable) { pane.appendChild(portable); }
+    var measured = measurementSection(view);
+    if (measured) { pane.appendChild(measured); }
+    var importer = importPanel(view);
+    if (importer) { pane.appendChild(importer); }
     pane.appendChild(chartList(view));
     pane.appendChild(architectureTable(view));
     pane.appendChild(sensitivityTable(view));

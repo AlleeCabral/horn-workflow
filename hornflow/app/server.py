@@ -254,6 +254,13 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/api/variant":
             out = self.actions.save_variant(run_id=body.get("run_id"),
                                             overrides=body.get("overrides") or {})
+        elif path == "/api/measure":
+            out = self.actions.measurement_import(
+                run_id=body.get("run_id"), text=body.get("text"),
+                source_name=body.get("source_name"),
+                distance_m=body.get("distance_m"),
+                drive_vrms=body.get("drive_vrms"),
+                on_ground=body.get("on_ground"))
         elif path == "/api/diary/note":
             out = self.actions.diary_note(run_id=body.get("run_id"),
                                           text=body.get("text"))
