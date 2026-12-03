@@ -27,10 +27,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 CASES = ("pipe-20x32", "pipe-32x64", "model-check", "walls-120", "walls-160", "ground-3.8",
-         # Diagnostics, never gates: `mc-level2` is the model check at 10 304 elements and
-         # `mc-bm` its Burton-Miller combined field at 5 152, so the two candidate causes
-         # of the 96.1 Hz failure are read beside the standard rows of run 46970203804.
-         "mc-level2", "mc-bm")
+         # A diagnostic, never a gate: `mc-level2` repeats the model-check point at
+         # 10 304 elements, so the mesh half of the 96.1 Hz question is read beside the
+         # standard rows of run 46970203804 (HORN-152).
+         "mc-level2")
 LEGACY = ("pipe", "irregular", "convergence", "jbl-default")
 COMMANDS = ("plan", "point", "collect", *LEGACY)
 
@@ -48,9 +48,9 @@ WALL_SPL_DB = 0.5               # the ADR's modelling assumption, 80 against 120
 JBL_EXAMPLE = "params/horn_jbl_1200b.yaml"
 # Diagnostics, never gates: they ask whether the 96.1 Hz failure is the mesh level or the
 # single-layer formulation's interior eigenvalue, and they decide nothing (HORN-152).
-DIAGNOSTIC_CASES = ("mc-level2", "mc-bm")
-DIAGNOSTIC_FREQUENCIES = {"mc-level2": (91.206, 96.107, 101.272), "mc-bm": (96.107,)}
-DIAGNOSTIC_SIDES = {"mc-level2": 8, "mc-bm": 4}   # 10 304 and 5 152 elements
+DIAGNOSTIC_CASES = ("mc-level2",)
+DIAGNOSTIC_FREQUENCIES = {"mc-level2": (91.206, 96.107, 101.272)}
+DIAGNOSTIC_SIDES = {"mc-level2": 8}   # 4 is the gate's 5 152 elements
 
 
 class Refused(Exception):
@@ -110,30 +110,19 @@ def _pipe_point(case: str, frequency: float, adapter) -> dict:
     return {"z": complex(z), "p": None, "elements": len(mesh.tris)}
 
 
-def _model_check_point(frequency: float, adapter, *, sides: int = 4,
-                       formulation: str = "single layer") -> dict:
+def _model_check_point(frequency: float, adapter, *, sides: int = 4) -> dict:
     """One frequency of the model check: 3-D |Z| against the 1-D value, free-standing.
 
-    ``sides`` is the mesh level (4 is 5 152 elements, 8 is 10 304) and ``formulation``
-    picks the single-layer equation or the Burton-Miller combined field, so a diagnostic
-    point differs from the gate's only in those two arguments.
+    ``sides`` is the mesh level: 4 is the gate's 5 152 elements and 8 is the 10 304 the
+    diagnostic repeats the three failing frequencies on.
     """
     from hornflow import bem_validate as bv
 
-    if formulation == "burton-miller":
-        params, _candidate = bv._straight_candidate()
-        mesh = bv._mesh(sides, bv.WALLS_MM[0])
-        z = adapter.exterior_throat_impedance_burton_miller(
-            mesh, frequency=float(frequency), c=params.simulation.c,
-            rho=params.simulation.rho)
-        elements = len(mesh.tris)
-    else:
-        elements, _seconds, z = bv._measure(float(frequency), sides, bv.WALLS_MM[0])
+    elements, _seconds, z = bv._measure(float(frequency), sides, bv.WALLS_MM[0])
     z_1d = complex(bv._one_dimensional([float(frequency)])[0][0])
     return {"z": complex(z), "p": None, "elements": int(elements),
             "extra": {"z_1d_re": z_1d.real, "z_1d_im": z_1d.imag,
-                      "db": 20.0 * math.log10(abs(z) / abs(z_1d)),
-                      "formulation": formulation}}
+                      "db": 20.0 * math.log10(abs(z) / abs(z_1d))}}
 
 
 def _wall_point(case: str, frequency: float, adapter) -> dict:
@@ -225,13 +214,11 @@ POINT_TABLE = {
     "ground-3.8": lambda case, frequency, adapter: _ground_point(frequency, adapter),
     "mc-level2": lambda case, frequency, adapter: _model_check_point(
         frequency, adapter, sides=8),
-    "mc-bm": lambda case, frequency, adapter: _model_check_point(
-        frequency, adapter, formulation="burton-miller"),
 }
 
 # A case that states its own formulation, so the record cannot inherit a stale one from
 # an earlier solve in the same process.
-CASE_FORMULATION = {"mc-level2": "single layer", "mc-bm": "burton-miller"}
+CASE_FORMULATION = {"mc-level2": "single layer"}
 
 
 def _pair(real, imag):
@@ -427,7 +414,7 @@ def _judge_diagnostic(case: str, points: list[dict]):
 JUDGE = {"pipe-20x32": _judge_pipe, "pipe-32x64": _judge_pipe,
          "model-check": _judge_model_check, "walls-120": _judge_wall,
          "walls-160": _judge_wall, "ground-3.8": _judge_ground,
-         "mc-level2": _judge_diagnostic, "mc-bm": _judge_diagnostic}
+         "mc-level2": _judge_diagnostic}
 
 
 def _summary_markdown(summary: dict) -> str:

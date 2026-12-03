@@ -385,34 +385,11 @@ def test_the_workflow_has_plan_solve_collect_and_a_350_minute_limit():
     assert "upload-artifact" in text and "download-artifact" in text
 
 
-def test_the_diagnostic_cases_are_the_ones_the_issue_names():
-    """mc-level2 is 10 304 elements on three frequencies; mc-bm is 5 152 at 96.107."""
+def test_the_diagnostic_case_is_the_one_the_issue_names():
+    """mc-level2 is 10 304 elements on the three frequencies the model check failed on."""
     assert bem_job.case_frequencies("mc-level2") == [91.206, 96.107, 101.272]
-    assert bem_job.case_frequencies("mc-bm") == [96.107]
-    assert bem_job.DIAGNOSTIC_SIDES == {"mc-level2": 8, "mc-bm": 4}
-    assert bem_job.CASE_FORMULATION["mc-bm"] == "burton-miller"
+    assert bem_job.DIAGNOSTIC_SIDES == {"mc-level2": 8}
     assert bem_job.CASE_FORMULATION["mc-level2"] == "single layer"
-
-
-def test_mc_bm_point_records_its_formulation(tmp_path):
-    """The point says which formulation solved it, and that it is a diagnostic."""
-    class _Bm:
-        def last_solve(self):
-            return {"unknowns": 5152, "method": "dense LU"}
-
-    def measure(case, frequency, adapter):
-        return {"z": complex(3.0, -4.0), "p": None, "elements": 5152,
-                "extra": {"z_1d_re": 1.0, "z_1d_im": 0.0, "db": -6.36}}
-
-    assert bem_job.main("point", tmp_path, case="mc-bm", frequency=96.107,
-                        measure=measure, adapter=_Bm(), env={}) == 0
-
-    record = json.loads((tmp_path / "mc-bm" / "96.107.json").read_text(encoding="utf-8"))
-    assert record["case"] == "mc-bm"
-    assert record["formulation"] == "burton-miller"
-    assert record["diagnostic"] is True
-    assert record["elements"] == 5152
-    assert record["unknowns"] == 5152 and record["method"] == "dense LU"
 
 
 def test_diagnostic_collect_never_writes_a_d1_verdict(tmp_path, capsys):

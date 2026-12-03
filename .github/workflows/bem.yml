@@ -19,7 +19,6 @@ on:
           - walls-160
           - ground-3.8
           - mc-level2
-          - mc-bm
       ref:
         description: "the ref to measure (a branch or a tag)"
         required: false
