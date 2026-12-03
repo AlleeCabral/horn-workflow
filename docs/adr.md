@@ -1003,20 +1003,33 @@ does around 100 Hz, and they belong to the 1-D model's own issue (HORN-153), not
 number was measured, and `hornflow/physics/oracles.py` is the same table in code, so the
 badge cannot be printed from a row this page does not carry.
 
-| oracle | run | commit | measured | expected | verdict |
+| oracle | source | commit | measured | expected | verdict |
 |---|---|---|---|---|---|
-| pulsating sphere, radius 0.3 m, 60 and 200 Hz | not measured | not measured | | analytic, real and imaginary parts within 2 percent | not measured |
-| closed-closed pipe, 1.499 m, rings 20 / 32 stations | not measured | not measured | | c / 2L = 114.41 Hz, within 0.5 percent | not measured |
-| uniform open pipe, 20 x 32 | 46964038794 | fecaef172 | 54.69 Hz, +1.35 percent | 53.96 Hz (finite-lip end correction), within 3 percent | pass |
-| uniform open pipe, 32 x 64 | 46964779006 | fecaef172 | 53.55 Hz, -0.77 percent | 53.96 Hz (finite-lip end correction), within 3 percent | pass |
-| rigid piston in a baffle, ka 0.2, 0.5 and 1.0 | not measured | not measured | | analytic R1 and X1, \|Z\| within 2 dB and phase within 10 degrees | not measured |
-| two-monopole image, 60 and 120 Hz | not measured | not measured | | the analytic monopole pair, within 1 dB | not measured |
+| pulsating sphere, radius 0.3 m, 60 and 200 Hz | run 47064603481 | 7295e8a3b | worst 0.45 percent at 60 Hz | analytic, real and imaginary parts within 2 percent | pass |
+| closed-closed pipe, 1.499 m, rings 20 / 32 stations | run 47065037847 | 7295e8a3b | 114.94 Hz, +0.47 percent | c / 2L = 114.41 Hz, within 0.5 percent | pass |
+| uniform open pipe, 20 x 32 | run 46964038794 | fecaef172 | 54.69 Hz, +1.35 percent | 53.96 Hz (finite-lip end correction), within 3 percent | pass |
+| uniform open pipe, 32 x 64 | run 46964779006 | fecaef172 | 53.55 Hz, -0.77 percent | 53.96 Hz (finite-lip end correction), within 3 percent | pass |
+| rigid piston in a baffle, ka 0.2, 0.5 and 1.0 | run 47066919724 | e0a7e225f | +10.52 dB at 84 Hz, phase within 6.0 degrees | analytic R1 and X1, impedance within 2 dB and phase within 10 degrees | fail |
+| two-monopole image, 60 and 120 Hz | run 47066620293 | 7295e8a3b | worst -0.38 dB at 120 Hz | the analytic monopole pair, within 1 dB | pass |
 
 The pipe rows are runs 46964038794 and 46964779006 on `fecaef1`, the matrix sweep of 52 to
 56 Hz at 0.25 Hz at both levels, and both are inside the 3 percent band around 53.96 Hz. The
-other four rows were measured on the laptop before the plug, DP0 and quadrature 8 (commit
-`f22fc32`), so they are repeated on GitHub by their own `bem.yml` cases (`sphere`,
-`pipe-closed`, `piston`, `monopole`) and take their numbers from those runs.
+other four were measured on the laptop before the plug, DP0 and quadrature 8 (`f22fc32`), so
+each was repeated on GitHub by its own `bem.yml` case; run 47064603481 (sphere, 1 280 DP0
+unknowns), 47065037847 (closed pipe, 1 280) and 47066620293 (monopole, 640) are on `7295e8a`.
+
+**The piston oracle fails, and its measurement is what fails.** The first run drove the two
+faces of the thin disk outward, like a breathing lens: the 6 mm gap between them fills, and
+the face pressure is the gap's. It read +66.97 dB against Rayleigh (run 47065447330). A piston
+in a rigid baffle is the same disk moving as one plate, +v on one face and -v on the other,
+so the mid-plane carries no normal velocity and is the baffle; that fix, plus the same node
+mean the horn uses, reads +10.52 dB at 84 Hz with the phase now on the right side (run
+47066919724). The remaining 3.3 times is the mean: the node average weights the lip, where a
+baffled piston's surface pressure is singular. The right integral is area weighted over the
+face, but read at the element centroids bempp's potential blows up at a point inside an
+element (+289 dB, run 47068330827), and a thicker plate on a finer ring did not change that
+(run 47068330827 and 47067613105). So the row stays at the one clean measurement, it fails
+its 2 dB band, and the formulation of this oracle is HORN-155. No tolerance moved.
 
 The **1-D model check** stays on this page as a record of the 1-D model and enters no solver
 verdict. On the 24 reference frequencies at 5 152 elements (run 46970203804 on `734232a`) it
@@ -1038,11 +1051,12 @@ model's own sentence: "1-D model: within 3 dB of 3-D on the JBL example except 8
 where it places the first dip about 5 to 7 percent high." It is one field of the view model
 (`one_d_note`), so the page prints it and computes nothing (ADR-0013).
 
-**Where the badge stands today.** Four of the six rows are not measured yet, so the state is
-`BEM_UNVALIDATED` and every 3-D number keeps the badge "3-D BEM, not validated" until their
-runs land. The 3.8 conclusion stays the measured ground result, run 46975068245 on `734232a`:
-ground against free-standing **+4.04 dB mean, +8.94 dB worst** at the mic, and the 3-D ground
-case **+2.71 dB mean above the 1-D model, worst +15.21 dB at 60.0 Hz**. The two open questions
-have their own issues: the 1-D model's first dip (HORN-153) and the Burton-Miller path
-(HORN-154).
+**Where the badge stands after this record.** Five of the six rows pass and the piston fails,
+so the state is `BEM_UNVALIDATED`, the badge is "3-D BEM, not validated", and HORN-142 stays
+open with this record. The row that has to move is the piston's measurement, not the band
+(HORN-155): no tolerance changed. The 3.8 conclusion stays the measured ground result, run
+46975068245 on `734232a`: ground against free-standing **+4.04 dB mean, +8.94 dB worst** at the
+mic, and the 3-D ground case **+2.71 dB mean above the 1-D model, worst +15.21 dB at 60.0 Hz**.
+The 1-D model's first dip is HORN-153 and the Burton-Miller path is HORN-154. The field map and
+the event figures are not rerun: they would carry the badge they already carry.
 

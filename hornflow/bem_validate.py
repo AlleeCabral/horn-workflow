@@ -495,11 +495,8 @@ def pipe_oracle(start: float = 52.0, stop: float = 58.0, levels=PIPE_ORACLE_LEVE
 
 
 PISTON_RADIUS = 0.13            # [m], the JBL throat radius
-# 30 mm keeps the two faces far enough apart for the near-singular quadrature and
-# still well below a wavelength at ka = 1 (0.006 m put them 0.35 element apart and
-# the centroid mean blew up, run 47067613105).
-PISTON_THICKNESS = 0.030        # [m], thin enough that the rim is not a duct
-PISTON_SEGMENTS = 96
+PISTON_THICKNESS = 0.006        # [m], thin enough that the rim is not a duct
+PISTON_SEGMENTS = 48
 
 
 def piston_mesh(radius: float = PISTON_RADIUS, thickness: float = PISTON_THICKNESS,

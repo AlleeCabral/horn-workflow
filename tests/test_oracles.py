@@ -96,9 +96,16 @@ def test_the_shipped_record_is_every_row_filled_or_none_of_it():
             assert str(row[field]).strip(), row
         if row["run"] is not None:
             assert str(row["commit"]).strip() and row["measured"].strip(), row
-            assert row["verdict"] == "pass", row
         else:
             assert not str(row["commit"] or "").strip() and not row["measured"].strip()
+
+
+def test_the_shipped_record_says_what_its_rows_say():
+    """Five oracles pass and the piston does not, so the badge is the unvalidated one."""
+    assert oracles.state() == oracles.UNVALIDATED_STATE
+    assert oracles.badge() == oracles.UNVALIDATED
+    said = oracles.problems()
+    assert len(said) == 1 and "rigid piston" in said[0] and "not pass" in said[0], said
 
 
 def test_the_adr_table_names_every_oracle_and_its_run():

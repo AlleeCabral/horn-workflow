@@ -502,11 +502,10 @@ def test_the_piston_case_drives_one_plate_not_a_breathing_lens():
 
     built = bv.piston_mesh()
     face = math.pi * built.meta["radius_m"] ** 2
-    values, centroids, areas, area = adapter._plate_drive(built, 84.0, bv.RHO_AIR, 1.0,
-                                                         "throat", "back")
+    values, ids, area = adapter._plate_drive(built, 84.0, bv.RHO_AIR, 1.0,
+                                             "throat", "back")
     assert area == pytest.approx(face, rel=0.005)        # the 48-gon, below pi a^2
-    assert len(centroids) == len(areas) == built.meta["segments"]
-    assert float(sum(areas)) == pytest.approx(area)
+    assert len(ids) == built.meta["segments"] + 1        # the driven face: rim + centre
     tags = [tri[3] for tri in built.tris]
     throat = [value for tag, value in zip(tags, values) if tag == 1]
     back = [value for tag, value in zip(tags, values) if tag == 3]

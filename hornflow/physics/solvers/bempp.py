@@ -316,31 +316,14 @@ def exterior_throat_impedance(mesh, *, frequency: float, c: float, rho: float,
 
 def _plate_drive(mesh, frequency: float, rho: float, volume_velocity: float,
                  plus: str, minus: str) -> tuple:
-    """Element values for one rigid plate, and the driven face's centroids and areas.
-
-    The mean pressure over the face is area weighted and read at the element
-    centroids: the nodes on the lip carry the edge singularity of a baffled piston,
-    and an unweighted node average was 3.3 times the analytic mean (run 47066919724,
-    +10.52 dB against Rayleigh at ka 0.2).
-    """
-    tag = mesh.tag_of(plus)
-    nodes = np.asarray(mesh.nodes, dtype=float)
-    centroids = []
-    areas = []
-    for n0, n1, n2, element_tag in mesh.tris:
-        if element_tag != tag:
-            continue
-        a, b, c = nodes[n0], nodes[n1], nodes[n2]
-        centroids.append((a + b + c) / 3.0)
-        areas.append(0.5 * float(np.linalg.norm(np.cross(b - a, c - a))))
-    area = max(float(sum(areas)), 1e-12)
+    """Element values for one rigid plate, and the driven face's nodes and area."""
+    ids, area = _throat_patch(mesh, plus)
     normal_velocity = float(volume_velocity) / area
     driven = 1j * 2.0 * math.pi * frequency * rho * normal_velocity
     values = {name: 0.0 for name in mesh.physical.values()}
     values[plus] = driven
     values[minus] = -driven
-    return (_element_values(mesh, values), np.asarray(centroids, dtype=float),
-            np.asarray(areas, dtype=float), area)
+    return _element_values(mesh, values), ids, area
 
 
 def exterior_translating_impedance(mesh, *, frequency: float, c: float, rho: float,
@@ -353,16 +336,22 @@ def exterior_translating_impedance(mesh, *, frequency: float, c: float, rho: flo
     normal velocity.  That mid-plane is the rigid baffle: the two-sided disk in
     free space is the same problem as one face in the baffle.  Driving the faces
     outward instead (a breathing lens) fills the gap between them and measures the
-    gap.  The result is the area-weighted mean pressure on ``plus`` over the
-    plate's volume velocity, in HornFlow's convention.
+    gap.  The result is the mean pressure on ``plus`` over the plate's volume
+    velocity, in HornFlow's convention.
+
+    shortcut: the mean is the node mean over the driven face.  Those nodes include
+    the lip, where a baffled piston's surface pressure is singular, so it reads 3.3
+    times the analytic mean at ka = 0.2 (run 47066919724); the area-weighted
+    centroid mean is the right integral but bempp's potential blows up at a point
+    inside an element (+289 dB, run 47068330827).  Upgrade to a surface quadrature
+    that resolves the edge, which is HORN-155.
     """
-    g, centroids, areas, _area = _plate_drive(mesh, frequency, rho, volume_velocity,
-                                              plus, minus)
+    g, ids, _area = _plate_drive(mesh, frequency, rho, volume_velocity, plus, minus)
     k = 2.0 * math.pi * float(frequency) / float(c)
     _api_, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
-    p_face = _potential(space, sigma, centroids, k)
-    mean = complex(np.sum(p_face * areas) / np.sum(areas))
-    return complex(np.conjugate(mean)) / float(volume_velocity)
+    nodes = np.asarray(mesh.nodes, dtype=float)
+    p_face = _potential(space, sigma, nodes[ids], k)
+    return complex(np.conjugate(np.mean(p_face))) / float(volume_velocity)
 
 
 def exterior_field(mesh, *, frequency: float, c: float, rho: float,
