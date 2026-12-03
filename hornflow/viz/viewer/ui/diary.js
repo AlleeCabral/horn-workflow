@@ -158,7 +158,8 @@
     if (window.HornflowCharts) {
       window.HornflowCharts.line(box, { x: overlay.series[0].f_hz, xLog: true,
                                         xLabel: overlay.x_label,
-                                        yLabel: overlay.y_label, series: series });
+                                        yLabel: overlay.y_label, series: series,
+                                        legend: false });
     }
     return box;
   }

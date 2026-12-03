@@ -150,7 +150,7 @@ def test_the_sound_tab_prints_the_sound_at_the_event(tmp_path):
     assert dom.count('class="field-cell ') == 9
     assert 'dance floor 10 x 8 m' in dom
     assert 'data-event="distance"' in dom
-    assert dom.count('class="chart"') >= 1          # the distance chart drew
+    assert dom.count('class="uplot-box"') >= 1      # the distance chart drew
     assert 'data-event="figures"' in dom
     assert "Ground against free-standing, 10 m ahead" in dom
     assert "No event" not in dom

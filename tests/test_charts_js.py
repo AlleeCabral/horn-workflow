@@ -50,12 +50,15 @@ def test_new_js_never_computes_physics():
 
 
 def test_charts_whitelists_exactly_its_coordinate_mapping():
+    """uPlot owns the line charts now; the ring and the grid map still add up here."""
     text = (UI / "charts.js").read_text(encoding="utf-8")
-    assert WHITELIST_START in text and WHITELIST_END in text
-    block = text[text.index(WHITELIST_START):text.index(WHITELIST_END)]
-    assert "Math.log10" in block
-    for pattern in FORBIDDEN:
-        assert pattern != r"Math\.log\(" or "Math.log(" not in block
+    blocks = text.split(WHITELIST_START)[1:]
+    assert blocks and all(WHITELIST_END in block for block in blocks)
+    mapping = "".join(block.split(WHITELIST_END)[0] for block in blocks)
+    assert "polarPoint" in mapping and "mapCellRect" in mapping
+    assert "Math.PI" in mapping
+    # the frequency axis is uPlot's (a log scale), not arithmetic here
+    assert "window.uPlot" in text and "distr" in text
 
 
 def test_build_renders_the_models_words():

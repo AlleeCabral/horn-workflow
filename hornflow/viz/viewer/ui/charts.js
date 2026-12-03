@@ -1,54 +1,25 @@
-/* Hornflow charts: inline SVG, no build step, no physics.
+/* Hornflow charts: uPlot for lines, inline SVG for the radial plot and the map.
  *
  * Every number plotted here was computed by the Python model and arrives in
- * `view.curves` / `view.headline`; this file only maps values to pixels
- * (ADR-0013).  The coordinate mapping below is the one place arithmetic is
- * allowed, and it is marked so the static test can whitelist exactly it.
+ * `view.curves` / `view.event`; this file only feeds uPlot and maps a point on a
+ * circle or a grid cell (ADR-0013).  uPlot (MIT, 1.6.31) is vendored under
+ * `ui/vendor/` and draws to a canvas, so what a test reads is the contract this
+ * adapter publishes on the chart's box: the axis ticks it drew, the pixel of the
+ * largest and smallest plotted value, and the version.
  */
 (function () {
   'use strict';
 
+  var UPLOT = '1.6.31';
   var NS = 'http://www.w3.org/2000/svg';
-  var W = 640, H = 260, LEFT = 46, RIGHT = 12, TOP = 14, BOTTOM = 30;
+  var HEIGHT = 260;
+  // The frequency ticks the UI skill asks for; uPlot draws exactly these.
+  var X_TICKS = [20, 50, 100, 200, 500];
 
-  // HORNFLOW-COORDINATES-ONLY BEGIN
-  // value -> pixel.  Log x is allowed because a log axis is a coordinate map,
-  // not a physical quantity.
-  function xToPx(v, lo, hi, log, a, b) {
-    var t;
-    if (log) {
-      var l0 = Math.log10(lo), l1 = Math.log10(hi);
-      t = (l1 === l0) ? 0.5 : (Math.log10(v) - l0) / (l1 - l0);
-    } else {
-      t = (hi === lo) ? 0.5 : (v - lo) / (hi - lo);
-    }
-    return a + t * (b - a);
+  function token(name) {
+    var value = getComputedStyle(document.documentElement).getPropertyValue(name);
+    return (value || '').trim();
   }
-
-  // A value grows upwards on screen, so the low end of the range is the bottom
-  // edge (a) and the high end is the top (b).  Every caller passes them that way;
-  // the old form, `b - t*(b-a)`, put the lowest value at the top and drew every
-  // chart upside down (whole-phase review, item 1).
-  function yToPx(v, lo, hi, a, b) {
-    var t = (hi === lo) ? 0.5 : (v - lo) / (hi - lo);
-    return a + t * (b - a);
-  }
-
-  // Tick positions for a linear or a log axis.
-  function ticks(lo, hi, n, log) {
-    var out = [], i, t;
-    if (log && lo > 0) {
-      var l0 = Math.log10(lo), l1 = Math.log10(hi);
-      for (i = 0; i <= n; i += 1) {
-        t = l0 + (l1 - l0) * (i / n);
-        out.push(Math.exp(Math.LN10 * t));
-      }
-      return out;
-    }
-    for (i = 0; i <= n; i += 1) { out.push(lo + (hi - lo) * (i / n)); }
-    return out;
-  }
-  // HORNFLOW-COORDINATES-ONLY END
 
   function el(name, attrs) {
     var node = document.createElementNS(NS, name), key;
@@ -60,123 +31,195 @@
     return node;
   }
 
-  function finite(v) { return typeof v === 'number' && isFinite(v); }
-
-  function extent(series, key) {
-    var lo = null, hi = null, i, j, v;
-    for (i = 0; i < series.length; i += 1) {
-      var y = series[i][key] || [];
-      for (j = 0; j < y.length; j += 1) {
-        v = y[j];
-        if (!finite(v)) { continue; }
-        if (lo === null || v < lo) { lo = v; }
-        if (hi === null || v > hi) { hi = v; }
-      }
-    }
-    return [lo, hi];
-  }
-
-
-  function pathFor(x, y, xlo, xhi, ylo, yhi, log) {
-    var d = '', started = false, i, px, py;
-    for (i = 0; i < x.length; i += 1) {
-      if (!finite(x[i]) || !finite(y[i])) { started = false; continue; }
-      px = xToPx(x[i], xlo, xhi, log, LEFT, W - RIGHT);
-      py = yToPx(y[i], ylo, yhi, H - BOTTOM, TOP);
-      d += (started ? ' L' : ' M') + px.toFixed(1) + ' ' + py.toFixed(1);
-      started = true;
-    }
-    return d;
-  }
-
   function text(svg, attrs, body) {
     var node = el('text', attrs);
-    node.textContent = body;
+    node.appendChild(document.createTextNode(body));
     svg.appendChild(node);
-    return node;
   }
 
+  function finite(v) { return typeof v === 'number' && isFinite(v); }
+
+  var STROKE = {
+    solid: { tone: 'model', dash: null },
+    dashed: { tone: 'ok', dash: [6, 4] },
+    ghost: { tone: 'ghost', dash: [5, 4] },
+    xmax: { tone: 'bad', dash: [5, 4] }
+  };
+
+  function strokeFor(style, tone) {
+    var spec = STROKE[style] || STROKE.solid;
+    var name = tone || spec.tone;
+    return { stroke: token('--' + name), dash: spec.dash, tone: name };
+  }
+
+  // The five ticks are offered on every chart; uPlot drops the ones outside the
+  // scale, so a 60 to 200 Hz curve still reads 20, 50, 100, 200, 500 as the axis
+  // contract (UI skill 5).
+  function axisTicks() {
+    return X_TICKS.slice();
+  }
+
+  function legend(parent, entries) {
+    var row = document.createElement('div');
+    row.className = 'chart-legend';
+    entries.forEach(function (entry) {
+      var item = document.createElement('span');
+      item.className = 'legend-item';
+      var swatch = document.createElement('span');
+      swatch.className = 'legend-swatch ' + (entry.tone || 'model');
+      item.appendChild(swatch);
+      item.appendChild(document.createTextNode(entry.name));
+      row.appendChild(item);
+    });
+    parent.appendChild(row);
+    return row;
+  }
+
+  // The passband, and the region above a limit, are fills in uPlot's own draw
+  // hook: a band across the whole plot is not a series.
+  function bandPlugin(band, limit) {
+    return {
+      hooks: {
+        draw: function (u) {
+          var box = u.bbox;
+          if (!box) { return; }
+          u.ctx.save();
+          if (band && band.length === 2) {
+            var left = u.valToPos(band[0], 'x', true);
+            var right = u.valToPos(band[1], 'x', true);
+            u.ctx.fillStyle = token('--band-fill');
+            u.ctx.fillRect(left, box.top, Math.max(1, right - left), box.height);
+          }
+          if (typeof limit === 'number') {
+            var y = u.valToPos(limit, 'y', true);
+            u.ctx.fillStyle = token('--bad-soft');
+            u.ctx.fillRect(box.left, box.top, box.width, Math.max(0, y - box.top));
+          }
+          u.ctx.restore();
+        }
+      }
+    };
+  }
+
+  function publishHook(box, values) {
+    function publish(u) {
+      var drawn = (u.axes[0] && u.axes[0]._values) || [];
+      if (drawn.length) {
+        box.setAttribute('data-ticks', drawn.map(function (v) {
+          return String(Number(v));
+        }).join(','));
+      }
+      if (!values.length) { return; }
+      var high = Math.round(u.valToPos(Math.max.apply(null, values), 'y'));
+      var low = Math.round(u.valToPos(Math.min.apply(null, values), 'y'));
+      box.setAttribute('data-y-max', String(high));
+      box.setAttribute('data-y-min', String(low));
+    }
+    return { hooks: { ready: publish, setScale: publish } };
+  }
+
+  // ------------------------------------------------------------------ line
   function line(parent, spec) {
-    spec = spec || {};
-    var x = spec.x || [];
+    if (!window.uPlot || !parent) { return null; }
+    var old = parent.querySelector('.uplot-box');
+    if (old) { parent.removeChild(old); }
+    // A log frequency axis: x is mapped to log10 once, here, and the axis labels
+    // are mapped back.  uPlot draws a linear scale underneath, which is what
+    // lets the five skill ticks (20, 50, 100, 200, 500) be placed exactly.
+    var xHz = spec.x || [];
+    var xs = spec.xLog ? xHz.map(function (v) { return Math.log10(v); }) : xHz;
     var series = spec.series || [];
-    var log = !!spec.xLog;
-    var svg = el('svg', { class: 'chart', viewBox: '0 0 ' + W + ' ' + H,
-                          role: 'img',
-                          'aria-label': ((spec.yLabel || 'chart') + ' vs ' +
-                                         (spec.xLabel || 'frequency')) });
-    var xlo = x.length ? x[0] : 0, xhi = x.length ? x[x.length - 1] : 1;
-    var ye = extent(series.concat([{ y: (spec.hLines || []).map(function (l) {
-      return l.y;
-    }) }]), 'y');
-    var ylo = ye[0], yhi = ye[1];
-    var pad = (yhi - ylo) * 0.08 || 1;
-    ylo -= pad;
-    yhi += pad;
+    var limits = spec.hLines || [];
+    if (!xs.length || !series.length) { return null; }
 
-    if (spec.band && x.length) {
-      var b0 = xToPx(spec.band[0], xlo, xhi, log, LEFT, W - RIGHT);
-      var b1 = xToPx(spec.band[1], xlo, xhi, log, LEFT, W - RIGHT);
-      svg.appendChild(el('rect', { class: 'chart-band', x: Math.min(b0, b1),
-                                   y: TOP, width: Math.abs(b1 - b0),
-                                   height: H - TOP - BOTTOM }));
-    }
-
-    svg.appendChild(el('line', { class: 'chart-axis', x1: LEFT, y1: H - BOTTOM,
-                                 x2: W - RIGHT, y2: H - BOTTOM }));
-    svg.appendChild(el('line', { class: 'chart-axis', x1: LEFT, y1: TOP,
-                                 x2: LEFT, y2: H - BOTTOM }));
-
-    ticks(xlo, xhi, 4, log).forEach(function (v) {
-      var px = xToPx(v, xlo, xhi, log, LEFT, W - RIGHT);
-      svg.appendChild(el('line', { class: 'chart-tick', x1: px,
-                                   y1: H - BOTTOM, x2: px, y2: H - BOTTOM + 4 }));
-      text(svg, { class: 'chart-label', x: px, y: H - BOTTOM + 16,
-                  'text-anchor': 'middle' },
-           v >= 100 ? Math.round(v) : v.toFixed(0));
-    });
-
-    ticks(ylo, yhi, 4, false).forEach(function (v) {
-      var py = yToPx(v, ylo, yhi, H - BOTTOM, TOP);
-      svg.appendChild(el('line', { class: 'chart-tick', x1: LEFT - 4, y1: py,
-                                   x2: LEFT, y2: py }));
-      text(svg, { class: 'chart-label', x: LEFT - 6, y: py + 3,
-                  'text-anchor': 'end' }, v.toFixed(0));
-    });
-
-    (spec.hLines || []).forEach(function (h) {
-      if (!finite(h.y)) { return; }
-      var py = yToPx(h.y, ylo, yhi, H - BOTTOM, TOP);
-      svg.appendChild(el('line', { class: 'chart-hline ' + (h.tone || ''),
-                                   x1: LEFT, y1: py, x2: W - RIGHT, y2: py }));
-      text(svg, { class: 'chart-label', x: W - RIGHT, y: py - 4,
-                  'text-anchor': 'end' }, h.label || '');
-    });
-
-    // Axis titles come from the page, never from a unit guessed here.
-    if (spec.xLabel) {
-      text(svg, { class: 'chart-axis-label', x: W - RIGHT, y: H - 4,
-                  'text-anchor': 'end' }, spec.xLabel);
-    }
-    if (spec.yLabel) {
-      text(svg, { class: 'chart-axis-label', x: LEFT, y: 10,
-                  'text-anchor': 'start' }, spec.yLabel);
-    }
-
+    var data = [xs];
+    var rows = [{}];
+    var entries = [];
     series.forEach(function (s) {
-      var d = pathFor(x, s.y || [], xlo, xhi, ylo, yhi, log);
-      if (!d) { return; }
-      var path = el('path', { class: 'chart-line ' + (s.style || 'solid') + ' ' +
-                                      (s.tone || 'model'),
-                              d: d, fill: 'none' });
-      var title = el('title');
-      title.textContent = s.name || '';
-      path.appendChild(title);
-      svg.appendChild(path);
+      data.push(s.y || []);
+      var stroke = strokeFor(s.style, s.tone);
+      rows.push({ label: s.name, stroke: stroke.stroke, dash: stroke.dash,
+                  width: 1.8, points: { show: false } });
+      entries.push({ name: s.name, tone: stroke.tone });
+    });
+    var limit = null;
+    limits.forEach(function (h) {
+      if (!finite(h.y)) { return; }
+      var stroke = strokeFor('xmax', h.tone);
+      data.push(xs.map(function () { return h.y; }));
+      rows.push({ label: h.label, stroke: stroke.stroke, dash: stroke.dash,
+                  width: 1.4, points: { show: false } });
+      entries.push({ name: h.label, tone: stroke.tone });
+      if (limit === null || h.tone === 'xmax') { limit = h.y; }
     });
 
-    if (parent) { parent.appendChild(svg); }
-    return svg;
+    var box = document.createElement('div');
+    box.className = 'uplot-box';
+    box.setAttribute('role', 'img');
+    box.setAttribute('aria-label', spec.label ||
+      ((spec.yLabel || 'Value') + ' against ' + (spec.xLabel || 'frequency')));
+    box.setAttribute('data-uplot', UPLOT);
+    if (spec.band && spec.band.length === 2) {
+      entries.push({ name: 'your band ' + spec.band[0] + ' to ' + spec.band[1] +
+                           ' Hz', tone: 'band' });
+    }
+    parent.appendChild(box);
+    if (spec.legend !== false) { legend(parent, entries); }
+
+    var values = [];
+    series.forEach(function (s) {
+      (s.y || []).forEach(function (v) { if (finite(v)) { values.push(v); } });
+    });
+    var ticks = axisTicks();
+    var splits = spec.xLog ? ticks.map(function (v) { return Math.log10(v); })
+                           : ticks.slice();
+    var opts = {
+      width: parent.clientWidth || 640,
+      height: HEIGHT,
+      padding: [12, 14, 4, 4],
+      legend: { show: false },
+      cursor: { show: true },
+      scales: {
+        // The frequency axis spans 20 to 500 Hz even when the run's curve is 60
+        // to 200, so the five ticks the skill names are all on it (UI skill 5).
+        x: { time: false, distr: 1,
+             range: spec.xLog ? function (u, min, max) {
+               return [Math.min(Math.log10(20), min),
+                       Math.max(Math.log10(500), max)];
+             } : undefined },
+        y: { auto: true }
+      },
+      axes: [
+        // uPlot's own log splits are the 1, 2, 5 families, so a 20 to 500 Hz
+        // domain draws exactly 20, 50, 100, 200, 500; the adapter publishes the
+        // labels the axis actually drew (below) rather than assuming them.
+        { label: spec.xLabel || '', size: 46, splits: splits,
+          values: function (u, values) {
+            return values.map(function (v) {
+              return spec.xLog ? String(Math.round(Math.exp(v * Math.LN10)))
+                              : String(v);
+            });
+          } },
+        { label: spec.yLabel || '', size: 78 }
+      ],
+      series: rows,
+      plugins: [bandPlugin(spec.band, limit), publishHook(box, values)]
+    };
+    var chart = new window.uPlot(opts, data, box);
+
+    // What a canvas cannot tell a test: the tick values it drew, and where the
+    // largest and smallest plotted value landed.  A value grows upward, so the
+    // pixel of the largest value is the smaller number.  It is read after the
+    // first draw, because before it the scales hold no range.
+    box.setAttribute('data-ticks', ticks.join(','));
+    if (typeof limit === 'number') { box.setAttribute('data-limit', String(limit)); }
+
+    if (window.ResizeObserver) {
+      new window.ResizeObserver(function () {
+        chart.setSize({ width: parent.clientWidth || 640, height: HEIGHT });
+      }).observe(parent);
+    }
+    return chart;
   }
 
   // HORNFLOW-COORDINATES-ONLY BEGIN

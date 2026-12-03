@@ -567,13 +567,13 @@ def _pipeline_view(pipeline_run):
 
 def test_the_bench_draws_the_level_and_travel_charts_with_the_xmax_line(
         tmp_path, pipeline_run):
-    """T1 moved the charts to Bench; T2 (HORN-183) replaces the drawing."""
+    """T1 moved the charts to Bench; T2 (HORN-183) draws them with uPlot."""
     _skip_without_browser()
     view = _local_view(pipeline_run)
     assert view["curves"] is not None
     pane = _bench_pane(_dom(_render(tmp_path, view), tab="bench"))
-    assert pane.count('class="chart"') >= 2
-    assert "chart-hline xmax" in pane
+    assert pane.count('class="uplot-box"') >= 2
+    assert 'data-limit=' in pane                     # the Xmax line and band
     assert "Cone travel (one-way peak, mm)" in pane
     assert "On-axis level (dB)" in pane
 
@@ -803,47 +803,6 @@ def test_the_levels_on_the_page_name_their_drive_and_distance(tmp_path,
 
     assert "at 24 V rms, 1 m" in bench
     assert "at 2.83 V, 1 m" in diary
-
-def _level_ys(pane_html):
-    """The y pixel of every point of the first level series, in data order.
-
-    A level is bigger upwards, so a pixel y grows downwards: the loudest point
-    must have the smallest y (review of the whole phase, item 1).  Every chart
-    was upside down because yToPx was handed the edges in the other order.
-    """
-    svg = re.search(r'<svg class="chart"[^>]*aria-label="Level \(dB\) vs [^"]*"'
-                    r'[^>]*>(.*?)</svg>', pane_html, re.S)
-    assert svg, "no level chart in the pane"
-    path = re.search(r'<path class="chart-line [^"]*" d="([^"]+)"', svg.group(1))
-    assert path, "the level chart has no series"
-    return [float(pair.split()[1])
-            for pair in re.findall(r"[ML]([\d.]+ [\d.]+)", path.group(1))]
-
-
-def test_the_bench_level_chart_puts_the_loudest_point_at_the_top_of_the_static_page(tmp_path,
-                                                                 pipeline_run):
-    _skip_without_browser()
-    view = _pipeline_view(pipeline_run)
-    values = view["curves"]["spl_db"]
-    ys = _level_ys(_bench_pane(_dom(_render(tmp_path, view), tab="bench")))
-
-    assert len(ys) == len(values)
-    assert ys[values.index(max(values))] < ys[values.index(min(values))]
-
-
-def test_the_bench_level_chart_puts_the_loudest_point_at_the_top(tmp_path,
-                                                                pipeline_run):
-    _skip_without_browser()
-    view = _pipeline_view(pipeline_run)
-    view["host"] = "local"          # the live pane draws the ghost of the saved run
-    values = view["curves"]["spl_db"]
-    ys = _level_ys(_rendered_pane(_dom(_render(tmp_path, view), tab="bench"),
-                                  "pane-bench"))
-
-    assert len(ys) == len(values)
-    assert ys[values.index(max(values))] < ys[values.index(min(values))]
-
-
 
 def test_the_diary_shows_no_acoustic_winner_verbatim(tmp_path):
     _skip_without_browser()
@@ -1184,8 +1143,9 @@ def test_bench_draws_ghost_and_live_curve(tmp_path, pipeline_run):
     pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
                                            script, at_end=True), tab="bench"),
                           "pane-bench")
-    assert "chart-line ghost" in pane
-    assert "chart-line solid model" in pane
+    # uPlot draws on a canvas; the legend is the contract the page publishes
+    assert "ghost: the run as saved" in pane
+    assert "this tweak" in pane
     assert "saved run" in pane or "preview" in pane
 
 

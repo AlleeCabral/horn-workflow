@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <title>hornflow - __TITLE__</title>
+<link rel="stylesheet" href="ui/vendor/uPlot.min.css"/>
 <link rel="stylesheet" href="ui/app.css"/>
 </head>
 <body>
@@ -205,6 +206,7 @@ addEventListener('resize', () => {
 });
 (function loop(){ requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
 </script>
+<script src="ui/vendor/uPlot.iife.min.js"></script>
 <script src="ui/dom.js"></script>
 <script src="ui/app.js"></script>
 <script src="ui/charts.js"></script>
