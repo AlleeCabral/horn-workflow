@@ -1021,19 +1021,21 @@ unknowns), 47071293822 (closed pipe, 1 280), 47071744993 (monopole, 640) and 470
 checkout contains. A row measured on a squash-merged branch's own commit cannot be placed
 from `main`, and the guard refuses it; the four were therefore re-measured from `main`.
 
-**The piston oracle fails, and its measurement is what fails.** The first run drove the two
-faces of the thin disk outward, like a breathing lens: the 6 mm gap between them fills, and
-the face pressure is the gap's. It read +66.97 dB against Rayleigh (run 47065447330). A piston
-in a rigid baffle is the same disk moving as one plate, +v on one face and -v on the other,
-so the mid-plane carries no normal velocity and is the baffle; that fix, plus the same node
-mean the horn uses, reads +10.52 dB at 84 Hz with the phase now on the right side (run
-47066919724 on the branch, repeated as run 47072195526 on `0504bea`). The remaining 3.3 times
-is the mean: the node average weights the lip, where a baffled piston's surface pressure is
-singular. The right integral is area weighted over the face, but read at the element centroids
-bempp's potential blows up at a point inside an element (+289 dB, run 47068330827), and a
-thicker plate on a finer ring did not change that (run 47068330827 and 47067613105). So the
-row stays at the one clean measurement, it fails its 2 dB band, and the formulation of this
-oracle is HORN-155. No tolerance moved.
+**The piston oracle is measured and fails its band.** The number is +10.52 dB at 84 Hz,
+worst +11.12 dB at 420 Hz, phase within 6.0 degrees, on `0504bea` (run 47072195526), and what
+is wrong is how the face mean is taken, not the solver. The first run drove the two faces of
+the thin disk outward, like a breathing lens: the 6 mm gap between them fills, and the face
+pressure is the gap's (it read +66.97 dB, run 47065447330). A piston in a rigid baffle is the
+same disk moving as one plate, +v on one face and -v on the other, so the mid-plane carries no
+normal velocity and is the baffle; that fix, plus the same node mean the horn uses, reads
++10.52 dB at 84 Hz with the phase now on the right side (run 47066919724 on the branch,
+repeated as run 47072195526 on `0504bea`). The remaining 3.3 times is the mean: the node
+average weights the lip, where a baffled piston's surface pressure is singular. The right
+integral is area weighted over the face, but read at the element centroids bempp's potential
+blows up at a point inside an element (+289 dB, run 47068330827), and a thicker plate on a
+finer ring did not change that (run 47068330827 and 47067613105). So the row keeps its one
+clean measurement, that measurement fails the 2 dB band, and the formulation of this oracle is
+HORN-155. No tolerance moved.
 
 The **1-D model check** stays on this page as a record of the 1-D model and enters no solver
 verdict. On the 24 reference frequencies at 5 152 elements (run 46970203804 on `734232a`) it
@@ -1055,12 +1057,13 @@ model's own sentence: "1-D model: within 3 dB of 3-D on the JBL example except 8
 where it places the first dip about 5 to 7 percent high." It is one field of the view model
 (`one_d_note`), so the page prints it and computes nothing (ADR-0013).
 
-**Where the badge stands after this record.** Five of the six rows pass and the piston fails,
-so the state is `BEM_UNVALIDATED`, the badge is "3-D BEM, not validated", and HORN-142 stays
-open with this record. The row that has to move is the piston's measurement, not the band
-(HORN-155): no tolerance changed. The 3.8 conclusion stays the measured ground result, run
-46975068245 on `734232a`: ground against free-standing **+4.04 dB mean, +8.94 dB worst** at the
-mic, and the 3-D ground case **+2.71 dB mean above the 1-D model, worst +15.21 dB at 60.0 Hz**.
+**Where the badge stands after this record.** Five of the six rows pass and the piston is
+measured and fails its band, so the state is `BEM_UNVALIDATED`, the badge is "3-D BEM, not
+validated", and HORN-142 stays open with this record. The row that has to move is the piston's
+face mean, not the band (HORN-155): no tolerance changed. The 3.8 conclusion stays the measured
+ground result, run 46975068245 on `734232a`: ground against free-standing **+4.04 dB mean,
++8.94 dB worst** at the mic, and the 3-D ground case **+2.71 dB mean above the 1-D model, worst
++15.21 dB at 60.0 Hz**.
 The 1-D model's first dip is HORN-153 and the Burton-Miller path is HORN-154. The field map and
 the event figures are not rerun: they would carry the badge they already carry.
 
