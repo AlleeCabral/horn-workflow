@@ -1009,33 +1009,28 @@ badge cannot be printed from a row this page does not carry.
 | closed-closed pipe, 1.499 m, rings 20 / 32 stations | run 47071293822 | 0504beafc | 114.94 Hz, +0.47 percent | c / 2L = 114.41 Hz, within 0.5 percent | pass |
 | uniform open pipe, 20 x 32 | run 46964038794 | fecaef172 | 54.69 Hz, +1.35 percent | 53.96 Hz (finite-lip end correction), within 3 percent | pass |
 | uniform open pipe, 32 x 64 | run 46964779006 | fecaef172 | 53.55 Hz, -0.77 percent | 53.96 Hz (finite-lip end correction), within 3 percent | pass |
-| rigid piston in a baffle, ka 0.2, 0.5 and 1.0 | run 47072195526 | 0504beafc | +10.52 dB at 84 Hz, worst +11.12 dB at 420 Hz, phase within 6.0 degrees | analytic R1 and X1, impedance within 2 dB and phase within 10 degrees | fail |
+| rigid piston in a baffle, ka 0.2, 0.5 and 1.0 | run 47108101847 | a6cb6210f | +17.54 dB at 84 Hz, worst +18.23 dB at 420 Hz, phase within 32.0 degrees | analytic R1 and X1, impedance within 2 dB and phase within 10 degrees | fail |
 | two-monopole image, 60 and 120 Hz | run 47071744993 | 0504beafc | worst -0.38 dB at 120 Hz | the analytic monopole pair, within 1 dB | pass |
 
 The pipe rows are runs 46964038794 and 46964779006 on `fecaef1`, the matrix sweep of 52 to
 56 Hz at 0.25 Hz at both levels, and both are inside the 3 percent band around 53.96 Hz. The
-other four were measured on the laptop before the plug, DP0 and quadrature 8 (`f22fc32`), so
+other three were measured on the laptop before the plug, DP0 and quadrature 8 (`f22fc32`), so
 each was repeated on GitHub by its own `bem.yml` case; run 47070987598 (sphere, 1 280 DP0
-unknowns), 47071293822 (closed pipe, 1 280), 47071744993 (monopole, 640) and 47072195526
-(piston, 192) are all on `0504bea`, the merge commit, so every row sits on a commit this
-checkout contains. A row measured on a squash-merged branch's own commit cannot be placed
-from `main`, and the guard refuses it; the four were therefore re-measured from `main`.
+unknowns), 47071293822 (closed pipe, 1 280) and 47071744993 (monopole, 640) are all on
+`0504bea`, the merge commit. The piston was re-measured after the DP0 face mean in run
+47108101847 on `a6cb621`, also a merge commit, so every row sits on a commit this checkout
+contains. A row measured on a squash-merged branch's own commit cannot be placed from `main`,
+and the guard refuses it.
 
-**The piston oracle is measured and fails its band.** The number is +10.52 dB at 84 Hz,
-worst +11.12 dB at 420 Hz, phase within 6.0 degrees, on `0504bea` (run 47072195526), and what
-is wrong is how the face mean is taken, not the solver. The first run drove the two faces of
-the thin disk outward, like a breathing lens: the 6 mm gap between them fills, and the face
-pressure is the gap's (it read +66.97 dB, run 47065447330). A piston in a rigid baffle is the
-same disk moving as one plate, +v on one face and -v on the other, so the mid-plane carries no
-normal velocity and is the baffle; that fix, plus the same node mean the horn uses, reads
-+10.52 dB at 84 Hz with the phase now on the right side (run 47066919724 on the branch,
-repeated as run 47072195526 on `0504bea`). The remaining 3.3 times is the mean: the node
-average weights the lip, where a baffled piston's surface pressure is singular. The right
-integral is area weighted over the face, but read at the element centroids bempp's potential
-blows up at a point inside an element (+289 dB, run 47068330827), and a thicker plate on a
-finer ring did not change that (run 47068330827 and 47067613105). So the row keeps its one
-clean measurement, that measurement fails the 2 dB band, and the formulation of this oracle is
-HORN-155. No tolerance moved.
+**The piston oracle still fails after the DP0 face mean (2026-12-03, HORN-155).** The node
+mean over the face weighted the lip, where a baffled piston's surface pressure is singular.
+The measuring method is now the DP0 element pressure: solve `M p_e = S sigma` with the L2
+mass matrix and average `p_e` by element area over the plus face, the only face measured.
+Run 47108101847 on `a6cb621` (192 DP0 unknowns, dense LU) reads +17.54 dB at 84 Hz, worst
++18.23 dB at 420 Hz, phase within 32.0 degrees. That is farther from Rayleigh than the node
+mean's +10.52 dB, so the face mean was not the whole gap. The remaining difference is the
+geometry: the BEM body is a 6 mm closed disk with a rim against Rayleigh's zero-thickness
+piston in an infinite rigid plane. No tolerance moved. The owner decides the next step.
 
 The **1-D model check** stays on this page as a record of the 1-D model and enters no solver
 verdict. On the 24 reference frequencies at 5 152 elements (run 46970203804 on `734232a`) it
@@ -1057,10 +1052,11 @@ model's own sentence: "1-D model: within 3 dB of 3-D on the JBL example except 8
 where it places the first dip about 5 to 7 percent high." It is one field of the view model
 (`one_d_note`), so the page prints it and computes nothing (ADR-0013).
 
-**Where the badge stands after this record.** Five of the six rows pass and the piston is
-measured and fails its band, so the state is `BEM_UNVALIDATED`, the badge is "3-D BEM, not
-validated", and HORN-142 stays open with this record. The row that has to move is the piston's
-face mean, not the band (HORN-155): no tolerance changed. The 3.8 conclusion stays the measured
+**Where the badge stands after this record.** Five of the six rows pass and the piston still
+fails its band after the DP0 area-weighted face mean, so the state is `BEM_UNVALIDATED`, the
+badge is "3-D BEM, not validated", and HORN-142 stays open with this record. The remaining gap
+points at the closed-body geometry against Rayleigh's infinite baffle (HORN-155); no tolerance
+changed. The 3.8 conclusion stays the measured
 ground result, run 46975068245 on `734232a`: ground against free-standing **+4.04 dB mean,
 +8.94 dB worst** at the mic, and the 3-D ground case **+2.71 dB mean above the 1-D model, worst
 +15.21 dB at 60.0 Hz**.
