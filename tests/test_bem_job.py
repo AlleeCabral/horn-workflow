@@ -383,6 +383,7 @@ def test_the_plan_needs_no_third_party_import(monkeypatch):
     assert bem_job.case_frequencies("model-check")[0] == 60.0
     assert len(bem_job.case_frequencies("ground-3.8")) == 24
     assert bem_job.case_frequencies("walls-120")[-1] == 200.0
+    assert bem_job.case_frequencies("piston-cap")[-1] == 363.934
 
 
 def test_the_pipe_cases_measure_the_oracle_mesh_levels():
@@ -450,6 +451,33 @@ def test_the_exact_oracles_are_their_own_cases_with_their_own_bands():
     for case in ("sphere", "monopole", "piston", "pipe-closed"):
         assert case in bem_job.CASES
         assert case in bem_job.POINT_TABLE and case in bem_job.JUDGE
+
+
+def test_the_cap_case_is_the_four_ka_rows():
+    """The replacement gate oracle: ka 0.2, 0.5, 1.0 and 2.0 on the 0.3 m sphere."""
+    import hornflow.bem_validate as bv
+
+    expected = [round(bv.cap_frequency(ka), 3) for ka in bv.CAP_KA]
+    assert bv.CAP_KA == (0.2, 0.5, 1.0, 2.0)
+    assert bem_job.case_frequencies("piston-cap") == expected
+    assert (bem_job.CAP_DB, bem_job.CAP_PHASE_DEG) == (bv.CAP_DB, bv.CAP_PHASE_DEG)
+    assert "piston-cap" in bem_job.CASES and "piston-cap" in bem_job.RECORD_CASES
+    assert "piston-cap" in bem_job.POINT_TABLE and "piston-cap" in bem_job.JUDGE
+
+
+def test_the_cap_case_fails_on_one_ka_and_names_it(tmp_path):
+    """2 dB and 10 degrees per row, and the failing row is named by frequency."""
+    frequencies = bem_job.case_frequencies("piston-cap")
+    for frequency, (db, phase) in zip(frequencies,
+                                      ((0.5, 1.0), (-1.0, 9.0), (0.2, 10.5), (0.0, 2.0))):
+        _write_point(tmp_path, "piston-cap", frequency, z=(1.0, 0.0),
+                     db=db, phase_deg=phase, ka=round(frequency * 2.0 * math.pi * 0.3 / 343.0, 3))
+    assert bem_job.main("collect", tmp_path, case="piston-cap", env={}) == 0
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["verdict"] == "fail"
+    assert summary["result"]["failing_frequencies"] == [frequencies[2]]
+    assert summary["result"]["band_db"] == 2.0
+    assert summary["result"]["band_phase_deg"] == 10.0
 
 
 def test_the_closed_pipe_judges_the_peak_against_c_over_two_l(tmp_path):

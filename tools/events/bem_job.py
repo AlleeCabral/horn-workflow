@@ -31,7 +31,7 @@ CASES = ("pipe-20x32", "pipe-32x64", "pipe-closed", "model-check", "walls-120",
          "walls-160", "ground-3.8",
          # The exact oracles the badge stands on (ADR-0018, D1 as amended): every one is a
          # problem with a closed-form answer, so it is judged with no reference at all.
-         "sphere", "monopole", "piston",
+         "sphere", "monopole", "piston", "piston-cap",
          # A diagnostic, never a gate: `mc-level2` repeats the model-check point at
          # 10 304 elements, so the mesh half of the 96.1 Hz question is read beside the
          # standard rows of run 46970203804 (HORN-152).
@@ -59,6 +59,11 @@ MONOPOLE_FREQUENCIES = (60.0, 120.0)
 MONOPOLE_DB = 1.0
 PISTON_FREQUENCIES = (84.0, 210.0, 420.0)   # ka 0.2, 0.5 and 1.0 on the 0.13 m throat
 PISTON_DB, PISTON_PHASE_DEG = 2.0, 10.0
+# The replacement oracle's four ka rows on the 0.3 m sphere: ka c / (2 pi a), stated
+# as arithmetic so the plan job can name them before numpy exists.  The cap constants
+# themselves live in hornflow.bem_validate; tests/test_bem_job.py checks these agree.
+CAP_FREQUENCIES = (36.393, 90.984, 181.967, 363.934)
+CAP_DB, CAP_PHASE_DEG = 2.0, 10.0
 MODEL_CHECK_DB = 3.0
 WALL_THICK_MM = {"walls-120": 120.0, "walls-160": 160.0}
 WALL_SPL_DB = 0.5               # the ADR's modelling assumption, 80 against 120 mm
@@ -73,7 +78,7 @@ DIAGNOSTIC_CASES = ("mc-level2",)
 # main, so the record cannot place it (main's test job refused exactly that, run
 # 47069987934).  A record case is therefore measured from main, or labelled a diagnostic.
 RECORD_CASES = ("sphere", "pipe-20x32", "pipe-32x64", "pipe-closed", "monopole",
-                "piston", "model-check")
+                "piston", "piston-cap", "model-check")
 DIAGNOSTIC_FREQUENCIES = {"mc-level2": (91.206, 96.107, 101.272)}
 DIAGNOSTIC_SIDES = {"mc-level2": 8}   # 4 is the gate's 5 152 elements
 
@@ -108,6 +113,8 @@ def case_frequencies(case: str) -> list[float]:
         return [float(f) for f in MONOPOLE_FREQUENCIES]
     if case == "piston":
         return [float(f) for f in PISTON_FREQUENCIES]
+    if case == "piston-cap":
+        return [float(f) for f in CAP_FREQUENCIES]
     if case == STAGE_CASE:
         return []                   # one job, the whole stage, no matrix
     if case in DIAGNOSTIC_FREQUENCIES:
@@ -286,6 +293,21 @@ def _piston_point(case: str, frequency: float, adapter) -> dict:
                       "phase_deg": round(phase, 3), "analytic": abs(want)}}
 
 
+def _cap_point(case: str, frequency: float, adapter) -> dict:
+    """One ka of the cap oracle: |Z| and phase against the Legendre series."""
+    from hornflow import bem_validate as bv
+
+    got = bv.cap_impedance(float(frequency))
+    want = bv.cap_impedance_series(float(frequency))
+    phase = (math.degrees(math.atan2(got.imag, got.real))
+             - math.degrees(math.atan2(want.imag, want.real)))
+    ka = 2.0 * math.pi * float(frequency) * bv.CAP_RADIUS / bv.C_AIR
+    return {"z": complex(got), "p": None, "elements": len(bv.cap_mesh().tris),
+            "extra": {"ka": round(ka, 3),
+                      "db": round(20.0 * math.log10(abs(got) / abs(want)), 3),
+                      "phase_deg": round(phase, 3), "analytic": abs(want)}}
+
+
 POINT_TABLE = {
     "pipe-20x32": _pipe_point,
     "pipe-32x64": _pipe_point,
@@ -297,6 +319,7 @@ POINT_TABLE = {
     "sphere": _sphere_point,
     "monopole": _monopole_point,
     "piston": _piston_point,
+    "piston-cap": _cap_point,
     "mc-level2": lambda case, frequency, adapter: _model_check_point(
         frequency, adapter, sides=8),
 }
@@ -473,6 +496,22 @@ def _judge_piston(case: str, points: list[dict]):
     return ("pass" if not failing else "fail"), result, rows
 
 
+def _judge_cap(case: str, points: list[dict]):
+    """The spherical cap: |Z| and phase against the Legendre series at four ka."""
+    pairs = [(p["frequency"], float(p["db"]), float(p["phase_deg"])) for p in points]
+    worst = max(pairs, key=lambda row: (abs(row[1]), abs(row[2])))
+    failing = [frequency for frequency, db, phase in pairs
+               if abs(db) > CAP_DB or abs(phase) > CAP_PHASE_DEG]
+    result = {"band_db": CAP_DB, "band_phase_deg": CAP_PHASE_DEG,
+              "points": len(pairs), "worst_db": round(abs(worst[1]), 2),
+              "worst_phase_deg": round(abs(worst[2]), 2), "worst_frequency": worst[0],
+              "ka": sorted({float(p.get("ka")) for p in points if p.get("ka") is not None}),
+              "failing_frequencies": failing}
+    rows = [(f"{frequency:g}", f"{db:+.2f} dB, {phase:+.1f} deg", point)
+            for (frequency, db, phase), point in zip(pairs, points)]
+    return ("pass" if not failing else "fail"), result, rows
+
+
 def _judge_model_check(case: str, points: list[dict]):
     pairs = [(p["frequency"], float(p["db"])) for p in points]
     worst = max(pairs, key=lambda pair: abs(pair[1]))
@@ -566,6 +605,7 @@ JUDGE = {"pipe-20x32": _judge_pipe, "pipe-32x64": _judge_pipe,
          "model-check": _judge_model_check, "walls-120": _judge_wall,
          "walls-160": _judge_wall, "ground-3.8": _judge_ground,
          "sphere": _judge_sphere, "monopole": _judge_monopole, "piston": _judge_piston,
+         "piston-cap": _judge_cap,
          "mc-level2": _judge_diagnostic}
 
 

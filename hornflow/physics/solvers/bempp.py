@@ -350,6 +350,24 @@ def _plate_drive(mesh, frequency: float, rho: float, volume_velocity: float,
     return _element_values(mesh, values), ids, area
 
 
+def _patch_pressure_mean(api, space, sigma, mesh, patch: str, k: float) -> complex:
+    """The DP0 element pressure on one patch, area weighted (HORN-155).
+
+    The single-layer density ``sigma`` gives the boundary pressure through
+    ``p = S sigma``; the Galerkin projection ``M p_e = S sigma`` puts that pressure
+    on the elements, where a node mean would weight the lip and a point evaluation
+    inside an element is singular.  Only the ``patch`` elements enter the mean.
+    """
+    single = api.operators.boundary.helmholtz.single_layer(space, space, space, k)
+    mass = api.operators.boundary.sparse.identity(space, space, space)
+    p_e = api.linalg.lu(mass, single @ sigma)
+    coefficients = np.asarray(p_e.coefficients)
+    elements = _patch_elements(mesh, patch)
+    values = [coefficients[index] for index, _area in elements]
+    areas = [area for _index, area in elements]
+    return area_weighted_mean(values, areas)
+
+
 def exterior_translating_impedance(mesh, *, frequency: float, c: float, rho: float,
                                    volume_velocity: float = 1.0, plus: str = THROAT,
                                    minus: str = "back") -> complex:
@@ -362,25 +380,32 @@ def exterior_translating_impedance(mesh, *, frequency: float, c: float, rho: flo
     outward instead (a breathing lens) fills the gap between them and measures the
     gap.  The result is the mean pressure on ``plus`` over the plate's volume
     velocity, in HornFlow's convention.
-
-    The face mean is the DP0 element pressure, area weighted.  The single-layer
-    density ``sigma`` gives the boundary pressure through ``p = S sigma``; the
-    Galerkin projection ``M p_e = S sigma`` puts that pressure on the elements,
-    where a node mean would weight the lip, and a point evaluation inside an
-    element is singular (HORN-155).  Only the ``plus`` elements enter the mean.
     """
     g, _ids, _area = _plate_drive(mesh, frequency, rho, volume_velocity, plus, minus)
     k = 2.0 * math.pi * float(frequency) / float(c)
     api, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
-    single = api.operators.boundary.helmholtz.single_layer(space, space, space, k)
-    mass = api.operators.boundary.sparse.identity(space, space, space)
-    p_e = api.linalg.lu(mass, single @ sigma)
-    coefficients = np.asarray(p_e.coefficients)
-    elements = _patch_elements(mesh, plus)
-    values = [coefficients[index] for index, _area in elements]
-    areas = [area for _index, area in elements]
-    return (np.conjugate(area_weighted_mean(values, areas))
+    return (np.conjugate(_patch_pressure_mean(api, space, sigma, mesh, plus, k))
             / float(volume_velocity))
+
+
+def exterior_patch_impedance(mesh, *, frequency: float, c: float, rho: float,
+                             normal_velocity: float = 1.0,
+                             patch: str = THROAT) -> complex:
+    """Mean surface pressure on one driven patch over its normal velocity.
+
+    A vibrating cap on a rigid sphere is one patch driven at a constant radial
+    velocity and the rest of the sphere held still, so the drive is a normal
+    velocity on ``patch`` and zero on every other face.  The face mean is the DP0
+    element pressure, area weighted (the piston oracle's method, HORN-155), and
+    the result is that mean divided by ``normal_velocity`` in HornFlow's
+    convention.
+    """
+    k = 2.0 * math.pi * float(frequency) / float(c)
+    _ids, area = _throat_patch(mesh, patch)
+    g = _exterior_drive(mesh, frequency, rho, float(normal_velocity) * area, patch)
+    api, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
+    mean = _patch_pressure_mean(api, space, sigma, mesh, patch, k)
+    return np.conjugate(mean) / float(normal_velocity)
 
 
 def exterior_field(mesh, *, frequency: float, c: float, rho: float,
