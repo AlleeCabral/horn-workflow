@@ -249,6 +249,30 @@ def exterior_pressure(mesh, *, frequency: float, c: float, rho: float,
     return np.conjugate(_potential(space, sigma, np.asarray(points, dtype=float), k))
 
 
+def area_weighted_mean(values, areas) -> complex:
+    """The face mean a DP0 element pressure asks for: sum(p * A) / sum(A)."""
+    values = np.asarray(values, dtype=complex)
+    areas = np.asarray(areas, dtype=float)
+    total = float(np.sum(areas))
+    if total <= 0.0:
+        return complex(0.0)
+    return complex(np.sum(values * areas) / total)
+
+
+def _patch_elements(mesh, name: str) -> list:
+    """The element index and area of every triangle on one patch."""
+    tag = mesh.tag_of(name)
+    nodes = np.asarray(mesh.nodes, dtype=float)
+    found = []
+    for index, (n0, n1, n2, tri_tag) in enumerate(mesh.tris):
+        if tri_tag != tag:
+            continue
+        area = 0.5 * float(np.linalg.norm(
+            np.cross(nodes[n1] - nodes[n0], nodes[n2] - nodes[n0])))
+        found.append((index, area))
+    return found
+
+
 def _throat_patch(mesh, throat: str) -> tuple:
     tag = mesh.tag_of(throat)
     nodes = np.asarray(mesh.nodes, dtype=float)
@@ -339,19 +363,24 @@ def exterior_translating_impedance(mesh, *, frequency: float, c: float, rho: flo
     gap.  The result is the mean pressure on ``plus`` over the plate's volume
     velocity, in HornFlow's convention.
 
-    shortcut: the mean is the node mean over the driven face.  Those nodes include
-    the lip, where a baffled piston's surface pressure is singular, so it reads 3.3
-    times the analytic mean at ka = 0.2 (run 47066919724); the area-weighted
-    centroid mean is the right integral but bempp's potential blows up at a point
-    inside an element (+289 dB, run 47068330827).  Upgrade to a surface quadrature
-    that resolves the edge, which is HORN-155.
+    The face mean is the DP0 element pressure, area weighted.  The single-layer
+    density ``sigma`` gives the boundary pressure through ``p = S sigma``; the
+    Galerkin projection ``M p_e = S sigma`` puts that pressure on the elements,
+    where a node mean would weight the lip, and a point evaluation inside an
+    element is singular (HORN-155).  Only the ``plus`` elements enter the mean.
     """
-    g, ids, _area = _plate_drive(mesh, frequency, rho, volume_velocity, plus, minus)
+    g, _ids, _area = _plate_drive(mesh, frequency, rho, volume_velocity, plus, minus)
     k = 2.0 * math.pi * float(frequency) / float(c)
-    _api_, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
-    nodes = np.asarray(mesh.nodes, dtype=float)
-    p_face = _potential(space, sigma, nodes[ids], k)
-    return complex(np.conjugate(np.mean(p_face))) / float(volume_velocity)
+    api, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
+    single = api.operators.boundary.helmholtz.single_layer(space, space, space, k)
+    mass = api.operators.boundary.sparse.identity(space, space, space)
+    p_e = api.linalg.lu(mass, single @ sigma)
+    coefficients = np.asarray(p_e.coefficients)
+    elements = _patch_elements(mesh, plus)
+    values = [coefficients[index] for index, _area in elements]
+    areas = [area for _index, area in elements]
+    return (np.conjugate(area_weighted_mean(values, areas))
+            / float(volume_velocity))
 
 
 def exterior_field(mesh, *, frequency: float, c: float, rho: float,
