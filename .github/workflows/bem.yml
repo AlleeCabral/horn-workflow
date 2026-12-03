@@ -28,6 +28,10 @@ on:
         description: "the ref to measure (a branch or a tag)"
         required: false
         default: main
+      diagnostic:
+        description: "label this run a diagnostic, never a record"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -116,7 +120,7 @@ jobs:
           python -m pip install -r requirements.txt -r requirements-dev.txt -r requirements-optional.txt
 
       - name: Measure one point
-        run: python3 tools/events/bem_job.py point "${{ inputs.case }}" "${{ matrix.frequency }}" bem-out
+        run: python3 tools/events/bem_job.py point "${{ inputs.case }}" "${{ matrix.frequency }}" bem-out ${{ inputs.diagnostic && '--diagnostic' || '' }}
 
       - name: Upload the point
         if: always()
@@ -155,7 +159,7 @@ jobs:
 
       - name: Fit, judge, or refuse
         run: |
-          python3 tools/events/bem_job.py collect "${{ inputs.case }}" bem-out
+          python3 tools/events/bem_job.py collect "${{ inputs.case }}" bem-out ${{ inputs.diagnostic && '--diagnostic' || '' }}
           cat bem-out/summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the summary

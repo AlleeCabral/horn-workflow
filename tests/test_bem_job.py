@@ -276,18 +276,52 @@ def test_remote_dispatches_from_the_requested_ref():
     """`--ref` on the dispatch is what makes the run's head branch the measured one."""
     gh = _Gh()
 
-    code = bem_job.remote("pipe-20x32", ref="fix/HORN-142-bem-solid-plug", gh=gh, env={},
+    code = bem_job.remote("walls-120", ref="fix/HORN-142-bem-solid-plug", gh=gh, env={},
                           out_dir=Path("/tmp/x"), sleep=lambda seconds: None)
 
     assert code == 0
     runs = [call for call in gh.calls if call[:2] == ["workflow", "run"]]
     assert runs == [["workflow", "run", "bem.yml",
                      "--ref", "fix/HORN-142-bem-solid-plug",
-                     "-f", "case=pipe-20x32",
+                     "-f", "case=walls-120",
                      "-f", "ref=fix/HORN-142-bem-solid-plug"]], gh.calls
     watched = [call for call in gh.calls if call[:2] == ["run", "watch"]]
     assert watched and watched[0][2] == "7", gh.calls
     assert "--exit-status" in watched[0]
+
+
+def test_remote_refuses_a_branch_ref_for_a_record_case():
+    """This repository squash-merges: a branch run names a commit main never has.
+
+    Main's own test job refused exactly that (run 47069987934), so the tool refuses it
+    first and names the two ways out: dispatch from main, or label it a diagnostic.
+    """
+    gh = _Gh()
+    code = bem_job.remote("sphere", ref="feat/HORN-142-badge-split", gh=gh, env={},
+                          out_dir=Path("/tmp/x"), sleep=lambda seconds: None)
+    assert code == 2
+    assert not [call for call in gh.calls if call[:2] == ["workflow", "run"]], gh.calls
+
+
+def test_remote_labels_a_branch_run_a_diagnostic_when_asked(tmp_path):
+    gh = _Gh()
+    code = bem_job.remote("sphere", ref="feat/HORN-142-badge-split", diagnostic=True,
+                          gh=gh, env={}, out_dir=tmp_path, sleep=lambda seconds: None)
+    assert code == 0
+    runs = [call for call in gh.calls if call[:2] == ["workflow", "run"]]
+    assert "diagnostic=true" in runs[0], runs[0]
+
+
+def test_a_diagnostic_summary_says_it_is_not_a_record(tmp_path):
+    """A run labelled a diagnostic can never be read as a record row."""
+    for frequency, percent in zip(bem_job.case_frequencies("sphere"), (0.4, 0.5)):
+        _write_point(tmp_path, "sphere", frequency, z=None, percent=percent,
+                     diagnostic=True)
+    assert bem_job.main("collect", tmp_path, case="sphere", env={}) == 0
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["diagnostic"] is True
+    markdown = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert "diagnostic: True (not a record)" in markdown
 
 
 def test_remote_dispatches_from_main_by_default():
@@ -369,6 +403,8 @@ def test_the_workflow_has_plan_solve_collect_and_a_350_minute_limit():
     assert "workflow_dispatch" in triggers
     inputs = triggers["workflow_dispatch"]["inputs"]
     assert set(inputs["case"]["options"]) == set(bem_job.CASES)
+    assert inputs["diagnostic"]["type"] == "boolean"
+    assert inputs["diagnostic"]["default"] is False
     jobs = wf["jobs"]
     assert set(jobs) == {"plan", "solve", "collect", "stage"}
     strategy = jobs["solve"]["strategy"]
@@ -516,3 +552,10 @@ def test_the_piston_case_drives_one_plate_not_a_breathing_lens():
     assert all(value == 0.0 for value in rim)
     want = 2.0 * math.pi * 84.0 * bv.RHO_AIR * (1.0 / area)
     assert abs(throat[0]) == pytest.approx(want)
+
+
+def test_the_cli_carries_the_flag_and_the_refusal(capsys):
+    """`tools/task remote sphere --ref <branch>` reaches the guard with no gh call."""
+    assert bem_job._cli(["--remote", "sphere", "--ref", "feat/x"]) == 2
+    err = capsys.readouterr().err
+    assert "record case" in err and "--diagnostic" in err
