@@ -258,9 +258,12 @@ def _solve_burton_miller(mesh, k: float, boundary_value: np.ndarray):
     interior eigenfrequencies.  Burton-Miller adds ``eta`` times the hypersingular
     equation, with the boundary pressure as the one unknown:
 
-        [(1/2 I + D) + eta H] p = S g + eta (D' - 1/2 I) g,   eta = i / k
+        [(1/2 I + D) + eta H] p = S g + eta (3/2 I - D') g,   eta = i / k
 
-    which is unique at every frequency.  ``eta`` carries a length so that the
+    The two traces are p_b = S g - (-1/2 I + D) p_b and g = (-1/2 I + D') g + H p_b,
+    since the exterior Dirichlet trace of the double layer is (-1/2 I + D) and its
+    normal derivative is -H; the combination below is the first plus eta times the
+    second, which is unique at every frequency.  ``eta`` carries a length so that the
     hypersingular trace and the pressure have the same units.  The hypersingular
     operator exists for the discontinuous-P1 space only, so this path solves in DP1:
     three unknowns per element instead of DP0's one, and the drive, constant per
@@ -278,7 +281,7 @@ def _solve_burton_miller(mesh, k: float, boundary_value: np.ndarray):
     eta = 1j / float(k)
     operator = (0.5 * identity + double) + eta * hypersingular
     g = api.GridFunction(space, coefficients=_dp1_element_values(space, boundary_value))
-    rhs = single @ g + eta * ((adjoint - 0.5 * identity) @ g)
+    rhs = single @ g + eta * ((1.5 * identity - adjoint) @ g)
     pressure = _solve_linear(api, operator, rhs, space)
     LAST_SOLVE["formulation"] = "burton-miller"
     return api, space, pressure, g
