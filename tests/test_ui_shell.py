@@ -121,9 +121,12 @@ def test_the_run_picker_is_a_labelled_select_at_the_top_right():
 
 def test_the_run_picker_opens_on_the_newest_run_and_moves_the_page():
     js = (UI / "app.js").read_text(encoding="utf-8")
+    choices = js.split("function runChoices()")[1].split("function buildRunPicker()")[0]
+    # the model lists the runs oldest first; the picker shows the newest first,
+    # under the label the run list carries (T1b, HORN-190)
+    assert "runs_available" in choices and ".reverse()" in choices
+    assert "run.label" in choices and "row.label" in choices
     block = js.split("function buildRunPicker()")[1].split("\n  }")[0]
-    # the model lists the runs oldest first; the picker shows the newest first
-    assert "runs_available" in block and ".reverse()" in block
     assert "run.run_id" in block and ".selected = true" in block
     # a pick is a run change: the host selects it, then the page re-reads the view
     assert "post('/api/run'" in js

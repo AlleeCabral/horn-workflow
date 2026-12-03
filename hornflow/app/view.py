@@ -19,6 +19,7 @@ is `status=UNKNOWN`.  The brief editor (M4) will carry the real provenance.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from ..domain.evidence import now_utc
@@ -559,6 +560,40 @@ def _artifacts(run_dir) -> list:
         out.append({"name": Path(rel).name, "path": rel,
                     "bytes": p.stat().st_size, "sha256": sha256_file(p)})
     return out
+
+
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
+          "Oct", "Nov", "Dec")
+
+
+def run_date(run_id) -> str:
+    """The day a run id names, as "3 Dec"; empty when it cannot be read."""
+    match = re.match(r"run_(\d{4})(\d{2})(\d{2})T", str(run_id or ""))
+    if not match:
+        return ""
+    month = int(match.group(2))
+    if not 1 <= month <= 12:
+        return ""
+    return f"{int(match.group(3))} {MONTHS[month - 1]}"
+
+
+def run_label_parts(run_id, state) -> dict:
+    """What the run picker shows: the day, the brief and the mouth, never the id.
+
+    The id is an address, not a sentence: a reader picks "3 Dec, jbl_1200b, mouth
+    1.60 m2" and the page sends the id behind it (T1b, HORN-190).
+    """
+    s = _as_dict(state)
+    brief = (s.get("project") or {}).get("name") or ""
+    ref = (s.get("reference_profiles") or [{}])[0] or {}
+    mouth = ref.get("mouth_area_m2")
+    date = run_date(run_id)
+    mouth_text = ("mouth %.2f m2" % float(mouth)) if mouth else "mouth not set"
+    words = [word for word in (date, brief) if word]
+    words.append(mouth_text)
+    return {"date": date or None, "brief": brief or None,
+            "mouth_m2": float(mouth) if mouth else None,
+            "label": ", ".join(words)}
 
 
 def _list_runs(run_dir):
@@ -1261,13 +1296,14 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "mode": mode,
         "project": {"name": project.get("name", ""),
                     "author": project.get("author", "")},
-        "run": None if first_run else {
+        "run": None if first_run else dict({
             "run_id": run_rec.get("run_id"),
+            **run_label_parts(run_rec.get("run_id"), s),
             "input_path": run_rec.get("input_path"),
             "brief_revision": (validation.get("brief") or {}).get("revision"),
             "input_hash": (validation.get("brief") or {}).get("input_hash"),
             "runs_available": list(runs),
-        },
+        }),
         # a persistent, non-dismissable warning: an unvalidated result was accepted
         "unvalidated_accepted": accepted_unvalidated,
         "current_state": _current_state(s, bem_state, gates, questions, completion,

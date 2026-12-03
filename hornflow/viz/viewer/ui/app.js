@@ -341,23 +341,41 @@
   // oldest first (`runs_available`), so the picker shows the newest first and
   // opens on the run on screen.  A host started without `--run-dir` opens the
   // newest run, which is then the first option.
+  // The runs the picker offers: the host lists them newest first with a label
+  // (the day, the brief and the mouth); a static page has only the run it was
+  // written for, whose label comes from the model too.  The id is never the text
+  // a reader sees (T1b, HORN-190).
+  function runChoices() {
+    var run = view.run || {};
+    if ((view.runs || []).length) {
+      return view.runs.map(function (row) {
+        return { id: row.run_id, label: row.label || row.run_id };
+      });
+    }
+    var ids = (run.runs_available || []).slice();
+    if (run.run_id && ids.indexOf(run.run_id) < 0) { ids.push(run.run_id); }
+    ids.reverse();
+    return ids.map(function (id) {
+      var label = (id === run.run_id && run.label) ? run.label : id;
+      return { id: id, label: label };
+    });
+  }
+
   function buildRunPicker() {
     var select = document.getElementById('run-picker');
     if (!select) return;
     clear(select);
     var run = view.run || {};
-    var ids = (run.runs_available || []).slice();
-    if (run.run_id && ids.indexOf(run.run_id) < 0) { ids.push(run.run_id); }
-    ids.reverse();
-    ids.forEach(function (id) {
-      var option = h('option', { value: id }, [id]);
-      if (id === run.run_id) {
+    var choices = runChoices();
+    choices.forEach(function (choice) {
+      var option = h('option', { value: choice.id, title: choice.id }, [choice.label]);
+      if (choice.id === run.run_id) {
         option.setAttribute('selected', 'selected');
         option.selected = true;
       }
       select.appendChild(option);
     });
-    var canSwitch = view.host === 'local' && ids.length > 1;
+    var canSwitch = view.host === 'local' && choices.length > 1;
     select.disabled = !canSwitch;
     select.title = !run.run_id ? 'No run yet'
       : canSwitch ? 'Another run of this project'

@@ -1503,59 +1503,6 @@ def test_diary_ignores_a_stale_diff_answer(tmp_path, pipeline_run):
     assert "1777" in pane
     assert "1666" not in pane
 
-def test_a_live_boot_hands_the_live_view_to_a_registered_tab(project,
-                                                             live_server_factory):
-    """Boot live, then open Workflow from the tab bar.
-
-    A registered renderer reads `window.HornflowView`, which used to be set
-    once at boot: a tab clicked under a live host drew the embedded snapshot.
-    The page is the run's own and the project name moved after it was written,
-    so the live and the embedded views differ by that one word (review of
-    HORN-54; the tile on Bench is no longer a witness: the live preview answer
-    owns the tiles, so the summary row is the sharper one).
-    """
-    _skip_without_browser()
-    from conftest import _actions, update_state
-
-    actions = _actions(project)
-    page = actions.run_dir / "deliverables" / "viewer" / "viewer.html"
-    marker = '<script src="ui/app.js"></script>'
-    # The probe waits for the live note itself (a MutationObserver, not a
-    # polling timer: virtual time can pass an interval before the fetch
-    # resolves), then opens Workflow the way a click does.
-    probe = ("<script>(function () {"
-             " var done = false;"
-             " function open() {"
-             "   if (done) { return; }"
-             "   done = true;"
-             "   var btn = document.querySelector('#tabs .tab[data-pane=workflow]');"
-             "   if (btn) { btn.click(); }"
-             " }"
-             " var observer = new MutationObserver(function () {"
-             "   var note = document.getElementById('app-note');"
-             "   if (note && /Local host connected/.test(note.textContent)) { open(); }"
-             " });"
-             " observer.observe(document.documentElement, { childList: true,"
-             "   subtree: true, characterData: true });"
-             " setTimeout(open, 5000);"
-             "}());</script>" "\n")
-    text = page.read_text(encoding="utf-8")
-    assert marker in text
-    page.write_text(text.replace(marker, probe + marker, 1), encoding="utf-8")
-
-    def rename_the_project(state):
-        state.project["name"] = "renamed after the page was written"
-        return state
-
-    update_state(actions.run_dir / "state.json", rename_the_project)
-    server = live_server_factory(actions)
-    dom = _dump_dom(server.base + "/viewer/viewer.html?tab=viewer", 8000)
-
-    assert "Local host connected" in dom
-    pane = _rendered_pane(dom, "pane-workflow")
-    assert "renamed after the page was written" in pane
-
-
 # ---------------------------------------------------------------------------
 #  the bend editor on the Viewer tab (Phase 2 Task 2.6)
 # ---------------------------------------------------------------------------

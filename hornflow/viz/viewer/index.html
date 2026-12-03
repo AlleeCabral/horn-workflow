@@ -132,9 +132,13 @@ window.HornflowScene3D = { THREE: THREE, scene: scene, camera: camera,
                            renderer: renderer, controls: controls,
                            mount: mountRoot };
 
-new THREE.GLTFLoader().parse(b64ToArrayBuffer(B64),
-  '', (gltf) => mountRoot(gltf.scene),
-  (err) => { document.getElementById('info').textContent = 'GLB parse error: ' + err; });
+// A static export inlines the scene; the served page carries none and fetches
+// the current run's viewer/scene.glb below (T1b, HORN-190).
+if (B64) {
+  new THREE.GLTFLoader().parse(b64ToArrayBuffer(B64),
+    '', (gltf) => mountRoot(gltf.scene),
+    (err) => { document.getElementById('info').textContent = 'GLB parse error: ' + err; });
+}
 
 // The geometry belongs to a run (HORN-65).  Its URL comes from the view, which
 // names the page and the scene relative to the run's deliverables folder; the
@@ -161,9 +165,9 @@ window.HornflowScene = {
   })(),
   url: function () { return sceneUrl(); },
   reload: function (runId) {
-    const wanted = String(runId);
+    const wanted = String(runId || '');
     sceneWanted = wanted;
-    const url = sceneUrl() + '?run=' + encodeURIComponent(wanted);
+    const url = sceneUrl() + (wanted ? '?run=' + encodeURIComponent(wanted) : '');
     return fetch(url, { cache: 'no-store', credentials: 'same-origin' })
       .then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); } return r.arrayBuffer(); })
       .then(function (buf) {
@@ -180,6 +184,9 @@ window.HornflowScene = {
       });
   }
 };
+
+// The served page: no scene in the markup, so load the one the run provides.
+if (!B64) { window.HornflowScene.reload(window.HornflowScene.runId); }
 
 document.getElementById('btnTransparent').onclick = () => {
   scene.traverse(o => { if(o.isMesh && o.material && 'opacity' in o.material){
