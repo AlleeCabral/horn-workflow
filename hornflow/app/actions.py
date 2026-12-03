@@ -154,9 +154,35 @@ class AppActions:
         out = []
         for p in sorted(self.run_root.iterdir(), key=lambda q: q.name, reverse=True):
             if p.is_dir() and (p / "state.json").is_file():
-                out.append({"run_id": p.name, "path": self._project_rel(p),
-                            "status": self._run_status(p)})
+                try:
+                    state = self._state_of(p)
+                except _StateUnreadable:
+                    state = None
+                row = {"run_id": p.name, "path": self._project_rel(p),
+                       "status": (((state.run or {}).get("status"))
+                                  if state is not None else None)}
+                # The picker names a run by its day, brief and mouth; the id stays
+                # the value it posts (T1b, HORN-190).
+                row.update(_view.run_label_parts(p.name, state))
+                out.append(row)
         return out
+
+    def view_snapshot(self) -> dict:
+        """The model to embed in the served page, refreshed when it is stale.
+
+        The run folder keeps the model as data; the shell always comes from the
+        package.  A stored ``app_view.json`` older than the view model's source
+        was written by an older app, so it is rebuilt from ``state.json`` here
+        instead of being served as the truth (T1b, HORN-190).
+        """
+        model = self.view()
+        path = self.run_dir / "deliverables" / "viewer" / "app_view.json"
+        source = Path(_view.__file__).stat().st_mtime
+        if path.is_file() and path.stat().st_mtime >= source:
+            return model
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _view.emit_view(model, path)
+        return model
 
     def select_run(self, run_id) -> dict:
         d = safe_under(self.run_root, run_id)

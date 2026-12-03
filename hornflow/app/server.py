@@ -214,7 +214,27 @@ class _Handler(BaseHTTPRequestHandler):
             # own folder: at "/" they resolved against the root and 404'd
             # (whole-phase review, item 8).  A browser follows the redirect.
             return self._redirect("/viewer/viewer.html?tab=workflow")
+        if path == "/viewer/viewer.html":
+            return self._app_page()
         return self._static(path)
+
+    def _app_page(self) -> None:
+        """The current shell, from the package, over the current run's data.
+
+        A run's ``deliverables/viewer/viewer.html`` is frozen on the day it was
+        written, so serving it showed an old app beside today's data.  The page is
+        rendered here every time: the run contributes its model (rebuilt when it
+        is older than the view model's source) and its scene, and the shell and
+        ``ui/`` come from the package (T1b, HORN-190).
+        """
+        from ..viz import export
+
+        if getattr(self.actions, "run_dir", None) is None:
+            return self._packaged("/viewer/viewer.html")
+        view = self.actions.view_snapshot()
+        title = ((view.get("viewer") or {}).get("title") or self.actions.root.name)
+        html = export.render_shell(title=title, app_view=view)
+        self._send(html.encode("utf-8"), "text/html; charset=utf-8")
 
     def _redirect(self, location: str) -> None:
         self.send_response(302)
@@ -292,10 +312,14 @@ class _Handler(BaseHTTPRequestHandler):
 
     # --------------------------------------------------------------- static
     def _static(self, path: str) -> None:
+        rel = unquote(path).lstrip("/")
+        # The shell's own assets are the package's, always: a run's frozen copy
+        # is data, not the app (T1b, HORN-190).
+        if rel.startswith("viewer/ui/") or rel.startswith("viewer/vendor/"):
+            return self._packaged(rel)
         root = self._doc_root()
         if root is None:
             return self._packaged(path)
-        rel = unquote(path).lstrip("/")
         if rel in ("", "index.html"):
             rel = "viewer/viewer.html"
         try:
