@@ -459,12 +459,10 @@
     return box;
   }
 
-  function importCard(view) {
-    var meta = (view || {}).measurement_import || {};
-    if (!meta.enabled) { return null; }
-    var form = el('form', { class: 'card', 'data-import': 'panel' }, [
-      el('div', { class: 'card-head' }, [
-        el('h2', { class: 'card-title', text: 'Add a measurement' })])]);
+  // Add measurement is a secondary button that opens the platform's own dialog
+  // (mockup 01-bench); the form is the Phase 5 import and nothing else changed.
+  function importForm(view, meta, note) {
+    var form = el('form', { 'data-import': 'form' }, []);
     var file = el('input', { type: 'file', name: 'measurement_file',
                              accept: '.txt,.csv' });
     var distance = el('input', { type: 'number', name: 'measurement_distance',
@@ -474,7 +472,6 @@
                               step: '0.01', min: '0.01',
                               placeholder: 'drive (V rms)' });
     var ground = el('input', { type: 'checkbox', name: 'measurement_ground' });
-    var note = el('div', { class: 'note muted', 'data-import': 'note' });
     var button = el('button', { class: 'btn-secondary', type: 'submit' },
                     [el('span', { text: 'Import' })]);
     form.appendChild(file);
@@ -519,12 +516,57 @@
     return form;
   }
 
+  function importDialog(view) {
+    var meta = (view || {}).measurement_import || {};
+    if (!meta.enabled) { return null; }
+    var note = el('div', { class: 'note muted', 'data-import': 'note' });
+    var dialog = el('dialog', { 'data-import': 'dialog' }, [
+      el('div', { class: 'card-head' }, [
+        el('h2', { class: 'card-title', text: 'Add a measurement' })]),
+      el('p', { class: 'note muted',
+                text: 'A REW text export, its distance and the drive it was measured at. ' +
+                      'The curve joins the level chart as measured.' }),
+      importForm(view, meta, note), note,
+      (function () {
+        var close = el('button', { class: 'btn-secondary', type: 'button',
+                                   text: 'Close' });
+        close.addEventListener('click', function () { dialog.close(); });
+        return close;
+      }())
+    ]);
+    return dialog;
+  }
+
   // The 1-D model check's own sentence (ADR-0018): it describes the 1-D model,
   // so it sits under the 1-D curves and is never a verdict on the 3-D solve.
   function oneDNote(view) {
     var text = (view || {}).one_d_note;
     return text ? el('p', { class: 'note muted one-d-note', 'data-one-d': 'note',
                             text: text }) : null;
+  }
+
+  // The amplifier and the high-pass the run was solved with: the model's values,
+  // printed beside the sliders they belong to (mockup 01-bench).
+  function amplifierCard(view) {
+    var sliders = ((view || {}).bench || {}).sliders || {};
+    var values = benchValues(view);
+    var head = el('div', { class: 'bench-tune-head' }, [
+      el('h3', { class: 'bench-subtitle', text: 'Your amplifier' })]);
+    var list = el('div', { class: 'bench-amplifier', 'data-amplifier': 'values' }, []);
+    function line(key) {
+      var spec = sliders[key] || {};
+      if (!spec.label) { return; }
+      var value = values[key];
+      list.appendChild(el('div', { class: 'bench-amp-row', 'data-amp': key }, [
+        el('span', { text: spec.label }),
+        el('span', { class: 'bench-amp-value',
+                     text: show(value) + (spec.unit ? ' ' + spec.unit : '') })]));
+    }
+    line('simulation.amp_max_vrms');
+    line('simulation.highpass.fc_hz');
+    line('simulation.highpass.order');
+    var box = el('div', { class: 'bench-amp' }, [head, list]);
+    return box;
   }
 
   // The measured card, the import form and the 1-D note belong to the view, not
@@ -534,13 +576,11 @@
     var nodes = state.nodes;
     if (!nodes || nodes.cardsView === state.view) { return; }
     nodes.cardsView = state.view;
-    [nodes.measured, nodes.imports, nodes.oneD].forEach(function (node) {
+    [nodes.measured, nodes.oneD].forEach(function (node) {
       while (node.firstChild) { node.removeChild(node.firstChild); }
     });
     var measured = measurementCard(state.view);
     if (measured) { nodes.measured.appendChild(measured); }
-    var importer = importCard(state.view);
-    if (importer) { nodes.imports.appendChild(importer); }
     var note = oneDNote(state.view);
     if (note) { nodes.oneD.appendChild(note); }
   }
@@ -595,13 +635,25 @@
     // Two columns, as the mockup: the Tune panel on the left, and on the right the
     // tiles, the level chart, the cone travel and what this tweak changed.  Every
     // number is the model's; this file only places them.
+    save.className = 'btn-primary bench-save';
+    resetBtn.className = 'btn-secondary';
+    var dialog = importDialog(view);
+    var actions = [save, resetBtn];
+    if (dialog) {
+      var add = el('button', { class: 'btn-secondary', type: 'button',
+                               text: 'Add a measurement' });
+      add.addEventListener('click', function () { dialog.showModal(); });
+      actions.push(add);
+    }
     var tune = el('aside', { class: 'bench-tune', 'aria-label': 'Tune' }, [
       el('div', { class: 'bench-tune-head' }, [
         el('h2', { class: 'bench-title', text: 'Tune' }),
         el('span', { class: 'chip optional', text: 'live 1-D preview' })
       ]),
       controls,
-      el('div', { class: 'bench-actions' }, [resetBtn, save])
+      amplifierCard(view),
+      el('div', { class: 'bench-actions' }, actions),
+      dialog
     ]);
 
     var status = el('div', { class: 'muted bench-status', id: 'bench-status' });
@@ -613,7 +665,6 @@
     var changes = el('div', { class: 'chart-box bench-changes',
                               'role': 'group', 'aria-label': 'What changed' });
     var measured = el('div', { class: 'bench-measured' });
-    var imports = el('div', { class: 'bench-import' });
     var oneD = el('div', { class: 'bench-one-d' });
     var main = el('div', { class: 'bench-main' }, []);
     var tiles = el('div', { class: 'bench-tiles' });
@@ -625,14 +676,13 @@
     main.appendChild(travel);
     main.appendChild(changes);
     main.appendChild(measured);
-    main.appendChild(imports);
 
     box.appendChild(tune);
     box.appendChild(main);
     pane.appendChild(box);
     state.nodes = { pane: pane, rows: rows, status: status, readout: readout,
                     tiles: tiles, level: level, travel: travel,
-                    changes: changes, measured: measured, imports: imports,
+                    changes: changes, measured: measured,
                     oneD: oneD, cardsView: null };
     // The mockup's bench opens with a curve on it, so one preview runs on load.
     if (!Object.keys(state.overrides).length) { schedule(); }

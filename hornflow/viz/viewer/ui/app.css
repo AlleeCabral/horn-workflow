@@ -670,6 +670,17 @@ dialog::backdrop { background: var(--overlay); }
 .build-check-warn { color: var(--accent); }
 .build-downloads { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .build-downloads .note { flex-basis: 100%; }
+.bench-amp { border-top: 1px solid var(--border); padding-top: 12px;
+             display: flex; flex-direction: column; gap: 8px; }
+.bench-subtitle { margin: 0; font-size: 12px; text-transform: uppercase;
+                  letter-spacing: 1px; color: var(--muted); font-weight: 500; }
+.bench-amplifier { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.bench-amp-row { display: flex; justify-content: space-between; gap: 12px; }
+.bench-amp-value { font-weight: 600; }
+.bench-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.bench-save { flex: 1 1 auto; }
+dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
+                          margin: 12px 0; }
 .spaced { margin-top: 8px; }
 
 /* uPlot draws its axes in DOM, so the tokens reach them; the canvas keeps

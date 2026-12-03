@@ -176,7 +176,7 @@
     var opts = {
       width: parent.clientWidth || 640,
       height: HEIGHT,
-      padding: [12, 14, 4, 4],
+      padding: [12, 26, 4, 4],
       legend: { show: false },
       cursor: { show: true },
       scales: {

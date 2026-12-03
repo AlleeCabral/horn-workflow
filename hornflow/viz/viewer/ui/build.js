@@ -301,7 +301,8 @@
                     el('th', { class: 'num', text: 'Mass' })])]);
     build.parts.forEach(function (row) {
       table.appendChild(el('tr', { 'data-parts': row.name }, [
-        el('td', { text: row.name }), el('td', { class: 'num', text: String(row.count) }),
+        el('td', { text: row.name }),
+        el('td', { class: 'num', text: row.count === null ? 'n/a' : String(row.count) }),
         el('td', { class: 'num', text: row.size }), el('td', { class: 'num', text: row.mass })]));
     });
     box.appendChild(table);
@@ -312,6 +313,11 @@
         el('span', { class: 'build-check-' + row.tone, text: row.value })]));
     });
     box.appendChild(checks);
+    if (!build.downloads) {
+      box.appendChild(el('p', { class: 'note muted', 'data-downloads': 'missing',
+                                text: build.missing_text || '' }));
+      return box;
+    }
     var sheets = build.downloads.sheets.filter(function (row) {
       return row.variant === variant;
     })[0] || build.downloads.sheets[0];
@@ -342,8 +348,16 @@
       return;
     }
     var main = el('div', { class: 'build-main', 'data-portable': 'section' });
-    main.appendChild(sideCard(p.build));
-    main.appendChild(cutSheetsCard(p.build, main));
+    if (p.build.older_run) {
+      var note = el('div', { class: 'card notice', 'data-older-run': 'note' }, []);
+      note.appendChild(el('p', { class: 'note', text: p.build.older_run }));
+      if (p.build.missing_text) {
+        note.appendChild(el('p', { class: 'note muted', text: p.build.missing_text }));
+      }
+      main.appendChild(note);
+    }
+    if (p.build.side) { main.appendChild(sideCard(p.build)); }
+    if (p.build.cut_sheets) { main.appendChild(cutSheetsCard(p.build, main)); }
     var decision = mouthDecisionCard(view, pane);
     if (decision) { main.appendChild(decision); }
     var check = mouthCheckCard(p);
