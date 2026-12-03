@@ -946,3 +946,35 @@ were measured in a frame that put the floor in the wrong place). The U fold's po
 drawing's own and its numbers are unchanged. D10 (playing orientation) stays **open**: the
 owner has not said whether the horn stands on the ground, on its side or on a bracket, so
 the pose above is the working assumption and every 3-D number keeps its badge.
+
+
+**Diagnosis of the model-check failures, 2026-12-03 (HORN-152).** The five failures sit in one
+stretch around 100 Hz, so the record names two candidates: the 5 152-element level and the
+single-layer formulation's interior eigenvalue. This measures the first one and leaves the second
+unmeasured, because the combined field could not be validated here.
+
+The mesh level, on the three frequencies that failed. The 5 152 rows are the gate's own, run
+46970203804 on `734232a`; the 10 304 rows are run 47037956109 on `94f14f9`, the same point at
+`sides=8` with the same single-layer formulation:
+
+| frequency | elements | 3-D against 1-D | source | commit |
+|---|---|---|---|---|
+| 91.206 | 5 152 | -5.59 dB | run 46970203804 | 734232a |
+| 91.206 | 10 304 | -5.29 dB | run 47037956109 | 94f14f9 |
+| 96.107 | 5 152 | -6.36 dB | run 46970203804 | 734232a |
+| 96.107 | 10 304 | -6.33 dB | run 47037956109 | 94f14f9 |
+| 101.272 | 5 152 | -5.54 dB | run 46970203804 | 734232a |
+| 101.272 | 10 304 | -5.66 dB | run 47037956109 | 94f14f9 |
+
+The moves are +0.30, +0.03 and -0.12 dB: doubling the mesh changes the answer by at most
+0.30 dB in this stretch, so the 5 152-element level is not what produces a 5 to 6 dB gap, and
+no frequency moves into the band. This is a diagnosis and it decides nothing: the 3 dB band,
+the frequency set and the badge are untouched.
+
+**Burton-Miller is not measured.** A combined field was implemented for this diagnosis and two CI
+runs pinned it against the pulsating-sphere oracle (runs 46999336569 and 47000176905 on the pull
+request's own commits): the second read within about 12 percent of the analytic pressure instead of
+the 5 percent the oracle allows, and whether that is an operator convention or the
+discontinuous-P1 hypersingular discretisation is not decided. No Burton-Miller number is written,
+`mc-bm` is not a case, and the formulation half of the question stays open with its own task: the
+combined field needs a convergence check of its own before its numbers mean anything.
