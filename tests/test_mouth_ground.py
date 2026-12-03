@@ -62,7 +62,8 @@ def test_diagnostic_label_on_every_mouth_number(tmp_path):
 
     seen = []
     _walk(table, seen)
-    assert len(seen) == 6                # two sizes x two numbers, and two differences
+    # two sizes x two numbers, one delta for the smaller size, and two differences
+    assert len(seen) == 7
     for number in seen:
         assert number["label"] == mouth_ground.LABEL, number
     for row in table["sizes"]:
@@ -81,8 +82,9 @@ def _write_point(out, frequency, spl_160, spl_090):
               "z_re": None, "z_im": None, "p_re": None, "p_im": None,
               "unknowns": 1600, "method": "dense LU", "seconds": 20.0,
               "measured_sha": "c0ffee00" + "a" * 32,
-              "spl_160": spl_160, "spl_090": spl_090,
-              "elements_160": 1600, "elements_090": 1500, "diagnostic": True}
+              "spl": {"1.60": spl_160, "0.90": spl_090},
+              "elements_by_mouth": {"1.60": 1600, "0.90": 1500},
+              "diagnostic": True}
     target = Path(out) / "mouth-ground" / f"{float(frequency):.3f}.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(record), encoding="utf-8")
@@ -103,7 +105,7 @@ def test_collect_labels_every_mouth_number(tmp_path):
     assert [row["area_m2"] for row in summary["result"]["sizes"]] == [1.6, 0.9]
     seen = []
     _walk(summary["result"], seen)
-    assert len(seen) == 6
+    assert len(seen) == 7
     assert all(number["label"] == mouth_ground.LABEL for number in seen)
     expected = (summary["result"]["sizes"][1]["mean_db_60_200"]["value"]
                 - summary["result"]["sizes"][0]["mean_db_60_200"]["value"])
@@ -112,9 +114,9 @@ def test_collect_labels_every_mouth_number(tmp_path):
     assert f"- label: {mouth_ground.LABEL}" in markdown
 
 
-def test_the_case_is_sixteen_log_spaced_points_from_50_to_200():
+def test_the_case_is_32_log_spaced_points_from_50_to_200():
     frequencies = bem_job.case_frequencies("mouth-ground")
-    assert len(frequencies) == 16
+    assert len(frequencies) == 32
     assert frequencies[0] == 50.0 and frequencies[-1] == 200.0
     ratios = [b / a for a, b in zip(frequencies, frequencies[1:])]
     assert max(ratios) - min(ratios) < 1e-3
@@ -153,3 +155,47 @@ def test_the_portable_block_carries_the_three_d_mouth_table():
     assert [row["area_m2"] for row in block["sizes"]] == [1.6, 0.9]
     assert block["delta_090_minus_160_db"]["label"] == mouth_ground.LABEL
 
+
+# ---------------------------------------------------------------------------
+#  the second run: three mouths, 32 points (T8, HORN-189)
+# ---------------------------------------------------------------------------
+def test_the_case_covers_three_mouths_over_32_log_spaced_points():
+    """1.60, 1.20 and 0.90 m2, 32 points from 50 to 200 Hz, evenly in log f."""
+    assert bem_job.MOUTH_SIZES == (1.60, 1.20, 0.90)
+
+    frequencies = bem_job.case_frequencies("mouth-ground")
+
+    assert len(frequencies) == 32
+    assert frequencies[0] == pytest.approx(50.0)
+    assert frequencies[-1] == pytest.approx(200.0)
+    ratios = [later / earlier for earlier, later in zip(frequencies, frequencies[1:])]
+    assert max(ratios) - min(ratios) < 1e-3
+
+
+def test_the_judge_reads_a_level_for_every_mouth_the_case_measured():
+    """A point carries one level per size; the table reports each against 1.60."""
+    points = [
+        {"frequency": 100.0, "spl": {"1.6": 106.0, "1.2": 104.0, "0.9": 100.0}},
+        {"frequency": 120.0, "spl": {"1.6": 108.0, "1.2": 105.0, "0.9": 103.0}},
+    ]
+
+    verdict, result, rows = bem_job.JUDGE["mouth-ground"]("mouth-ground", points)
+
+    assert verdict == "diagnostic"
+    sizes = {row["area_m2"]: row for row in result["sizes"]}
+    assert sorted(sizes) == [0.9, 1.2, 1.6]
+    assert sizes[1.6]["mean_db_60_200"]["value"] == pytest.approx(107.0)
+    assert sizes[1.2]["mean_db_60_200"]["value"] == pytest.approx(104.5)
+    assert sizes[1.2]["delta_vs_biggest_db"]["value"] == pytest.approx(-2.5)
+    assert sizes[0.9]["delta_vs_biggest_db"]["value"] == pytest.approx(-5.5)
+    assert result["delta_090_minus_160_db"]["value"] == pytest.approx(-5.5)
+    assert result["band_hz"] == [60.0, 200.0]
+    assert len(rows) == 2
+
+
+def test_the_judge_refuses_a_mouth_that_is_missing_from_a_point():
+    points = [{"frequency": 100.0, "spl": {"1.6": 106.0, "1.2": 104.0}},
+              {"frequency": 120.0, "spl": {"1.6": 108.0}}]
+
+    with pytest.raises(bem_job.Refused):
+        bem_job.JUDGE["mouth-ground"]("mouth-ground", points)

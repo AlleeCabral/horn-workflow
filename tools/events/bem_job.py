@@ -48,12 +48,13 @@ COMMANDS = ("plan", "point", "collect", *LEGACY)
 
 BAND_HZ = (60.0, 200.0)
 REFERENCE_POINTS = 24
-# The 3-D mouth check (HORN-180): the brief's 1.60 m2 mouth and the 0.90 m2 option,
-# 16 log-spaced frequencies from 50 to 200 Hz, on the ground.
+# The 3-D mouth check (HORN-180, extended by HORN-189): the brief's 1.60 m2 mouth,
+# the 1.20 m2 middle and the 0.90 m2 option, 32 log-spaced frequencies from 50 to
+# 200 Hz, on the ground.
 MOUTH_CASE = "mouth-ground"
 MOUTH_BAND_HZ = (50.0, 200.0)
-MOUTH_POINTS = 16
-MOUTH_SIZES = (1.60, 0.90)
+MOUTH_POINTS = 32
+MOUTH_SIZES = (1.60, 1.20, 0.90)
 PIPE_SWEEP = (52.0, 56.0, 0.25)
 PIPE_EXPECTED_HZ = 53.96        # the finite-lip prediction for the pipe's 80 mm wall
 PIPE_TOLERANCE = 0.03
@@ -316,9 +317,12 @@ def _mouth_ground_point(frequency: float, adapter) -> dict:
                            half_space=True)["spl_db"]
         level[area] = round(float(spl[0]), 3)
         elements[area] = len(body.tris)
+    # One level per size, keyed by the area: the case measures as many mouths as
+    # MOUTH_SIZES names, and collect averages whatever it finds (HORN-189).
     return {"z": None, "p": None, "elements": elements[MOUTH_SIZES[0]],
-            "extra": {"spl_160": level[1.60], "spl_090": level[0.90],
-                      "elements_160": elements[1.60], "elements_090": elements[0.90]}}
+            "extra": {"spl": {f"{area:.2f}": level[area] for area in MOUTH_SIZES},
+                      "elements_by_mouth": {f"{area:.2f}": elements[area]
+                                            for area in MOUTH_SIZES}}}
 
 
 def _closed_pipe_point(case: str, frequency: float, adapter) -> dict:
@@ -673,26 +677,39 @@ def _judge_diagnostic(case: str, points: list[dict]):
 
 
 def _judge_mouth_ground(case: str, points: list[dict]):
-    """The 3-D mouth check: mean and ripple per size, and 0.90 minus 1.60.
+    """The 3-D mouth check: mean and ripple per size, each against the biggest.
 
     No band and no verdict: the numbers are a diagnostic, and ``mouth_ground.table``
-    puts the label on every one of them.
+    puts the label on every one of them.  The sizes are whatever the case measured,
+    so one run can answer the 1.60, 1.20 and 0.90 m2 question (HORN-189).
     """
     from hornflow.manufacturing.portable import mouth_ground
 
-    pairs = [(p["frequency"], float(p["spl_160"]), float(p["spl_090"])) for p in points]
-    band = [row for row in pairs if mouth_ground.BAND_HZ[0] <= row[0] <= mouth_ground.BAND_HZ[1]]
+    readings = []
+    for point in points:
+        spl = {float(key): float(value)
+               for key, value in (point.get("spl") or {}).items()}
+        readings.append((float(point["frequency"]), spl))
+    areas = sorted({area for _frequency, spl in readings for area in spl}, reverse=True)
+    if not areas:
+        raise Refused("mouth-ground points carry no mouth level")
+    band = [row for row in readings
+            if mouth_ground.BAND_HZ[0] <= row[0] <= mouth_ground.BAND_HZ[1]]
     if not band:
         raise Refused("mouth-ground has no point inside 60 to 200 Hz")
-
-    def stats(index: int) -> tuple:
-        values = [row[index] for row in band]
-        return sum(values) / len(values), max(values) - min(values)
-
-    table = mouth_ground.table({1.60: stats(1), 0.90: stats(2)})
-    result = {"diagnostic": True, "points": len(pairs), "band_points": len(band), **table}
-    rows = [(f"{frequency:g}", f"1.60: {a:.2f} dB, 0.90: {b:.2f} dB", point)
-            for (frequency, a, b), point in zip(pairs, points)]
+    numbers: dict = {}
+    for area in areas:
+        values = [spl[area] for _frequency, spl in band if area in spl]
+        if len(values) != len(band):
+            raise Refused(f"mouth {area:.2f} m2 has no reading at every band point")
+        numbers[area] = (sum(values) / len(values), max(values) - min(values))
+    table = mouth_ground.table(numbers)
+    result = {"diagnostic": True, "points": len(readings), "band_points": len(band),
+              **table}
+    rows = [(f"{frequency:g}",
+             ", ".join(f"{area:.2f}: {spl[area]:.2f} dB" for area in areas
+                       if area in spl), point)
+            for (frequency, spl), point in zip(readings, points)]
     return "diagnostic", result, rows
 
 
