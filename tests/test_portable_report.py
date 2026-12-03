@@ -194,3 +194,36 @@ def test_the_build_tab_draws_the_mouth_card_with_labels_and_six_series(tmp_path)
     assert "the 1-D ground model says" in dom and "the 3-D check says" in dom
     assert "Use the selected size" in dom
     assert "nothing here is ranked or suggested" in dom
+
+
+def _dxf_points(path):
+    """Every vertex of an R12 LINE DXF, as (x, y) in mm."""
+    lines = Path(path).read_text(encoding="ascii").splitlines()
+    points = []
+    for code, value in zip(lines[0::2], lines[1::2]):
+        if code in ("10", "11"):
+            points.append([float(value), None])
+        elif code in ("20", "21") and points and points[-1][1] is None:
+            points[-1][1] = float(value)
+    return [p for p in points if p[1] is not None]
+
+
+def test_each_dxf_outline_is_the_piece_the_csv_sells(tmp_path):
+    """pieces.csv said an L is 910 x 1299 mm while its DXF read 910 x 800 (T3b).
+
+    The two flats of one L are stacked in the file, so the drawing a cutter opens
+    is the size the parts list names and the flats do not overlap.
+    """
+    out = tmp_path / "deliverables"
+    report.write_run_folder(out, PARAMS, MASTER)
+
+    rows = [line.split(",") for line in
+            (out / "portable" / "pieces.csv").read_text(encoding="utf-8").splitlines()[1:]]
+    assert rows
+    for row in rows:
+        name, variant, _area, _thick, _mass, width, height = row[:7]
+        points = _dxf_points(out / "portable" / variant / f"{name}.dxf")
+        xs = [p[0] for p in points]
+        ys = [p[1] for p in points]
+        assert round(max(xs) - min(xs)) == round(float(width)), (name, variant)
+        assert round(max(ys) - min(ys)) == round(float(height)), (name, variant)

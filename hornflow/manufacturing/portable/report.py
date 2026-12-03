@@ -230,9 +230,17 @@ def write_run_folder(out_dir, params, master, wall_mm: float = 18.0) -> dict:
         folder = root / variant
         folder.mkdir(parents=True, exist_ok=True)
         for part in pieces.mouth_pieces(master, split, variant):
-            polylines = [(f"{part.name}-{index + 1}",
-                          np.asarray(pattern.outline_mm, dtype=float))
-                         for index, pattern in enumerate(part.patterns)]
+            # One L is two flats joined at a corner.  The file stacks them, each
+            # starting at the origin, so nothing overlaps and the drawing's own
+            # extents are the size pieces.csv names (910 x 1299, not 910 x 800).
+            polylines = []
+            offset_mm = 0.0
+            for index, pattern in enumerate(part.patterns):
+                points = np.asarray(pattern.outline_mm, dtype=float)
+                points = points - points.min(axis=0)
+                points = points + np.array([0.0, offset_mm])
+                polylines.append((f"{part.name}-{index + 1}", points))
+                offset_mm = float(points[:, 1].max())
             exporters.write_dxf(polylines, folder / f"{part.name}.dxf",
                                 layer=part.name)
         rows += piece_rows(master, split, variant, thickness, material)
