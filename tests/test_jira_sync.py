@@ -9,6 +9,7 @@ Run:  python3 -m pytest tests/test_jira_sync.py -q
 
 from __future__ import annotations
 
+import datetime
 import json
 import sys
 from pathlib import Path
@@ -75,21 +76,34 @@ def _issue(status):
     return _Response({"fields": {"status": {"name": status}, "summary": "an issue"}})
 
 
+def _issue_fields(status, **fields):
+    return _Response({"fields": {"status": {"name": status},
+                                 "summary": "an issue", **fields}})
+
+
+def _fields(*pairs):
+    return _Response([{"id": field_id, "name": name} for name, field_id in pairs])
+
+
 def _transitions(*names):
     return _Response({"transitions": [{"id": str(10 + i), "to": {"name": name}}
                                       for i, name in enumerate(names)]})
 
 
-def _pr_event(action, *, merged=False, title="HORN-130 feat: the change",
+def _pr_event(action, *, merged=False, merged_at=None,
+              title="HORN-130 feat: the change",
               branch="feat/HORN-130-the-change", number=5):
+    pull = {"number": number, "title": title, "merged": merged,
+            "head": {"ref": branch}}
+    if merged_at is not None:
+        pull["merged_at"] = merged_at
     return {"name": "pull_request", "payload": {
-        "action": action, "number": number,
-        "pull_request": {"number": number, "title": title, "merged": merged,
-                         "head": {"ref": branch}}}}
+        "action": action, "number": number, "pull_request": pull}}
 
 
 def test_merged_pr_moves_its_issue_to_done():
     http = FakeHttp({
+        ("GET", "/rest/api/3/field"): _Response([]),
         ("GET", "/rest/api/3/issue/HORN-130"): _issue("In Review"),
         ("GET", "/rest/api/3/issue/HORN-130/transitions"):
             _transitions("In Progress", "In Review", "Done"),
@@ -134,6 +148,7 @@ def test_missing_secret_skips_green(capsys):
 
 def test_token_never_printed(capsys):
     http = FakeHttp({
+        ("GET", "/rest/api/3/field"): _Response([]),
         ("GET", "/rest/api/3/issue/HORN-130"): _issue("In Review"),
         ("GET", "/rest/api/3/issue/HORN-130/transitions"): _transitions("Done"),
         ("POST", "/rest/api/3/issue/HORN-130/transitions"): (None, 204),
@@ -148,6 +163,7 @@ def test_a_push_to_a_task_branch_moves_the_issue_to_in_progress():
     event = {"name": "create", "payload": {"ref_type": "branch",
                                            "ref": "feat/HORN-130-the-change"}}
     http = FakeHttp({
+        ("GET", "/rest/api/3/field"): _Response([]),
         ("GET", "/rest/api/3/issue/HORN-130"): _issue("To Do"),
         ("GET", "/rest/api/3/issue/HORN-130/transitions"):
             _transitions("In Progress", "In Review", "Done"),
@@ -165,6 +181,73 @@ def test_a_tag_or_a_branch_without_a_key_does_nothing():
         http = FakeHttp({})
         assert jira_sync.main(event, ENV, http=http) == 0
         assert http.calls == []
+
+
+def test_in_progress_sets_the_start_date_once():
+    today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    http = FakeHttp({
+        ("GET", "/rest/api/3/field"): _fields(("Start date", "customfield_10015"),
+                                              ("Due date", "duedate")),
+        ("GET", "/rest/api/3/issue/HORN-130"):
+            _issue_fields("To Do", customfield_10015=None),
+        ("GET", "/rest/api/3/issue/HORN-130/transitions"):
+            _transitions("In Progress", "Done"),
+        ("POST", "/rest/api/3/issue/HORN-130/transitions"): (None, 204),
+        ("PUT", "/rest/api/3/issue/HORN-130"): (None, 204),
+    })
+    event = {"name": "create", "payload": {"ref_type": "branch",
+                                           "ref": "feat/HORN-130-the-change"}}
+
+    assert jira_sync.main(event, ENV, http=http) == 0
+    puts = [call for call in http.calls if call["method"] == "PUT"]
+    assert len(puts) == 1
+    assert puts[0]["body"] == {"fields": {"customfield_10015": today}}
+
+    http.routes[("GET", "/rest/api/3/issue/HORN-130")] = _issue_fields(
+        "In Progress", customfield_10015=today)
+    http.calls.clear()
+    assert jira_sync.main(event, ENV, http=http) == 0
+    assert not [call for call in http.calls if call["method"] == "PUT"]
+
+
+def test_done_sets_the_finish_date():
+    transitions = _Response({"transitions": [
+        {"id": "12", "to": {"name": "Done"}, "fields": {"resolution": {}}}]})
+    http = FakeHttp({
+        ("GET", "/rest/api/3/field"): _fields(("Due date", "duedate")),
+        ("GET", "/rest/api/3/issue/HORN-130"): _issue_fields("In Review", duedate=None),
+        ("GET", "/rest/api/3/issue/HORN-130/transitions"): transitions,
+        ("POST", "/rest/api/3/issue/HORN-130/transitions"): (None, 204),
+        ("PUT", "/rest/api/3/issue/HORN-130"): (None, 204),
+    })
+
+    code = jira_sync.main(
+        _pr_event("closed", merged=True, merged_at="2026-12-04T10:00:00Z"),
+        ENV, http=http)
+
+    assert code == 0
+    posts = [call for call in http.calls if call["method"] == "POST"]
+    assert posts[0]["body"] == {"transition": {"id": "12"},
+                                "fields": {"resolution": {"name": "Done"}}}
+    puts = [call for call in http.calls if call["method"] == "PUT"]
+    assert puts[0]["body"] == {"fields": {"duedate": "2026-12-04"}}
+
+
+def test_missing_field_is_a_skip(capsys):
+    http = FakeHttp({
+        ("GET", "/rest/api/3/field"): _Response([]),
+        ("GET", "/rest/api/3/issue/HORN-130"): _issue("To Do"),
+        ("GET", "/rest/api/3/issue/HORN-130/transitions"): _transitions("In Progress"),
+        ("POST", "/rest/api/3/issue/HORN-130/transitions"): (None, 204),
+    })
+    event = {"name": "create", "payload": {"ref_type": "branch",
+                                           "ref": "feat/HORN-130-the-change"}}
+
+    assert jira_sync.main(event, ENV, http=http) == 0
+    out = capsys.readouterr()
+    assert "start date field not found" in (out.out + out.err)
+    assert "skipped" in (out.out + out.err)
+    assert not [call for call in http.calls if call["method"] == "PUT"]
 
 
 def test_the_workflow_wires_the_events_and_the_three_secrets():

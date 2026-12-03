@@ -13,6 +13,7 @@ Run standalone (the workflow does this):
 from __future__ import annotations
 
 import base64
+import datetime
 import json
 import os
 import re
@@ -101,7 +102,66 @@ def comment_no_key(http, env, number: int) -> None:
           _github_headers(env), {"body": NO_KEY_NOTE})
 
 
-def move(http, env, key: str, wanted: str) -> str:
+def _field_ids(http, env) -> dict:
+    """Jira's field names to ids, or an empty map when the list is unavailable."""
+    base = str(env["JIRA_BASE_URL"]).rstrip("/")
+    try:
+        data = _call(http, "GET", f"{base}/rest/api/3/field", _jira_headers(env))
+    except (SystemExit, OSError):
+        return {}
+    if not isinstance(data, list):
+        return {}
+    return {str(field.get("name") or "").strip().lower(): str(field.get("id"))
+            for field in data if isinstance(field, dict) and field.get("id")}
+
+
+def _field_value(http, env, key: str, field_id: str):
+    base = str(env["JIRA_BASE_URL"]).rstrip("/")
+    data = _call(http, "GET", f"{base}/rest/api/3/issue/{key}?fields={field_id}",
+                 _jira_headers(env))
+    return (data.get("fields") or {}).get(field_id)
+
+
+def _put_fields(http, env, key: str, fields: dict) -> None:
+    base = str(env["JIRA_BASE_URL"]).rstrip("/")
+    _call(http, "PUT", f"{base}/rest/api/3/issue/{key}", _jira_headers(env),
+          {"fields": fields})
+
+
+def _today() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+
+
+def _merge_date(payload: dict) -> str:
+    stamp = str(((payload.get("pull_request") or {}).get("merged_at") or ""))
+    return stamp.split("T")[0] if "T" in stamp else _today()
+
+
+def _ensure_dates(http, env, key: str, wanted: str, payload: dict) -> None:
+    """Start on the first move to In Progress; Due on the move to Done."""
+    fields = _field_ids(http, env)
+    if wanted == "In Progress":
+        field_id = fields.get("start date")
+        if not field_id:
+            _summary(f"jira_sync: {key} start date field not found; skipped")
+            return
+        if _field_value(http, env, key, field_id):
+            return
+        _put_fields(http, env, key, {field_id: _today()})
+        _summary(f"jira_sync: {key} start date set")
+    elif wanted == "Done":
+        field_id = fields.get("due date")
+        if not field_id:
+            _summary(f"jira_sync: {key} due date field not found; skipped")
+            return
+        date = _merge_date(payload)
+        if str(_field_value(http, env, key, field_id) or "") == date:
+            return
+        _put_fields(http, env, key, {field_id: date})
+        _summary(f"jira_sync: {key} due date set to {date}")
+
+
+def move(http, env, key: str, wanted: str, payload: dict | None = None) -> str:
     """Move the issue to ``wanted`` unless it is there already; name what happened."""
     base = str(env["JIRA_BASE_URL"]).rstrip("/")
     headers = _jira_headers(env)
@@ -114,8 +174,12 @@ def move(http, env, key: str, wanted: str) -> str:
     for transition in data.get("transitions") or []:
         name = str((transition.get("to") or {}).get("name") or "")
         if name.lower() == wanted.lower():
+            body = {"transition": {"id": str(transition.get("id"))}}
+            if wanted == "Done" and "resolution" in (transition.get("fields") or {}):
+                body["fields"] = {"resolution": {"name": "Done"}}
             _call(http, "POST", f"{base}/rest/api/3/issue/{key}/transitions",
-                  headers, {"transition": {"id": str(transition.get("id"))}})
+                  headers, body)
+            _ensure_dates(http, env, key, wanted, payload or {})
             return f"-> {wanted}"
     return f"no transition to {wanted}"
 
@@ -137,7 +201,7 @@ def main(event: dict, env, http=urllib.request.urlopen) -> int:
     if missing:
         _summary(f"skipped: secret {missing} not set")
         return 0
-    result = move(http, env, key, wanted)
+    result = move(http, env, key, wanted, payload)
     _summary(f"jira_sync: {key} {result}")
     return 0
 
