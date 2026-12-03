@@ -87,7 +87,8 @@
         el('span', { class: 'legend-item' }, [
           el('span', { class: 'legend-swatch model' }), el('span', { text: '1-D model' })]),
         el('span', { class: 'legend-item' }, [
-          el('span', { class: 'legend-swatch measured' }), el('span', { text: 'MEASURED' })])
+          el('span', { class: 'legend-swatch measured' }),
+          el('span', { text: 'MEASURED at ' + num(measured.model_vrms, 2) + ' V' })])
       ]));
     }
     wrap.appendChild(chartBlock('|Ze| (ohm)', {
@@ -436,6 +437,9 @@
       text: (m.source_name || 'measurement') + ': ' + num(m.distance_m, 2) +
             ' m, ' + num(m.drive_vrms, 2) + ' V rms' +
             (m.on_ground ? ', on the ground' : ', free space') }));
+    if (m.drive_note) {
+      wrap.appendChild(el('div', { class: 'muted', text: m.drive_note }));
+    }
     wrap.appendChild(el('div', { class: 'muted',
       text: 'worst ' + num(m.worst_db, 2) + ' dB at ' + num(m.worst_hz, 0) +
             ' Hz; label ' + (m.label || 'MEASURED') }));

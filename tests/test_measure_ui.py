@@ -60,6 +60,15 @@ def test_import_returns_and_stores_the_measurement(run_copy):
     assert actions.view()["measurement"]["source_name"] == "rew_spl.txt"
 
 
+def test_a_measurement_at_the_model_voltage_gets_no_drive_rule(run_copy):
+    actions = _actions(run_copy)
+
+    out = _import(actions, run_copy)
+
+    assert out["measurement"]["model_vrms"] == pytest.approx(2.83)
+    assert not any("drive" in rule for rule in out["measurement"]["rules"])
+
+
 def test_overlay_is_labelled_measured(tmp_path, run_copy):
     _skip_without_browser()
     actions = _actions(run_copy)
