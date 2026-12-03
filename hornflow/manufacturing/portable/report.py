@@ -73,6 +73,7 @@ def portable_block(params, master) -> dict:
         "one_d_note": ONE_D_NOTE,
         "evidence": "ANALYTICAL_ESTIMATE",
         "mouth_evidence": "ONE_D_SIMULATION",
+        "evidence_note": "sizes and masses: estimate; mouth SPL: 1-D model",
     }
 
 

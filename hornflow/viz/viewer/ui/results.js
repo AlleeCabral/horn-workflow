@@ -336,6 +336,9 @@
     var wrap = el('div', { class: 'table-box', 'data-portable': 'section' }, []);
     wrap.appendChild(el('div', { class: 'chart-title', text: 'Portable build' }));
     wrap.appendChild(el('div', { class: 'muted', text: p.corners_note || '' }));
+    if (p.evidence_note) {
+      wrap.appendChild(el('div', { class: 'muted', text: p.evidence_note }));
+    }
     var pieces = el('table', { class: 'tbl' }, [
       el('tr', {}, [el('th', { text: 'piece' }), el('th', { text: 'area (m2)' }),
                     el('th', { text: 'thickness (mm)' }),
@@ -405,11 +408,13 @@
       pane.appendChild(el('div', { class: 'muted one-d-note', 'data-one-d': 'note',
                                    text: view.one_d_note }));
     }
+    // The portable build sits above the acoustic charts so the ui-shots
+    // artifact shows it; the charts and tables follow.
+    var portable = portableSection(view);
+    if (portable) { pane.appendChild(portable); }
     pane.appendChild(chartList(view));
     pane.appendChild(architectureTable(view));
     pane.appendChild(sensitivityTable(view));
-    var portable = portableSection(view);
-    if (portable) { pane.appendChild(portable); }
     var note = dspNote(view);
     if (note) { pane.appendChild(note); }
   }
