@@ -22,7 +22,11 @@ PIECE_COLUMNS = ("name", "variant", "area_m2", "sheet_thickness_mm",
 MOUTH_COLUMNS = ("area_m2", "width_m", "height_m", "flare_fc_hz",
                  "spl_60_hz", "spl_65_hz", "spl_80_hz", "spl_100_hz",
                  "spl_150_hz", "mean_db_60_200", "mean_db_60_70",
-                 "delta_db_vs_brief", "evidence")
+                 "ripple_db_60_200", "ground_spl_60_hz", "ground_spl_65_hz",
+                 "ground_spl_80_hz", "ground_spl_100_hz", "ground_spl_150_hz",
+                 "ground_mean_db_60_200", "ground_mean_db_60_70",
+                 "ground_ripple_db_60_200", "delta_db_vs_brief",
+                 "ground_delta_db_vs_brief", "evidence")
 
 
 def split_m(params, master) -> float:
@@ -63,6 +67,8 @@ def portable_block(params, master) -> dict:
         row = asdict(option)
         row["spl_db"] = {f"{int(freq)}": value
                          for freq, value in option.spl_db.items()}
+        row["ground_spl_db"] = {f"{int(freq)}": value
+                                for freq, value in option.ground_spl_db.items()}
         options.append(row)
     return {
         "variant": variant,
@@ -94,6 +100,8 @@ def _mouth_rows(params, master) -> list:
                for column in MOUTH_COLUMNS if hasattr(option, column)}
         for frequency, value in option.spl_db.items():
             row[f"spl_{int(frequency)}_hz"] = value
+        for frequency, value in option.ground_spl_db.items():
+            row[f"ground_spl_{int(frequency)}_hz"] = value
         rows.append(row)
     return rows
 

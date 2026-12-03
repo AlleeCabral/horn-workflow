@@ -10,6 +10,7 @@ import dataclasses
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,6 +51,23 @@ def test_smaller_mouth_raises_low_bass_in_the_1d_model():
     options = mouth_size.mouth_options(PARAMS)
 
     assert options[2].mean_db_60_70 > options[0].mean_db_60_70
+
+
+def test_ripple_is_read_from_the_full_curve():
+    frequencies = np.array([60.0, 65.0, 70.0, 80.0, 100.0, 150.0, 200.0])
+    spl = np.array([100.0, 100.0, 80.0, 100.0, 100.0, 100.0, 100.0])
+
+    assert mouth_size.ripple_db(frequencies, spl) == pytest.approx(20.0)
+
+
+def test_ground_and_free_rows_both_present():
+    options = mouth_size.mouth_options(PARAMS)
+
+    for option in options:
+        assert option.spl_db and option.ground_spl_db
+        assert option.ripple_db_60_200 >= 0.0
+        assert option.ground_ripple_db_60_200 >= 0.0
+        assert option.mean_db_60_200 != pytest.approx(option.ground_mean_db_60_200)
 
 
 def test_auto_length_is_taken_from_the_master():

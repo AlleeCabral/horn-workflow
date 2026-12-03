@@ -358,32 +358,52 @@
     if ((p.pieces || []).length) {
       wrap.appendChild(el('div', { class: 'muted', text: p.pieces[0].note || '' }));
     }
-    var mouth = el('table', { class: 'tbl' }, [
+    var size = el('table', { class: 'tbl' }, [
       el('tr', {}, [el('th', { text: 'mouth (m2)' }), el('th', { text: 'width (m)' }),
-                    el('th', { text: 'height (m)' }), el('th', { text: 'flare (Hz)' }),
-                    el('th', { text: '60 Hz' }), el('th', { text: '65 Hz' }),
-                    el('th', { text: '80 Hz' }), el('th', { text: '100 Hz' }),
-                    el('th', { text: '150 Hz' }), el('th', { text: 'mean 60-200 (dB)' }),
-                    el('th', { text: 'delta vs brief (dB)' })])
+                    el('th', { text: 'height (m)' }), el('th', { text: 'flare (Hz)' })])
     ]);
     (p.mouth_options || []).forEach(function (row) {
-      var spl = row.spl_db || {};
-      mouth.appendChild(el('tr', {}, [
+      size.appendChild(el('tr', {}, [
         el('td', { text: num(row.area_m2, 2) }),
         el('td', { text: num(row.width_m, 3) }),
         el('td', { text: num(row.height_m, 3) }),
-        el('td', { text: num(row.flare_fc_hz, 1) }),
+        el('td', { text: num(row.flare_fc_hz, 1) })
+      ]));
+    });
+    wrap.appendChild(el('div', { class: 'chart-title', text: 'Mouth size' }));
+    wrap.appendChild(size);
+
+    var cost = el('table', { class: 'tbl' }, [
+      el('tr', {}, [el('th', { text: 'mouth (m2)' }), el('th', { text: 'case' }),
+                    el('th', { text: '60 Hz' }), el('th', { text: '65 Hz' }),
+                    el('th', { text: '80 Hz' }), el('th', { text: '100 Hz' }),
+                    el('th', { text: '150 Hz' }), el('th', { text: 'mean 60-200 (dB)' }),
+                    el('th', { text: 'ripple 60-200 (dB)' }),
+                    el('th', { text: 'delta vs brief (dB)' })])
+    ]);
+    function costRow(row, label, spl, mean, ripple, delta) {
+      return el('tr', { 'data-mouth': label }, [
+        el('td', { text: num(row.area_m2, 2) }),
+        el('td', { text: label }),
         el('td', { text: num(spl['60'], 1) }),
         el('td', { text: num(spl['65'], 1) }),
         el('td', { text: num(spl['80'], 1) }),
         el('td', { text: num(spl['100'], 1) }),
         el('td', { text: num(spl['150'], 1) }),
-        el('td', { text: num(row.mean_db_60_200, 2) }),
-        el('td', { text: num(row.delta_db_vs_brief, 2) })
-      ]));
+        el('td', { text: num(mean, 2) }),
+        el('td', { text: num(ripple, 2) }),
+        el('td', { text: num(delta, 2) })
+      ]);
+    }
+    (p.mouth_options || []).forEach(function (row) {
+      cost.appendChild(costRow(row, 'free space', row.spl_db || {},
+        row.mean_db_60_200, row.ripple_db_60_200, row.delta_db_vs_brief));
+      cost.appendChild(costRow(row, 'on the ground', row.ground_spl_db || {},
+        row.ground_mean_db_60_200, row.ground_ripple_db_60_200,
+        row.ground_delta_db_vs_brief));
     });
-    wrap.appendChild(el('div', { class: 'chart-title', text: 'Mouth size' }));
-    wrap.appendChild(mouth);
+    wrap.appendChild(el('div', { class: 'chart-title', text: 'Mouth cost' }));
+    wrap.appendChild(cost);
     if (p.one_d_note) {
       wrap.appendChild(el('div', { class: 'muted one-d-note', text: p.one_d_note }));
     }
