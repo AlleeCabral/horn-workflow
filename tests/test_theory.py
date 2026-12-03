@@ -530,7 +530,8 @@ def test_build_package():
           f"{build._wall_area(d) * 0.018 * 1e3:.1f} l)")
     dxf = build.write_dxf(build.profile_dxf(d), tmp_dir / "p.dxf")
     text = dxf.read_text()
-    check("DXF has LWPOLYLINE entities", text.count("LWPOLYLINE") == 2, f"{dxf.name}")
+    check("DXF is R12 with LINE entities",
+          "AC1009" in text and text.count("\nLINE\n") == 320, f"{dxf.name}")
     check("DXF carries the design depth",
           f"{d.length * 1e3:.4f}" in text and "0.0000" in text)
     rows_m = build.verify(d, mesh.horn_mesh(d, 48, 12), None, solid)

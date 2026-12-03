@@ -27,16 +27,22 @@ from .response import Result
 #  DXF (written by hand - no CAD library needed)
 # ---------------------------------------------------------------------------
 def write_dxf(polylines: list, path, layer: str = "horn") -> Path:
-    """polylines: [(layer_name, (n,2) array in mm), ...] as LWPOLYLINE entities."""
+    """polylines: [(layer_name, (n,2) array in mm), ...] as R12 LINE entities.
+
+    AC1009 and one LINE per segment is what a cutting shop's older CAM import
+    expects (Task 4, Review Focus 5); LWPOLYLINE needs a newer DXF.
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    out = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "0", "ENDSEC",
+    out = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009",
+           "9", "$INSUNITS", "70", "4", "0", "ENDSEC",
            "0", "SECTION", "2", "ENTITIES"]
     for name, points in polylines:
         pts = np.asarray(points, dtype=float)
-        out += ["0", "LWPOLYLINE", "8", str(name), "90", str(len(pts)), "70", "0"]
-        for x, y in pts:
-            out += ["10", f"{x:.4f}", "20", f"{y:.4f}"]
+        for (x0, y0), (x1, y1) in zip(pts[:-1], pts[1:]):
+            out += ["0", "LINE", "8", str(name),
+                    "10", f"{x0:.4f}", "20", f"{y0:.4f}", "30", "0.0000",
+                    "11", f"{x1:.4f}", "21", f"{y1:.4f}", "31", "0.0000"]
     out += ["0", "ENDSEC", "0", "EOF"]
     path.write_text("\n".join(out) + "\n", encoding="ascii")
     return path

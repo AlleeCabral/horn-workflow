@@ -6,6 +6,7 @@ Run:  python3 -m pytest tests/test_portable_mouth_size.py -q
 from __future__ import annotations
 
 import copy
+import dataclasses
 import sys
 from pathlib import Path
 
@@ -49,6 +50,15 @@ def test_smaller_mouth_raises_low_bass_in_the_1d_model():
     options = mouth_size.mouth_options(PARAMS)
 
     assert options[2].mean_db_60_70 > options[0].mean_db_60_70
+
+
+def test_auto_length_is_taken_from_the_master():
+    auto = dataclasses.replace(PARAMS, horn=dataclasses.replace(
+        PARAMS.horn, length=None))
+
+    options = mouth_size.mouth_options(auto, length_m=PARAMS.horn.length)
+
+    assert options[0].flare_fc_hz == pytest.approx(62.0, abs=0.1)
 
 
 def test_brief_is_not_changed():
