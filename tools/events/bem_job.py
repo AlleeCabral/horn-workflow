@@ -34,7 +34,7 @@ CASES = ("pipe-20x32", "pipe-32x64", "pipe-closed", "model-check", "walls-120",
          "sphere", "monopole", "piston", "piston-cap",
          # The 3-D mouth check is a diagnostic, never a record: it asks the 3-D
          # solver what a smaller mouth costs, and every number it writes is labelled
-         # "3-D BEM, not validated, diagnostic" (HORN-180).
+         # "3-D BEM, diagnostic: no exact answer to check this case against" (HORN-180).
          "mouth-ground",
          # A diagnostic, never a gate: `mc-level2` repeats the model-check point at
          # 10 304 elements, so the mesh half of the 96.1 Hz question is read beside the
@@ -754,7 +754,7 @@ def collect(case: str, out_dir, *, env=None, diagnostic: bool = False,
     if case == MOUTH_CASE and not mouth_ground_allowed(diagnostic, state=state):
         return 2, ("collect: mouth-ground is a diagnostic, and the oracle record is not "
                    "BEM_VALIDATED; pass --diagnostic, and every number carries "
-                   "\"3-D BEM, not validated, diagnostic\".")
+                   "\"3-D BEM, diagnostic: no exact answer to check this case against\".")
     try:
         points = _checked_points(out_dir, case)
         verdict, result, rows = JUDGE[case](case, points)
@@ -976,7 +976,7 @@ def remote(case: str, *, ref: str | None = None, diagnostic: bool = False, gh=No
     if case == MOUTH_CASE and not mouth_ground_allowed(diagnostic, state=state):
         print("remote: mouth-ground is a diagnostic and the oracle record is not "
               "BEM_VALIDATED.  Pass --diagnostic; the run and every number are then "
-              "labelled \"3-D BEM, not validated, diagnostic\".", file=sys.stderr)
+              "labelled \"3-D BEM, diagnostic: no exact answer to check this case against\".", file=sys.stderr)
         return 2
     if case in RECORD_CASES and (ref or "main") != "main" and not diagnostic:
         print(f"remote: {case} is a record case and {ref} is not main.  This repository "

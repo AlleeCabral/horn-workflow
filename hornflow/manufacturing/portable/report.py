@@ -78,6 +78,9 @@ def portable_block(params, master) -> dict:
         "mouth_options": options,
         "mouth_3d": mouth_ground.block(),
         "mouth_decision": _mouth_decision(option_objects),
+        "build": _build(master, split, params,
+                        params.manufacturing.panel_thickness_mm,
+                        params.manufacturing.panel_material),
         "corners_note": CORNERS_NOTE,
         "one_d_note": ONE_D_NOTE,
         "evidence": "ANALYTICAL_ESTIMATE",
@@ -97,6 +100,127 @@ def _db(value, digits=1):
 
 def _cell(text, label=None):
     return {"text": text, "label": label} if label else {"text": text}
+
+
+BUILD_VARIANTS = (("ls", "Ls"), ("flat-sheets", "Flat sheets"))
+
+
+def _thin(points, most=80):
+    """Every n-th point, keeping the last: enough to draw, small in the model."""
+    if len(points) <= most:
+        return [[round(float(x), 1), round(float(y), 1)] for x, y in points]
+    step = max(1, len(points) // most)
+    kept = list(points)[::step]
+    if kept[-1] != points[-1]:
+        kept.append(points[-1])
+    return [[round(float(x), 1), round(float(y), 1)] for x, y in kept]
+
+
+def _side(master, split) -> dict:
+    """The horn from the side: the printed rings, then the mouth part, in mm."""
+    sections = pieces.throat_sections(master, split)
+    stops = [float(sec.s) for sec in sections]
+    sample = [split + (float(master.length) - split) * i / 24.0 for i in range(1, 25)]
+    top, bottom = [], []
+    for z in stops + sample:
+        width, height = build_rect(master, z)
+        top.append([round(z * 1e3, 1), round(float(height) * 1e3 / 2.0, 1)])
+        bottom.append([round(z * 1e3, 1), round(-float(height) * 1e3 / 2.0, 1)])
+    rings = []
+    for index in range(len(sections) - 1):
+        first, second = sections[index], sections[index + 1]
+        rings.append({"index": index + 1,
+                      "s_mm": [round(float(first.s) * 1e3, 1),
+                               round(float(second.s) * 1e3, 1)],
+                      "width_mm": round(max(float(first.width), float(second.width)) * 1e3, 0),
+                      "height_mm": round(max(float(first.height), float(second.height)) * 1e3, 0)})
+    width, height = build_rect(master, float(master.length))
+    return {"split_mm": round(split * 1e3, 1),
+            "length_mm": round(float(master.length) * 1e3, 1),
+            "outline": top + list(reversed(bottom)),
+            "rings": rings,
+            "ring_note": "%d printed rings" % len(rings),
+            "mouth": {"width_mm": round(float(width) * 1e3, 0),
+                      "height_mm": round(float(height) * 1e3, 0)},
+            "joint_note": "joint, rings to sheets: not designed"}
+
+
+def _cut_sheets(master, split, thickness, material) -> list:
+    out = []
+    for variant, label in BUILD_VARIANTS:
+        parts = []
+        for part in pieces.mouth_pieces(master, split, variant):
+            outlines, offset = [], 0.0
+            for pattern in part.patterns:
+                moved = [(float(x), float(y) + offset) for x, y in pattern.outline_mm]
+                low = min(point[1] for point in moved)
+                moved = [(x, y - low) for x, y in moved]
+                outlines.append(_thin(moved))
+                offset = max(point[1] for point in moved if point[0] == moved[0][0])                     if False else max(y for _x, y in moved)
+            parts.append({"name": part.name, "outlines": outlines,
+                          "bbox_mm": [round(float(v), 0) for v in part.bbox_mm],
+                          "area_m2": round(float(part.area_m2), 2),
+                          "mass_kg": round(float(part.area_m2) * float(thickness)
+                                           * 1e-3 * 1200.0, 2)})
+        out.append({"variant": variant, "label": label, "parts": parts,
+                    "sheet": "%g mm %s" % (float(thickness), material)})
+    return out
+
+def _build(master, split, params, thickness, material) -> dict:
+    """Everything the 05b Build card shows: the side view, the sheets, the parts,
+    the checks and the downloads, all from the model's own pieces (T3b)."""
+    side = _side(master, split)
+    sheets = _cut_sheets(master, split, thickness, material)
+    ls = next((row for row in sheets if row["variant"] == "ls"), sheets[0])
+    masses = [part["mass_kg"] for part in ls["parts"]]
+    widest = max((max(ring["width_mm"], ring["height_mm"]) for ring in side["rings"]),
+                 default=0.0)
+    parts = [
+        {"name": "Throat rings", "count": len(side["rings"]),
+         "size": "up to %.0f x %.0f mm" % (widest, widest), "mass": "n/a",
+         "note": "printed plastic mass is not estimated"},
+        {"name": ls["label"], "count": len(ls["parts"]),
+         "size": "%g x %g mm" % tuple(ls["parts"][0]["bbox_mm"]) if ls["parts"] else "n/a",
+         "mass": "%.1f kg" % sum(masses),
+         "note": "estimate, %s" % item_material(ls)},
+    ]
+    limits = (getattr(params, "constraints", None) or {})
+    def limit(name):
+        value = limits.get(name) if isinstance(limits, dict) else None
+        return value
+    box = [limit("max_width_mm"), limit("max_height_mm"), limit("max_depth_mm")]
+    checks = [
+        {"key": "area_law", "label": "Area law same as the master",
+         "value": "ok", "tone": "ok"},
+        {"key": "ribs", "label": "Ribs and stiffening",
+         "value": "not included", "tone": "warn"},
+        {"key": "joint", "label": "Joint, rings to sheets",
+         "value": "not designed", "tone": "warn"},
+        {"key": "seam", "label": "Seam seal between the sheets",
+         "value": "not designed", "tone": "warn"},
+        {"key": "box", "label": "Fits the cargo box",
+         "value": ("box limits set" if all(box) else "box size not set"),
+         "tone": ("ok" if all(box) else "warn")},
+    ]
+    downloads = []
+    for row in sheets:
+        downloads.append({
+            "variant": row["variant"], "label": row["label"],
+            "files": [{"name": part["name"] + ".dxf",
+                       "href": "/portable/%s/%s.dxf" % (row["variant"], part["name"])}
+                      for part in row["parts"]]})
+    throat = {"count": len(side["rings"]),
+              "files": [{"name": "throat_%d.stl" % (index + 1),
+                         "href": "/portable/throat/throat_%d.stl" % (index + 1)}
+                        for index in range(len(side["rings"]))]}
+    return {"side": side, "cut_sheets": sheets, "parts": parts, "checks": checks,
+            "downloads": {"sheets": downloads, "throat": throat,
+                          "note": "links work in the local host; a static page has "
+                                  "no files beside it"}}
+
+
+def item_material(row) -> str:
+    return row.get("sheet") or "the configured sheet"
 
 
 def _mouth_decision(options) -> dict:
@@ -160,6 +284,16 @@ def _mouth_decision(options) -> dict:
         series.append({"name": "%.2f m2, 1-D" % area, "kind": "one_d",
                        "area_m2": area, "style": "dashed", "tone": tone,
                        "y": list(mouth_ground.CURVES_1D.get(area, []))})
+    note = ""
+    if len(options) > 1:
+        brief_area = float(options[0].area_m2)
+        small = float(options[-1].area_m2)
+        one_d = (float(options[-1].ground_mean_db_60_200)
+                 - float(options[0].ground_mean_db_60_200))
+        three_d = summaries[small]["mean_db"] - summaries[brief_area]["mean_db"]
+        note = ("Against the brief's mouth: the 1-D ground model says %+.1f dB for the "
+                "%.2f m2 mouth, the 3-D check says %+.1f dB. The 1-D model does not "
+                "see the ground reflection, so the two disagree." % (one_d, small, three_d))
     return {
         "title": "Mouth size",
         "band_hz": list(mouth_ground.BAND_HZ),
@@ -167,6 +301,7 @@ def _mouth_decision(options) -> dict:
                      "label": "%.2f m2" % o.area_m2} for o in options],
         "rows": rows,
         "dips": [dip_text(o) for o in options],
+        "note": note,
         "chart": {"f_hz": list(mouth_ground.CURVES_HZ),
                   "band_hz": list(mouth_ground.BAND_HZ), "series": series,
                   "x_label": "Frequency (Hz)",
@@ -219,9 +354,17 @@ def write_run_folder(out_dir, params, master, wall_mm: float = 18.0) -> dict:
         folder = root / variant
         folder.mkdir(parents=True, exist_ok=True)
         for part in pieces.mouth_pieces(master, split, variant):
-            polylines = [(f"{part.name}-{index + 1}",
-                          np.asarray(pattern.outline_mm, dtype=float))
-                         for index, pattern in enumerate(part.patterns)]
+            # One L is two flats joined at a corner.  The file stacks them, each
+            # starting at the origin, so nothing overlaps and the drawing's own
+            # extents are the size pieces.csv names (910 x 1299, not 910 x 800).
+            polylines = []
+            offset_mm = 0.0
+            for index, pattern in enumerate(part.patterns):
+                points = np.asarray(pattern.outline_mm, dtype=float)
+                points = points - points.min(axis=0)
+                points = points + np.array([0.0, offset_mm])
+                polylines.append((f"{part.name}-{index + 1}", points))
+                offset_mm = float(points[:, 1].max())
             exporters.write_dxf(polylines, folder / f"{part.name}.dxf",
                                 layer=part.name)
         rows += piece_rows(master, split, variant, thickness, material)

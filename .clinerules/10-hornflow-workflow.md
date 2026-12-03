@@ -56,8 +56,10 @@ Three layers, no duplicates:
   OPENBLAS_NUM_THREADS=2, one process at a time.
 - Never write green, pass or validated before the result line exists.
 - No ' - ' used as a dash either.
-- After ship, start the next task. Read CI only with tools/task status, at land or when a
-  later task needs the result.
+- After ship, start the next task. Never wait for CI inside a batch: when the next
+  task builds on an open PR, branch from that PR's branch (stacked PR) and land in
+  order with `tools/task land --batch`. Read CI only with `tools/task status` at
+  land. The only stops are a batch STOP line and a failure you cannot fix.
 - The guard enforces what used to be prose (`tools/events/agent_guard.py`): the raw
   forms of the commands this tool owns, a full suite in the foreground and the third
   identical command in a row are blocked, each with the fix in the message.
