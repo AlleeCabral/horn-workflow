@@ -591,7 +591,8 @@ class AppActions:
                            status=409)
         return run_dir, state
 
-    def _save_definition(self, run_dir: Path, state, overrides: dict) -> dict:
+    def _save_definition(self, run_dir: Path, state, overrides: dict,
+                         drop=()) -> dict:
         """Write a variant definition and start it; a refusal leaves nothing behind.
 
         Both "save the bench" and "save the bend" go through here, so a variant is
@@ -604,7 +605,7 @@ class AppActions:
                 raise ApiError("run_in_progress",
                                "a run is already in flight", status=409)
         path = self.brief.write_variant(run_input_path(run_dir, state), overrides,
-                                        parent_run_id=run_dir.name)
+                                        parent_run_id=run_dir.name, drop=drop)
         try:
             started = self.start_run(definition=path.name)
         except ApiError:
@@ -623,7 +624,7 @@ class AppActions:
         return _preview(run_dir, state, overrides or {})
 
     # ---------------------------------------------------------------- variant
-    def save_variant(self, *, run_id, overrides) -> dict:
+    def save_variant(self, *, run_id, overrides, mouth_area_m2=None) -> dict:
         """Save the bench overrides as a new definition and start a run with it.
 
         The definition is written by the brief store (self-contained, proved
@@ -634,7 +635,28 @@ class AppActions:
         from .preview import check_overrides
 
         run_dir, state = self._finished_state(run_id, what="save the variant when it ends")
-        return self._save_definition(run_dir, state, check_overrides(overrides))
+        applied = check_overrides(overrides)
+        if mouth_area_m2 not in (None, ""):
+            # The Build card's mouth decision: the sizes it may pick are the ones
+            # this run measured, never a free number (T3a, HORN-184).
+            portable = _view._as_dict(state).get("portable") or {}
+            known = [float(row.get("area_m2"))
+                     for row in (portable.get("mouth_options") or [])]
+            try:
+                area = float(mouth_area_m2)
+            except (TypeError, ValueError):
+                area = None
+            if area is None or not any(abs(area - value) < 1e-6 for value in known):
+                raise ApiError("bad_mouth",
+                               f"{mouth_area_m2!r} is not one of the mouth sizes this "
+                               "run measured", field="mouth_area_m2")
+            # A definition writes the mouth area in cm2; the loader reads m2.
+            applied["horn.mouth_area"] = area * 1e4
+            # The flare follows from the mouth, the throat and the length the
+            # definition already carries, so the frozen fc is dropped
+            # (mouth_size.mouth_options sets fc=None for the same reason).
+            return self._save_definition(run_dir, state, applied, drop=("target.fc",))
+        return self._save_definition(run_dir, state, applied)
 
     def _remove_variant(self, path: Path) -> None:
         """Delete a variant definition and the driver copy written beside it."""

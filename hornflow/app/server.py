@@ -272,8 +272,9 @@ class _Handler(BaseHTTPRequestHandler):
             out = self.actions.save_bend(run_id=body.get("run_id"),
                                          path_spec=body.get("path_spec"))
         elif path == "/api/variant":
-            out = self.actions.save_variant(run_id=body.get("run_id"),
-                                            overrides=body.get("overrides") or {})
+            out = self.actions.save_variant(
+                run_id=body.get("run_id"), overrides=body.get("overrides") or {},
+                mouth_area_m2=body.get("mouth_area_m2"))
         elif path == "/api/measure":
             out = self.actions.measurement_import(
                 run_id=body.get("run_id"), text=body.get("text"),

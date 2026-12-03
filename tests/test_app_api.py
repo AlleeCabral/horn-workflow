@@ -1691,3 +1691,60 @@ def test_save_variant_refuses_overrides_that_are_not_a_mapping(project):
     generated = proj / ".hornflow" / "generated"
     assert not list(generated.glob("*.yaml")) if generated.is_dir() else True
 
+
+
+# ---------------------------------------------------------------------------
+#  the Build card's mouth decision starts a run (T3a, HORN-184)
+# ---------------------------------------------------------------------------
+def test_use_the_selected_size_starts_a_run_with_that_mouth(project):
+    """A new run with the chosen mouth; the run it came from is untouched."""
+    from hornflow import config
+    from hornflow.architecture.front_loaded import build_master
+    from hornflow.manufacturing.portable import report as portable_report
+
+    proj, run_id = project
+    params = config.load(proj / "params" / "horn_jbl_1200b.yaml")
+    _design, master = build_master(params, "folded_horn")
+    block = portable_report.portable_block(params, master)
+
+    def add_portable(state):
+        state.portable = block
+        return state
+
+    update_state(proj / "runs" / run_id / "state.json", add_portable)
+    a = _actions(project, runner=lambda *args: {"run_id": "run_mouth_1"})
+    before = (proj / "runs" / run_id / "state.json").read_text(encoding="utf-8")
+
+    out = a.save_variant(run_id=run_id, overrides={}, mouth_area_m2=1.2)
+
+    written = config.load(proj / out["definition"])
+    assert written.horn.mouth_area == pytest.approx(1.2)
+    assert written.target.fc is None                # the flare follows the mouth at solve time
+    assert written.horn.mouth_radius is None        # the area is the authority
+    assert out["run"]["run_id"] == "run_mouth_1"
+    raw = yaml.safe_load((proj / out["definition"]).read_text(encoding="utf-8"))
+    assert raw["variant"]["parent_run_id"] == run_id
+    assert (proj / "runs" / run_id / "state.json").read_text(encoding="utf-8") == before
+
+
+def test_a_mouth_the_run_did_not_measure_is_refused(project):
+    from hornflow import config
+    from hornflow.architecture.front_loaded import build_master
+    from hornflow.manufacturing.portable import report as portable_report
+
+    proj, run_id = project
+    params = config.load(proj / "params" / "horn_jbl_1200b.yaml")
+    _design, master = build_master(params, "folded_horn")
+    block = portable_report.portable_block(params, master)
+
+    def add_portable(state):
+        state.portable = block
+        return state
+
+    update_state(proj / "runs" / run_id / "state.json", add_portable)
+    a = _actions(project, runner=lambda *args: {"run_id": "run_mouth_2"})
+
+    with pytest.raises(ApiError) as exc:
+        a.save_variant(run_id=run_id, overrides={}, mouth_area_m2=1.05)
+
+    assert exc.value.code == "bad_mouth"

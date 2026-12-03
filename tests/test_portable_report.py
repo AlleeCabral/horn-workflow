@@ -127,3 +127,68 @@ def test_build_tab_shows_the_portable_section(tmp_path):
     assert 'data-mouth-3d="label"' in dom
     for row in block["pieces"]:
         assert row["name"] in dom
+
+
+# ---------------------------------------------------------------------------
+#  the Build card's mouth decision (T3a, HORN-184)
+# ---------------------------------------------------------------------------
+def _decision():
+    _design, master = build_master(PARAMS, "folded_horn")
+    return report.portable_block(PARAMS, master)["mouth_decision"]
+
+
+def test_the_mouth_table_has_three_size_columns_and_a_label_on_every_value():
+    decision = _decision()
+
+    assert [c["area_m2"] for c in decision["columns"]] == [1.6, 1.2, 0.9]
+    rows = {row["key"]: row for row in decision["rows"]}
+    assert set(rows) == {"mouth", "loudness_3d", "ripple_3d", "low_limit",
+                         "flare", "loudness_1d", "ripple_1d"}
+    for key in ("loudness_3d", "ripple_3d", "low_limit"):
+        for cell in rows[key]["cells"]:
+            assert cell["label"] == mouth_ground.LABEL, (key, cell)
+    for key in ("flare", "loudness_1d", "ripple_1d"):
+        for cell in rows[key]["cells"]:
+            assert cell["label"] == "1-D model", (key, cell)
+    # the brief's mouth is the reference, so its difference is zero
+    assert "+0.0 dB" in rows["loudness_3d"]["cells"][0]["text"]
+    assert "-5.5 dB" in rows["loudness_3d"]["cells"][2]["text"]
+
+
+def test_the_mouth_chart_has_three_3d_and_three_1d_series_and_a_dip_line():
+    decision = _decision()
+
+    series = decision["chart"]["series"]
+    assert [s["kind"] for s in series] == ["three_d", "one_d"] * 3
+    assert {s["style"] for s in series if s["kind"] == "three_d"} == {"solid"}
+    assert {s["style"] for s in series if s["kind"] == "one_d"} == {"dashed"}
+    assert len({s["name"] for s in series}) == 6
+    for row in series:
+        assert len(row["y"]) == 32, row["name"]
+    assert decision["chart"]["band_hz"] == [60.0, 200.0]
+    assert len(decision["dips"]) == 3
+    assert all("deepest dip" in line for line in decision["dips"])
+
+
+def test_the_build_tab_draws_the_mouth_card_with_labels_and_six_series(tmp_path):
+    _skip_without_browser()
+    block = report.portable_block(PARAMS, MASTER)
+    state = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    state["portable"] = block
+    view = V.build_view(state, now=FIXED_NOW)
+
+    dom = _dom(_render(tmp_path, view), tab="build")
+
+    # three size columns, each cell claiming its own size
+    for area in ("1.6", "1.2", "0.9"):
+        assert 'data-area="%s"' % area in dom, area
+    # every 3-D cell says what it is, and every 1-D cell too
+    assert dom.count(mouth_ground.LABEL) >= 9          # three columns x three 3-D rows
+    assert dom.count(">1-D model<") >= 9               # three columns x three 1-D rows
+    # the chart carries three 3-D and three 1-D series, each with a legend entry
+    for name in ("1.60 m2, 3-D", "1.60 m2, 1-D", "1.20 m2, 3-D",
+                 "1.20 m2, 1-D", "0.90 m2, 3-D", "0.90 m2, 1-D"):
+        assert name in dom, name
+    assert "deepest dip" in dom
+    assert "Use the selected size" in dom
+    assert "nothing here is ranked or suggested" in dom
