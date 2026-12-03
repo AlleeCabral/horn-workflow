@@ -412,8 +412,7 @@ def _radiation_lines(ctx: dict) -> list:
     """How the mouth radiates: the Stage 1 model text, then the 3.8 cases.
 
     Stage 1 keeps the half-space approximation (D7); the 3-D cases are the
-    evidence about it, and they carry their badge because no 3-D number is
-    validated until HORN-142 closes.
+    evidence about it, and they carry the badge the oracle record gives them.
     """
     sim = getattr(ctx.get("params"), "simulation", None)
     half = bool(getattr(sim, "half_space", True))
@@ -432,8 +431,10 @@ def _radiation_lines(ctx: dict) -> list:
         f"{comparison['mean_z_diff_db']:+.1f} dB on the throat impedance. "
         f"{comparison['badge']}.")
     offset = comparison.get("offset") or {}
+    reason = (offset.get("reason")
+              or "the offset against the 1-D model is recorded with no tolerance set on it")
     lines.append(f"* The {offset.get('question', '-8.6 dB offset')} is not decided: "
-                 f"{offset.get('reason', '3-D BEM not validated (HORN-142)')}.")
+                 f"{reason}.")
     return lines
 
 

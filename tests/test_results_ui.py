@@ -151,3 +151,12 @@ def test_the_results_tab_prints_the_sound_at_the_event(tmp_path):
     assert 'data-event="figures"' in dom
     assert "Ground against free-standing, 10 m ahead" in dom
     assert "No event" not in dom
+
+
+def test_the_results_tab_prints_the_one_d_note(tmp_path):
+    """The 1-D model check is printed beside the 1-D results, never as a solver verdict."""
+    _skip_without_browser()
+    dom = _dom(_render(tmp_path, _view()), tab="results")
+    assert 'data-one-d="note"' in dom
+    assert ("1-D model: within 3 dB of 3-D on the JBL example except 86 to 118 Hz, "
+            "where it places the first dip about 5 to 7 percent high.") in dom

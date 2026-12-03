@@ -6,11 +6,14 @@ share the badge and the key; ``view.py`` assembles, it does not own the words.
 
 Every number here is the model's (the solver's pressure at a point or a grid) and
 every sentence is the model's, so the page prints and computes nothing (ADR-0013).
+The badge is the oracle record's (``physics.oracles``): "3-D BEM" once every exact
+oracle passes on a commit behind this checkout, "3-D BEM, not validated" until then.
 """
 
 from __future__ import annotations
 
 from ..domain.evidence import EvidenceLabel
+from ..physics import oracles
 from ..physics.field_map import LEGEND_STOPS
 
 
@@ -18,9 +21,9 @@ def ground_view(state: dict) -> dict:
     """The 3.8 ground comparison in the model's words (decision D7).
 
     The two solves are the run's own and share one body mesh, so the page only
-    prints them: the difference, the band, the D1 model-check verdict on the
-    -8.6 dB question, and the badge every 3-D number carries until HORN-142
-    closes.  No number here is derived in the browser.
+    prints them: the difference, the band, the verdict on the -8.6 dB question,
+    and the badge the oracle record gives every 3-D number.  No number here is
+    derived in the browser.
     """
     three_d = ((state.get("validation") or {}).get("three_d") or {})
     comparison = three_d.get("comparison") or {}
@@ -42,9 +45,11 @@ def ground_view(state: dict) -> dict:
         f"free-standing over {band[0]:.0f} to {band[1]:.0f} Hz (worst "
         f"{comparison['worst_spl_diff_db']:.1f} dB), and the throat impedance moves "
         f"{comparison['mean_z_diff_db']:+.1f} dB. Both cases share one mesh.")
-    # The question stays open while HORN-142 keeps the 3-D answer unvalidated:
-    # the numbers above are evidence, and this line is the only conclusion.
-    verdict = (f"Not decided: {offset.get('reason', '3-D BEM not validated (HORN-142)')}.")
+    # The question stays open whatever the badge says: the numbers above are evidence,
+    # and this line is the only conclusion.
+    verdict = ("Not decided: " + (offset.get("reason")
+                                  or "the offset against the 1-D model is recorded "
+                                     "with no tolerance set on it") + ".")
     cases = []
     for name, what in (("ground", "stands on the ground"),
                        ("free", "free-standing")):
@@ -127,7 +132,7 @@ def field_view(state: dict) -> dict:
     return {"available": True,
             "label": _named(f"The mouth plane at {float(field.get('frequency_hz') or 0):.0f} Hz",
                             _volts(field), "on the ground"),
-            "badge": field.get("badge") or "3-D BEM, not validated",
+            "badge": field.get("badge") or oracles.badge(),
             "badge_class": "attention",
             "frequency_hz": field.get("frequency_hz"),
             "shape": mouth.get("shape"),
@@ -138,7 +143,7 @@ def field_view(state: dict) -> dict:
             "note": ("The mouth grid is the mouth plane itself, and the two arcs are "
                      f"{_arcs(field) or 'at the model radius'} from the mouth; the grid "
                      "is inset from the lip, where one element length is too coarse to "
-                     "read. 3-D BEM, not validated.")}
+                     f"read. {field.get('badge') or oracles.badge()}.")}
 
 
 def event_view(state: dict) -> dict:
@@ -167,7 +172,7 @@ def event_view(state: dict) -> dict:
         "available": True,
         "label": _named("From above", heard, f"{freq:.0f} Hz", volts,
                         "standing on the ground"),
-        "badge": event.get("badge") or "3-D BEM, not validated",
+        "badge": event.get("badge") or oracles.badge(),
         "badge_class": "attention",
         "legend": event.get("legend") or [],
         "key": event.get("key") or "",
@@ -190,5 +195,4 @@ def event_view(state: dict) -> dict:
         "figures": event.get("figures") or [],
         "polar": polar,
         "note": _named("Both cases are 3-D BEM", volts, heard,
-                       "not validated (HORN-142)",
                        "the map and the key share one scale")}

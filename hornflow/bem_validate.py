@@ -501,11 +501,16 @@ PISTON_SEGMENTS = 48
 
 def piston_mesh(radius: float = PISTON_RADIUS, thickness: float = PISTON_THICKNESS,
                 segments: int = PISTON_SEGMENTS):
-    """A thin disk whose two faces radiate outward: a piston in a rigid baffle.
+    """A thin disk driven as one rigid plate: a piston in a rigid baffle.
 
-    The mid-plane between the faces carries no normal velocity by symmetry, so it
-    is the rigid infinite baffle; the two-sided body in free space is the same
-    problem as one face in the baffle. Both faces carry the ``throat`` tag.
+    The two faces carry opposite normal velocities (the plate moves in one
+    direction), so the mid-plane of the disk is a nodal surface for the normal
+    velocity and acts as the rigid infinite baffle.  Driving them outward like a
+    breathing lens instead would fill the 6 mm gap and measure the gap, not the
+    piston; that is what the first run of this oracle did (HORN-142, 2026-12-03).
+
+    Tag 1 is the driven face at z = t (outward +z), tag 3 the other face (outward
+    -z, velocity -v), tag 2 the rim (a translation leaves it tangential, so 0).
     """
     from .mesh import SurfaceMesh
 
@@ -515,17 +520,17 @@ def piston_mesh(radius: float = PISTON_RADIUS, thickness: float = PISTON_THICKNE
     nodes = [(float(x), float(y), 0.0) for x, y in ring]
     nodes += [(float(x), float(y), float(thickness)) for x, y in ring]
     nodes += [(0.0, 0.0, 0.0), (0.0, 0.0, float(thickness))]
-    front, back, low, high = 0, n, 2 * n, 2 * n + 1
+    low, high = 2 * n, 2 * n + 1
     tris = []
     for i in range(n):
         j = (i + 1) % n
-        tris.append((low, i, j, 1))                      # face at z = 0, outward -z
+        tris.append((low, i, j, 3))                      # face at z = 0, outward -z
         tris.append((high, n + j, n + i, 1))             # face at z = t, outward +z
         tris.append((i, n + i, n + j, 2))                # rim
         tris.append((i, n + j, j, 2))
     m = SurfaceMesh()
     m.nodes, m.tris = nodes, tris
-    m.physical = {1: "throat", 2: "wall"}
+    m.physical = {1: "throat", 2: "wall", 3: "back"}
     m.meta = {"kind": "piston-in-baffle", "radius_m": float(radius),
               "thickness_m": float(thickness), "segments": n}
     return m
@@ -545,15 +550,14 @@ def piston_impedance_analytic(frequency: float, *, radius: float = PISTON_RADIUS
 
 
 def piston_impedance(frequency: float, *, solve=None) -> complex:
-    """The baffled piston impedance from the two-sided disk (twice the per-face)."""
+    """The baffled piston impedance, one face of the translating plate."""
     from .physics.solvers import bempp as adapter
 
     if solve is not None:
         return complex(solve(float(frequency)))
-    built = piston_mesh()
-    per_face = adapter.exterior_throat_impedance(built, frequency=float(frequency),
-                                                 c=C_AIR, rho=RHO_AIR)
-    return 2.0 * complex(per_face)
+    return complex(adapter.exterior_translating_impedance(
+        piston_mesh(), frequency=float(frequency), c=C_AIR, rho=RHO_AIR,
+        plus="throat", minus="back"))
 
 
 def piston_check(frequencies=(84.0, 210.0, 420.0), *, solve=None) -> list:
@@ -568,6 +572,120 @@ def piston_check(frequencies=(84.0, 210.0, 420.0), *, solve=None) -> list:
                      "db": float(diff_db), "phase_deg": phase,
                      "within": bool(abs(diff_db) <= 2.0 and abs(phase) <= 10.0)})
     return rows
+
+
+SPHERE_RADIUS = 0.3              # [m], the pulsating-sphere oracle
+SPHERE_SUBDIVISIONS = 3         # 1 280 triangles, the level the 2 percent is read on
+MONOPOLE_RADIUS = 0.3           # [m], the sphere and its mirror in the plane
+MONOPOLE_HEIGHT = 0.5           # [m], the sphere's centre above the ground plane
+MONOPOLE_SUBDIVISIONS = 2
+
+
+def _icosphere(subdivisions: int) -> tuple:
+    """A unit icosphere: vertices and outward-CCW triangles."""
+    t = (1.0 + math.sqrt(5.0)) / 2.0
+    verts = [(-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0), (0, -1, t), (0, 1, t),
+             (0, -1, -t), (0, 1, -t), (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1)]
+    faces = [(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9),
+             (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8), (3, 9, 4), (3, 4, 2),
+             (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10),
+             (8, 6, 7), (9, 8, 1)]
+    for _ in range(int(subdivisions)):
+        cache: dict = {}
+        refined = []
+
+        def mid(a, b):
+            key = (min(a, b), max(a, b))
+            if key not in cache:
+                verts.append(tuple((verts[a][i] + verts[b][i]) / 2.0 for i in range(3)))
+                cache[key] = len(verts) - 1
+            return cache[key]
+
+        for a, b, c in faces:
+            ab, bc, ca = mid(a, b), mid(b, c), mid(c, a)
+            refined += [(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)]
+        faces = refined
+    unit = np.asarray(verts, dtype=float)
+    return unit / np.linalg.norm(unit, axis=1)[:, None], np.asarray(faces, dtype=int)
+
+
+def sphere_mesh(radius: float = SPHERE_RADIUS, subdivisions: int = SPHERE_SUBDIVISIONS,
+                driven: bool = False):
+    """The sphere oracle's surface: an icosphere, every face in one group.
+
+    ``driven`` tags the group ``throat``, which is the source of the two-monopole
+    image; the pulsating-sphere oracle drives every boundary face instead.
+    """
+    from .mesh import SurfaceMesh
+
+    unit, faces = _icosphere(subdivisions)
+    nodes = unit * float(radius)
+    m = SurfaceMesh(nodes=[tuple(p) for p in nodes],
+                    tris=[(int(a), int(b), int(c), 1) for a, b, c in faces],
+                    physical={1: "throat" if driven else "wall"})
+    m.meta = {"kind": "icosphere", "radius_m": float(radius),
+              "subdivisions": int(subdivisions)}
+    return m
+
+
+def _monopole(radius: float, frequency: float, points) -> np.ndarray:
+    """The exact outside field of a uniformly driven sphere: a monopole of its strength."""
+    k = 2.0 * math.pi * float(frequency) / C_AIR
+    amp = (RHO_AIR * C_AIR * 1j * k * np.exp(1j * k * radius)
+           / (1.0 + 1j * k * radius))
+    r = np.linalg.norm(np.asarray(points, dtype=float), axis=1)
+    return amp * np.exp(-1j * k * r) / (4.0 * math.pi * r)
+
+
+def sphere_pressure(frequency: float, *, radius: float = SPHERE_RADIUS,
+                    subdivisions: int = SPHERE_SUBDIVISIONS, solve=None) -> dict:
+    """The pulsating sphere against its analytic field, at radius + 1 m and + 2 m.
+
+    The adapter conjugates once, so real and imaginary parts agreeing here pin the
+    time convention and the jump relation; ``percent`` is the worst of the two ranges.
+    """
+    from .physics.solvers import bempp as adapter
+
+    r = np.array([radius + 1.0, radius + 2.0])
+    points = np.array([[0.0, 0.0, value] for value in r])
+    built = sphere_mesh(radius, subdivisions)
+    got = (solve or (lambda mesh, f: adapter.exterior_pressure(
+        mesh, frequency=f, c=C_AIR, rho=RHO_AIR, normal_velocity=1.0,
+        points=points)))(built, float(frequency))
+    k = 2.0 * math.pi * float(frequency) / C_AIR
+    want = (RHO_AIR * C_AIR * (1j * k * radius) / (1.0 + 1j * k * radius)
+            * (radius / r) * np.exp(-1j * k * (r - radius)))
+    return {"measured": np.asarray(got, dtype=complex), "analytic": want,
+            "percent": float(100.0 * np.max(np.abs(got - want) / np.abs(want))),
+            "elements": len(built.tris)}
+
+
+def monopole_image(frequency: float, *, radius: float = MONOPOLE_RADIUS,
+                   height: float = MONOPOLE_HEIGHT,
+                   subdivisions: int = MONOPOLE_SUBDIVISIONS, solve=None) -> dict:
+    """The ground-image oracle: a driven sphere and its mirror against the two monopoles.
+
+    The image plane, the per-patch drive and the reflection are all in the mesh, so a
+    share of the drive or the wrong axis misses this by decibels, not percent.
+    """
+    from . import mesh as meshmod
+    from .physics.solvers import bempp as adapter
+    from .mesh import SurfaceMesh
+
+    body = sphere_mesh(radius, subdivisions, driven=True)
+    lifted = np.asarray(body.nodes, dtype=float) + np.array([float(height), 0.0, 0.0])
+    body = SurfaceMesh(nodes=[tuple(q) for q in lifted], tris=list(body.tris),
+                       physical=dict(body.physical))
+    image = meshmod.ground_image_mesh(body, axis=0, at=0.0)
+    points = np.array([[float(height) + 1.0, 0.0, 0.0]])
+    got = (solve or (lambda mesh, f: adapter.exterior_response(
+        mesh, frequency=f, c=C_AIR, rho=RHO_AIR, points=points,
+        throat="throat")[1]))(image, float(frequency))
+    want = sum(_monopole(radius, frequency, points - np.array([centre, 0.0, 0.0]))
+               for centre in (height, -height))
+    db = float(20.0 * np.log10(abs(complex(got[0])) / abs(complex(want[0]))))
+    return {"measured": complex(got[0]), "analytic": complex(want[0]), "db": db,
+            "elements": len(image.tris), "ground_plane_m": image.meta["ground_plane_m"]}
 
 
 def _one_dimensional(freq) -> tuple:

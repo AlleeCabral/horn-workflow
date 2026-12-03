@@ -19,6 +19,7 @@ from hornflow import config, fold                                      # noqa: E
 from hornflow.app import view as V                                      # noqa: E402
 from hornflow.architecture.front_loaded import build_master             # noqa: E402
 from hornflow.physics import field_map                                   # noqa: E402
+from hornflow.physics import oracles                                     # noqa: E402
 from hornflow.physics.solvers import registry                            # noqa: E402
 
 EXAMPLE = ROOT / "params" / "horn_jbl_1200b.yaml"
@@ -108,7 +109,7 @@ def test_the_event_derives_cells_figures_and_the_floor(monkeypatch):
     monkeypatch.setattr(registry, "solve",
                         _solve({"ground": ground, "free": free}))
     out = field_map.event(params, candidate, master=master)
-    assert out["available"] is True and out["badge"] == "3-D BEM, not validated"
+    assert out["available"] is True and out["badge"] == oracles.badge()
     assert len(out["legend"]) == 5
     cells = out["map"]["cells"]
     assert len(cells) == rows and len(cells[0]) == cols

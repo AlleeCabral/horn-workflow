@@ -1000,6 +1000,16 @@ def test_no_verdict_text_appears_while_the_validation_is_parked():
     assert len(g["cases"]) == 2 and "Ground reads" in g["difference"]
 
 
+def test_the_results_view_carries_the_one_d_note():
+    """ADR-0018, D1 as amended: the 1-D model check is the 1-D model's own sentence."""
+    from hornflow.physics.oracles import ONE_D_NOTE
+
+    view = V.build_view(_ground_state(), now=FIXED_NOW)
+    assert view["one_d_note"] == ONE_D_NOTE
+    assert view["one_d_note"].startswith("1-D model: within 3 dB of 3-D")
+    assert "86 to 118 Hz" in view["one_d_note"]
+
+
 def test_a_run_without_a_ground_comparison_says_nothing():
     g = V.build_view(_state(), now=FIXED_NOW)["ground"]
     assert g["available"] is False

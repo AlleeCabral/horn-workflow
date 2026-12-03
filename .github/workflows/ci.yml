@@ -18,6 +18,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The 3-D badge asks git whether every oracle's commit is behind this
+          # checkout (physics.oracles), so the suite needs the history, not a
+          # shallow clone.
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:

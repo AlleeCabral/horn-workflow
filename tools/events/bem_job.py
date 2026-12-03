@@ -26,11 +26,19 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-CASES = ("pipe-20x32", "pipe-32x64", "model-check", "walls-120", "walls-160", "ground-3.8",
+STAGE_CASE = "jbl-stage"
+CASES = ("pipe-20x32", "pipe-32x64", "pipe-closed", "model-check", "walls-120",
+         "walls-160", "ground-3.8",
+         # The exact oracles the badge stands on (ADR-0018, D1 as amended): every one is a
+         # problem with a closed-form answer, so it is judged with no reference at all.
+         "sphere", "monopole", "piston",
          # A diagnostic, never a gate: `mc-level2` repeats the model-check point at
          # 10 304 elements, so the mesh half of the 96.1 Hz question is read beside the
          # standard rows of run 46970203804 (HORN-152).
-         "mc-level2")
+         "mc-level2",
+         # The whole 3-D stage in one job, with no frequency matrix: the field map and the
+         # event figures with the badge of the day (the workflow's `stage` job).
+         STAGE_CASE)
 LEGACY = ("pipe", "irregular", "convergence", "jbl-default")
 COMMANDS = ("plan", "point", "collect", *LEGACY)
 
@@ -42,10 +50,20 @@ PIPE_TOLERANCE = 0.03
 PIPE_LEVELS = {"pipe-20x32": (5, 32), "pipe-32x64": (8, 64)}
 # meshbuild's k is a quarter of the ring: k=5 is the 20-segment ring of "20 x 32", the
 # same pair the oracle sweeps, so a case measures the level its name states.
+CLOSED_PIPE_K, CLOSED_PIPE_STATIONS = 5, 32
+CLOSED_PIPE_SWEEP = (113.0, 117.0, 0.5)
+CLOSED_PIPE_TOLERANCE = 0.005   # c / 2L has no end correction to argue about
+SPHERE_FREQUENCIES = (60.0, 200.0)
+SPHERE_PERCENT = 2.0            # real and imaginary parts, of the analytic magnitude
+MONOPOLE_FREQUENCIES = (60.0, 120.0)
+MONOPOLE_DB = 1.0
+PISTON_FREQUENCIES = (84.0, 210.0, 420.0)   # ka 0.2, 0.5 and 1.0 on the 0.13 m throat
+PISTON_DB, PISTON_PHASE_DEG = 2.0, 10.0
 MODEL_CHECK_DB = 3.0
 WALL_THICK_MM = {"walls-120": 120.0, "walls-160": 160.0}
 WALL_SPL_DB = 0.5               # the ADR's modelling assumption, 80 against 120 mm
 JBL_EXAMPLE = "params/horn_jbl_1200b.yaml"
+
 # Diagnostics, never gates: they ask whether the 96.1 Hz failure is the mesh level or the
 # single-layer formulation's interior eigenvalue, and they decide nothing (HORN-152).
 DIAGNOSTIC_CASES = ("mc-level2",)
@@ -73,11 +91,24 @@ def case_frequencies(case: str) -> list[float]:
         start, stop, step = PIPE_SWEEP
         count = int(round((stop - start) / step)) + 1
         return [round(start + step * index, 3) for index in range(count)]
+    if case == "pipe-closed":
+        start, stop, step = CLOSED_PIPE_SWEEP
+        count = int(round((stop - start) / step)) + 1
+        return [round(start + step * index, 3) for index in range(count)]
+    if case == "sphere":
+        return [float(f) for f in SPHERE_FREQUENCIES]
+    if case == "monopole":
+        return [float(f) for f in MONOPOLE_FREQUENCIES]
+    if case == "piston":
+        return [float(f) for f in PISTON_FREQUENCIES]
+    if case == STAGE_CASE:
+        return []                   # one job, the whole stage, no matrix
     if case in DIAGNOSTIC_FREQUENCIES:
         return [float(f) for f in DIAGNOSTIC_FREQUENCIES[case]]
     if case in WALL_THICK_MM or case in ("model-check", "ground-3.8"):
         return _band()
     raise ValueError(f"unknown case {case!r}; choose one of " + ", ".join(CASES))
+
 
 
 def plan(case: str) -> dict:
@@ -205,13 +236,60 @@ def _ground_point(frequency: float, adapter) -> dict:
                       "pq_1d": float(pq_1d[0])}}
 
 
+def _closed_pipe_point(case: str, frequency: float, adapter) -> dict:
+    """One sweep point of the closed-closed pipe: the interior solve, no end correction."""
+    from hornflow import bem_validate as bv
+
+    mesh = bv.pipe_cavity_mesh(k=CLOSED_PIPE_K, stations=CLOSED_PIPE_STATIONS)
+    z = bv.closed_pipe_impedance(float(frequency), mesh=mesh)
+    return {"z": complex(z), "p": None, "elements": len(mesh.tris)}
+
+
+def _sphere_point(case: str, frequency: float, adapter) -> dict:
+    """One frequency of the pulsating-sphere oracle: the analytic field, in percent."""
+    from hornflow import bem_validate as bv
+
+    out = bv.sphere_pressure(float(frequency))
+    return {"z": None, "p": complex(out["measured"][0]), "elements": out["elements"],
+            "extra": {"percent": round(float(out["percent"]), 3),
+                      "analytic": abs(complex(out["analytic"][0]))}}
+
+
+def _monopole_point(case: str, frequency: float, adapter) -> dict:
+    """One frequency of the two-monopole image oracle: the dB against the analytic pair."""
+    from hornflow import bem_validate as bv
+
+    out = bv.monopole_image(float(frequency))
+    return {"z": None, "p": complex(out["measured"]), "elements": out["elements"],
+            "extra": {"db": round(float(out["db"]), 3),
+                      "analytic": abs(complex(out["analytic"])),
+                      "ground_plane_m": out["ground_plane_m"]}}
+
+
+def _piston_point(case: str, frequency: float, adapter) -> dict:
+    """One frequency of the baffled-piston oracle: |Z| and phase against Rayleigh."""
+    from hornflow import bem_validate as bv
+
+    got = bv.piston_impedance(float(frequency))
+    want = bv.piston_impedance_analytic(float(frequency))
+    phase = (math.degrees(math.atan2(got.imag, got.real))
+             - math.degrees(math.atan2(want.imag, want.real)))
+    return {"z": complex(got), "p": None, "elements": len(bv.piston_mesh().tris),
+            "extra": {"db": round(20.0 * math.log10(abs(got) / abs(want)), 3),
+                      "phase_deg": round(phase, 3), "analytic": abs(want)}}
+
+
 POINT_TABLE = {
     "pipe-20x32": _pipe_point,
     "pipe-32x64": _pipe_point,
+    "pipe-closed": _closed_pipe_point,
     "model-check": lambda case, frequency, adapter: _model_check_point(frequency, adapter),
     "walls-120": _wall_point,
     "walls-160": _wall_point,
     "ground-3.8": lambda case, frequency, adapter: _ground_point(frequency, adapter),
+    "sphere": _sphere_point,
+    "monopole": _monopole_point,
+    "piston": _piston_point,
     "mc-level2": lambda case, frequency, adapter: _model_check_point(
         frequency, adapter, sides=8),
 }
@@ -324,6 +402,69 @@ def _judge_pipe(case: str, points: list[dict]):
     return ("pass" if inside else "fail"), result, rows
 
 
+def _judge_closed_pipe(case: str, points: list[dict]):
+    """The closed-closed pipe: the first |Z| peak must sit on c / 2L."""
+    from hornflow import bem_validate as bv
+
+    frequencies = [p["frequency"] for p in points]
+    magnitudes = [math.hypot(p["z_re"], p["z_im"]) for p in points]
+    fit = _fit_peak(frequencies, magnitudes)
+    length = bv.pipe_length_from_mesh(
+        bv.pipe_cavity_mesh(k=CLOSED_PIPE_K, stations=CLOSED_PIPE_STATIONS))
+    expected = bv.C_AIR / (2.0 * length)
+    error = 100.0 * (fit["peak_hz"] - expected) / expected
+    inside = abs(fit["peak_hz"] - expected) <= CLOSED_PIPE_TOLERANCE * expected
+    result = {"expected_hz": round(expected, 2), "tolerance": CLOSED_PIPE_TOLERANCE,
+              "length_m": round(float(length), 4), "peak_hz": round(fit["peak_hz"], 2),
+              "at_grid_hz": fit["at_grid_hz"], "magnitude": round(fit["magnitude"]),
+              "error_pct": round(error, 2), "elements": points[0].get("elements"),
+              "points": len(points)}
+    rows = [(f"{p['frequency']:g}", f"{math.hypot(p['z_re'], p['z_im']):,.0f} Pa s/m3", p)
+            for p in points]
+    return ("pass" if inside else "fail"), result, rows
+
+
+def _judge_sphere(case: str, points: list[dict]):
+    """The pulsating sphere: measured against the analytic field, worst of two ranges."""
+    pairs = [(p["frequency"], float(p["percent"])) for p in points]
+    worst = max(pairs, key=lambda pair: pair[1])
+    failing = [frequency for frequency, value in pairs if value > SPHERE_PERCENT]
+    result = {"band_percent": SPHERE_PERCENT, "points": len(pairs),
+              "worst_percent": round(worst[1], 2), "worst_frequency": worst[0],
+              "failing_frequencies": failing}
+    rows = [(f"{frequency:g}", f"{value:.2f} percent", point)
+            for (frequency, value), point in zip(pairs, points)]
+    return ("pass" if not failing else "fail"), result, rows
+
+
+def _judge_monopole(case: str, points: list[dict]):
+    """The two-monopole image: the ground pair against the analytic pair, in dB."""
+    pairs = [(p["frequency"], float(p["db"])) for p in points]
+    worst = max(pairs, key=lambda pair: abs(pair[1]))
+    failing = [frequency for frequency, value in pairs if abs(value) > MONOPOLE_DB]
+    result = {"band_db": MONOPOLE_DB, "points": len(pairs),
+              "worst_db": round(abs(worst[1]), 2), "worst_frequency": worst[0],
+              "worst_signed_db": round(worst[1], 2), "failing_frequencies": failing}
+    rows = [(f"{frequency:g}", f"{value:+.2f} dB", point)
+            for (frequency, value), point in zip(pairs, points)]
+    return ("pass" if not failing else "fail"), result, rows
+
+
+def _judge_piston(case: str, points: list[dict]):
+    """The baffled piston: |Z| and phase against Rayleigh's R1 and X1, ka 0.2, 0.5 and 1.0."""
+    pairs = [(p["frequency"], float(p["db"]), float(p["phase_deg"])) for p in points]
+    worst = max(pairs, key=lambda row: (abs(row[1]), abs(row[2])))
+    failing = [frequency for frequency, db, phase in pairs
+               if abs(db) > PISTON_DB or abs(phase) > PISTON_PHASE_DEG]
+    result = {"band_db": PISTON_DB, "band_phase_deg": PISTON_PHASE_DEG,
+              "points": len(pairs), "worst_db": round(abs(worst[1]), 2),
+              "worst_phase_deg": round(abs(worst[2]), 2), "worst_frequency": worst[0],
+              "failing_frequencies": failing}
+    rows = [(f"{frequency:g}", f"{db:+.2f} dB, {phase:+.1f} deg", point)
+            for (frequency, db, phase), point in zip(pairs, points)]
+    return ("pass" if not failing else "fail"), result, rows
+
+
 def _judge_model_check(case: str, points: list[dict]):
     pairs = [(p["frequency"], float(p["db"])) for p in points]
     worst = max(pairs, key=lambda pair: abs(pair[1]))
@@ -355,6 +496,7 @@ def _judge_ground(case: str, points: list[dict]):
     import numpy as np
 
     from hornflow import bem_validate as bv
+    from hornflow.physics import oracles
     from hornflow.physics.solvers.webster import WebsterSolver
 
     frequencies = [p["frequency"] for p in points]
@@ -385,7 +527,7 @@ def _judge_ground(case: str, points: list[dict]):
               "furthest_above_frequency": frequencies[above],
               "furthest_above_db": round(against[above], 2),
               "one_d_baseline": "the configured 1-D model (half_space on), the stage's own",
-              "badge": "3-D BEM, not validated"}
+              "badge": oracles.badge()}
     rows = [(f"{frequency:g}",
              f"ground {float(g):.2f} dB, free {float(f):.2f} dB, 1-D {float(w):.2f} dB", point)
             for frequency, g, f, w, point
@@ -412,8 +554,10 @@ def _judge_diagnostic(case: str, points: list[dict]):
 
 
 JUDGE = {"pipe-20x32": _judge_pipe, "pipe-32x64": _judge_pipe,
+         "pipe-closed": _judge_closed_pipe,
          "model-check": _judge_model_check, "walls-120": _judge_wall,
          "walls-160": _judge_wall, "ground-3.8": _judge_ground,
+         "sphere": _judge_sphere, "monopole": _judge_monopole, "piston": _judge_piston,
          "mc-level2": _judge_diagnostic}
 
 
@@ -519,6 +663,11 @@ def _jbl_default() -> dict:
                             for f in comparison.get("frequencies") or []],
             "result": {"status": three_d.get("status"),
                        "badge": three_d.get("badge"),
+                       "state": three_d.get("state"),
+                       "field": bool(((state.get("validation") or {}).get("field")
+                                      or {}).get("available")),
+                       "event": bool(((state.get("validation") or {}).get("event")
+                                      or {}).get("available")),
                        "mean_spl_diff_db": comparison.get("mean_spl_diff_db"),
                        "worst_spl_diff_db": comparison.get("worst_spl_diff_db"),
                        "mean_z_diff_db": comparison.get("mean_z_diff_db"),

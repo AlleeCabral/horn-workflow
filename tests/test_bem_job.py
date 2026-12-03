@@ -10,6 +10,7 @@ Run:  python3 -m pytest tests/test_bem_job.py -q
 from __future__ import annotations
 
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -40,7 +41,7 @@ def _table():
 def _write_point(out, case, frequency, *, sha=SHA, z=(1000.0, 500.0), p=None, **extra):
     """The file a solve job uploads, written here so collect can be tested without BEM."""
     record = {"case": case, "frequency": round(float(frequency), 3),
-              "z_re": z[0], "z_im": z[1],
+              "z_re": None if z is None else z[0], "z_im": None if z is None else z[1],
               "p_re": None if p is None else p[0], "p_im": None if p is None else p[1],
               "unknowns": 2580, "method": "dense LU", "seconds": 1.0,
               "measured_sha": sha}
@@ -369,7 +370,7 @@ def test_the_workflow_has_plan_solve_collect_and_a_350_minute_limit():
     inputs = triggers["workflow_dispatch"]["inputs"]
     assert set(inputs["case"]["options"]) == set(bem_job.CASES)
     jobs = wf["jobs"]
-    assert set(jobs) == {"plan", "solve", "collect"}
+    assert set(jobs) == {"plan", "solve", "collect", "stage"}
     strategy = jobs["solve"]["strategy"]
     assert strategy["matrix"] == "${{ fromJSON(needs.plan.outputs.matrix) }}"
     assert strategy["max-parallel"] == 20
@@ -377,12 +378,88 @@ def test_the_workflow_has_plan_solve_collect_and_a_350_minute_limit():
     assert jobs["solve"]["timeout-minutes"] == 350
     assert jobs["plan"]["outputs"]["matrix"] == "${{ steps.plan.outputs.matrix }}"
     assert jobs["collect"]["needs"] == ["plan", "solve"]
-    assert jobs["collect"]["if"] == "always()"
+    assert jobs["collect"]["if"] == "always() && inputs.case != 'jbl-stage'"
     text = json.dumps(jobs)
     assert "bem_job.py point" in text
     assert "bem_job.py collect" in text
     assert "bem_job.py plan" in text
     assert "upload-artifact" in text and "download-artifact" in text
+
+
+def test_the_stage_case_is_one_job_and_the_matrix_jobs_stand_aside():
+    """`jbl-stage` runs the whole 3-D stage; it has no frequency matrix to fan out."""
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "bem.yml")
+                        .read_text(encoding="utf-8"))
+    jobs = wf["jobs"]
+    assert bem_job.case_frequencies(bem_job.STAGE_CASE) == []
+    assert jobs["stage"]["if"] == "inputs.case == 'jbl-stage'"
+    for name in ("plan", "solve"):
+        assert jobs[name]["if"] == "inputs.case != 'jbl-stage'"
+    stage = json.dumps(jobs["stage"])
+    assert "jbl-default" in stage
+    assert "bem-job-*/" in stage                  # the run the figures come from
+    # The badge asks git which commit each oracle was measured on, so the jobs that
+    # compute it read the whole history instead of a shallow clone.
+    assert jobs["stage"]["steps"][0]["with"]["fetch-depth"] == 0
+    assert jobs["collect"]["steps"][0]["with"]["fetch-depth"] == 0
+
+
+def test_the_exact_oracles_are_their_own_cases_with_their_own_bands():
+    """Each exact oracle is measured and judged on its own, against a closed-form answer."""
+    assert bem_job.case_frequencies("sphere") == [60.0, 200.0]
+    assert bem_job.case_frequencies("monopole") == [60.0, 120.0]
+    assert bem_job.case_frequencies("piston") == [84.0, 210.0, 420.0]
+    closed = bem_job.case_frequencies("pipe-closed")
+    assert closed[0] == 113.0 and closed[-1] == 117.0 and len(closed) == 9
+    for case in ("sphere", "monopole", "piston", "pipe-closed"):
+        assert case in bem_job.CASES
+        assert case in bem_job.POINT_TABLE and case in bem_job.JUDGE
+
+
+def test_the_closed_pipe_judges_the_peak_against_c_over_two_l(tmp_path):
+    """The interior problem has no end correction, so c / 2L is the whole expectation."""
+    import hornflow.bem_validate as bv
+
+    length = bv.pipe_length_from_mesh(bv.pipe_cavity_mesh(
+        k=bem_job.CLOSED_PIPE_K, stations=bem_job.CLOSED_PIPE_STATIONS))
+    expected = bv.C_AIR / (2.0 * length)
+    peak = expected
+    for frequency in bem_job.case_frequencies("pipe-closed"):
+        magnitude = 1.0e5 / (1.0 + ((frequency - peak) / 0.5) ** 2)
+        _write_point(tmp_path, "pipe-closed", frequency, z=(magnitude, 0.0))
+
+    assert bem_job.main("collect", tmp_path, case="pipe-closed", env={}) == 0
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["verdict"] == "pass"
+    assert summary["result"]["expected_hz"] == pytest.approx(114.41, abs=0.01)
+    assert summary["result"]["peak_hz"] == pytest.approx(peak, abs=0.1)
+
+
+def test_the_sphere_case_fails_above_two_percent_and_names_the_frequency(tmp_path):
+    for frequency, percent in zip(bem_job.case_frequencies("sphere"), (1.0, 2.5)):
+        _write_point(tmp_path, "sphere", frequency, z=None, percent=percent)
+    assert bem_job.main("collect", tmp_path, case="sphere", env={}) == 0
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["verdict"] == "fail"
+    assert summary["result"]["failing_frequencies"] == [200.0]
+    assert summary["result"]["worst_percent"] == 2.5
+
+
+def test_the_monopole_and_the_piston_hold_their_own_bands(tmp_path):
+    for frequency, db in zip(bem_job.case_frequencies("monopole"), (0.2, -0.4)):
+        _write_point(tmp_path, "monopole", frequency, z=None, db=db)
+    assert bem_job.main("collect", tmp_path, case="monopole", env={}) == 0
+    monopole = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert monopole["verdict"] == "pass" and monopole["result"]["worst_db"] == 0.4
+
+    for frequency, (db, phase) in zip(bem_job.case_frequencies("piston"),
+                                      ((0.5, 1.0), (-1.0, 9.0), (0.2, 11.0))):
+        _write_point(tmp_path, "piston", frequency, z=(1.0, 0.0), db=db, phase_deg=phase)
+    assert bem_job.main("collect", tmp_path, case="piston", env={}) == 0
+    piston = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert piston["verdict"] == "fail"
+    assert piston["result"]["failing_frequencies"] == [420.0]
+
 
 
 def test_the_diagnostic_case_is_the_one_the_issue_names():
@@ -410,3 +487,32 @@ def test_diagnostic_collect_never_writes_a_d1_verdict(tmp_path, capsys):
     markdown = (tmp_path / "summary.md").read_text(encoding="utf-8")
     assert "diagnostic: True" in markdown and "single layer" in markdown
     assert "pass" not in markdown.split("verdict:")[1].split("\n")[0]
+
+
+def test_the_piston_case_drives_one_plate_not_a_breathing_lens():
+    """A piston in a rigid baffle is the two-sided disk moving as one plate.
+
+    +v on one face and -v on the other leaves the mid-plane with no normal velocity,
+    which is the baffle.  Driven outward instead (a breathing lens) the 6 mm gap
+    between the faces fills, and the first run of this oracle measured the gap:
+    +66.97 dB against Rayleigh on run 47065447330.
+    """
+    import hornflow.bem_validate as bv
+    from hornflow.physics.solvers import bempp as adapter
+
+    built = bv.piston_mesh()
+    face = math.pi * built.meta["radius_m"] ** 2
+    values, ids, area = adapter._plate_drive(built, 84.0, bv.RHO_AIR, 1.0,
+                                             "throat", "back")
+    assert area == pytest.approx(face, rel=0.005)        # the 48-gon, below pi a^2
+    assert len(ids) == built.meta["segments"] + 1        # the driven face: rim + centre
+    tags = [tri[3] for tri in built.tris]
+    throat = [value for tag, value in zip(tags, values) if tag == 1]
+    back = [value for tag, value in zip(tags, values) if tag == 3]
+    rim = [value for tag, value in zip(tags, values) if tag == 2]
+    assert throat and back and rim
+    assert all(value == pytest.approx(throat[0]) for value in throat)
+    assert all(value == pytest.approx(-throat[0]) for value in back)
+    assert all(value == 0.0 for value in rim)
+    want = 2.0 * math.pi * 84.0 * bv.RHO_AIR * (1.0 / area)
+    assert abs(throat[0]) == pytest.approx(want)
