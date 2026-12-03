@@ -120,5 +120,7 @@ def test_results_tab_shows_the_portable_section(tmp_path):
     assert "Portable build" in dom
     assert "corners sharp, area law identical to the master" in dom
     assert "sizes and masses: estimate; mouth SPL: 1-D model" in dom
+    assert "free space" in dom and "on the ground" in dom
+    assert "ripple 60-200 (dB)" in dom
     for row in block["pieces"]:
         assert row["name"] in dom

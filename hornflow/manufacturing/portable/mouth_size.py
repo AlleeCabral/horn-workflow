@@ -33,9 +33,26 @@ class MouthOption:
     spl_db: dict
     mean_db_60_200: float
     mean_db_60_70: float
+    ripple_db_60_200: float = 0.0
+    ground_spl_db: dict = None
+    ground_mean_db_60_200: float = 0.0
+    ground_mean_db_60_70: float = 0.0
+    ground_ripple_db_60_200: float = 0.0
     delta_db_vs_brief: float = 0.0
+    ground_delta_db_vs_brief: float = 0.0
     evidence: str = "ONE_D_SIMULATION"
     note: str = ONE_D_NOTE
+
+
+def ripple_db(freq_hz, spl_db, low: float = 60.0, high: float = 200.0) -> float:
+    """Peak-to-peak ripple of the full curve in a band, not at the spot points."""
+    frequencies = np.asarray(freq_hz, dtype=float)
+    spl = np.asarray(spl_db, dtype=float)
+    band = (frequencies >= low) & (frequencies <= high)
+    if not np.any(band):
+        return 0.0
+    values = spl[band]
+    return float(np.max(values) - np.min(values))
 
 
 def _spl_at(result, frequency: float) -> float:
@@ -60,7 +77,12 @@ def mouth_options(params, areas=(1.6, 1.2, 0.9), *, length_m=None) -> list:
         horn = replace(params.horn, length=float(length), mouth_area=float(area),
                        mouth_radius=None)
         target = replace(params.target, fc=None)
-        result = response.simulate(replace(params, horn=horn, target=target))
+        free = response.simulate(replace(
+            params, horn=horn, target=target,
+            simulation=replace(params.simulation, half_space=False)))
+        ground = response.simulate(replace(
+            params, horn=horn, target=target,
+            simulation=replace(params.simulation, half_space=True)))
         if params.horn.mouth_shape == "rectangular":
             aspect = float(params.horn.mouth_aspect)
             width = math.sqrt(float(area) * aspect)
@@ -69,12 +91,19 @@ def mouth_options(params, areas=(1.6, 1.2, 0.9), *, length_m=None) -> list:
             width = height = 2.0 * math.sqrt(float(area) / math.pi)
         options.append(MouthOption(
             area_m2=float(area), width_m=width, height_m=height,
-            flare_fc_hz=float(result.design.fc),
-            spl_db={float(f): _spl_at(result, f) for f in FREQUENCIES_HZ},
-            mean_db_60_200=float(result.band_spl(60.0, 200.0)),
-            mean_db_60_70=float(result.band_spl(60.0, 70.0))))
+            flare_fc_hz=float(free.design.fc),
+            spl_db={float(f): _spl_at(free, f) for f in FREQUENCIES_HZ},
+            mean_db_60_200=float(free.band_spl(60.0, 200.0)),
+            mean_db_60_70=float(free.band_spl(60.0, 70.0)),
+            ripple_db_60_200=ripple_db(free.f, free.spl),
+            ground_spl_db={float(f): _spl_at(ground, f) for f in FREQUENCIES_HZ},
+            ground_mean_db_60_200=float(ground.band_spl(60.0, 200.0)),
+            ground_mean_db_60_70=float(ground.band_spl(60.0, 70.0)),
+            ground_ripple_db_60_200=ripple_db(ground.f, ground.spl)))
     brief_area = float(params.horn.mouth_area or options[0].area_m2)
     brief = min(options, key=lambda option: abs(option.area_m2 - brief_area))
     for option in options:
         option.delta_db_vs_brief = option.mean_db_60_200 - brief.mean_db_60_200
+        option.ground_delta_db_vs_brief = (
+            option.ground_mean_db_60_200 - brief.ground_mean_db_60_200)
     return options
