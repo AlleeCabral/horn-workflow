@@ -13,6 +13,7 @@ Each screen is a self-contained HTML file (open it in a browser; tabs link to ea
 | Sound at the event | `03-sound-at-event.html` / `.png` | Bass level map from above with a dance floor, level over distance (ground vs free-standing), polar coverage, key figures | Phase 3 (3.10, 3.11) |
 | Diary | `04-diary.html` / `.png` | Timeline of runs, current state and next step, input diff between two runs, overlaid curves, decision note | Phase 1 (1.7 to 1.9) |
 | Build: telescoping | `05-build-telescoping.html` / `.png` | Extended and collapsed horn, section count chooser, sections table, mass limit, printer bed, material, checks, assembly steps | Phase 4 (4.3 to 4.9) |
+| Build: portable | `05b-build-portable.html` / `.png` | Throat rings plus Ls or flat sheets, mouth size, parts, checks, downloads | replaces 05 for Build |
 | Viewer: telescoping 3-D | `06-viewer-telescoping-3d.html` / `.png` | 3-D view with section colours, collapse slider, explode, latches, print-tile seams, section details | Phase 4 (4.8) |
 | Joint detail | `07-joint-detail.html` / `.png` | Cut through a joint: tapered seat, O-ring cord, toggle latch on brass heat-set inserts, shopping list, fitting steps, test joint | Phase 4 (4.4) |
 
