@@ -385,7 +385,7 @@ def test_the_plan_needs_no_third_party_import(monkeypatch):
     assert bem_job.case_frequencies("walls-120")[-1] == 200.0
     assert bem_job.case_frequencies("piston-cap")[-1] == 363.934
     assert bem_job.case_frequencies("mouth-ground")[0] == 50.0
-    assert len(bem_job.case_frequencies("mouth-ground")) == 16
+    assert len(bem_job.case_frequencies("mouth-ground")) == 32
 
 
 def test_the_pipe_cases_measure_the_oracle_mesh_levels():

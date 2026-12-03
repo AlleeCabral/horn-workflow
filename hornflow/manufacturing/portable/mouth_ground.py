@@ -32,19 +32,53 @@ def labelled(value) -> dict:
 
 
 def table(numbers: dict) -> dict:
-    """The two sizes and the 0.90 minus 1.60 differences, every number labelled."""
+    """Every mouth the case measured, each against the biggest, all labelled.
+
+    ``numbers`` maps an area in m2 to its (mean, ripple).  The HORN-180 run gives
+    two sizes; the HORN-189 run gives three, and the table grows with whatever it
+    is handed.  The two-size differences keep their names so the recorded block
+    and the page that reads it cannot disagree.
+    """
+    measured = {float(area): value for area, value in numbers.items()}
+    areas = sorted(measured, reverse=True) or list(AREAS)
+    biggest = areas[0]
+    biggest_mean = measured.get(biggest, (None, None))[0]
     sizes = []
-    for area in AREAS:
-        mean, ripple = numbers.get(area, (None, None))
-        sizes.append({"area_m2": float(area), "label": LABEL,
-                      "mean_db_60_200": labelled(mean),
-                      "ripple_db_60_200": labelled(ripple)})
-    complete = all(area in numbers for area in AREAS)
-    mean_delta = numbers[AREAS[1]][0] - numbers[AREAS[0]][0] if complete else None
-    ripple_delta = numbers[AREAS[1]][1] - numbers[AREAS[0]][1] if complete else None
-    return {"label": LABEL, "band_hz": list(BAND_HZ), "sizes": sizes,
-            "delta_090_minus_160_db": labelled(mean_delta),
-            "delta_ripple_090_minus_160_db": labelled(ripple_delta)}
+    for area in areas:
+        mean, ripple = measured.get(area, (None, None))
+        delta = (None if mean is None or biggest_mean is None
+                 else mean - biggest_mean)
+        row = {"area_m2": float(area), "label": LABEL,
+               "mean_db_60_200": labelled(mean),
+               "ripple_db_60_200": labelled(ripple)}
+        if area != biggest:
+            row["delta_vs_biggest_db"] = labelled(delta)
+        sizes.append(row)
+
+    def mean_of(area):
+        return measured.get(area, (None, None))[0]
+
+    def ripple_of(area):
+        return measured.get(area, (None, None))[1]
+
+    def difference(later, earlier):
+        a, b = mean_of(later), mean_of(earlier)
+        return None if a is None or b is None else a - b
+
+    def ripple_difference(later, earlier):
+        a, b = ripple_of(later), ripple_of(earlier)
+        return None if a is None or b is None else a - b
+
+    table_numbers = {
+        "label": LABEL, "band_hz": list(BAND_HZ), "sizes": sizes,
+        "delta_090_minus_160_db": labelled(difference(0.90, 1.60)),
+        "delta_ripple_090_minus_160_db": labelled(ripple_difference(0.90, 1.60))}
+    if 1.20 in measured:
+        table_numbers["delta_120_minus_160_db"] = labelled(difference(1.20, 1.60))
+        table_numbers["delta_ripple_120_minus_160_db"] = labelled(
+            ripple_difference(1.20, 1.60))
+    return table_numbers
+
 
 
 def block() -> dict:
