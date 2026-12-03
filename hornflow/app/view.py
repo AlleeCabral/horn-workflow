@@ -408,10 +408,14 @@ def _workflow_stages(questions: list, gates: list, *, run_exists: bool,
             "locked_reason": (("Finish " + ", ".join(missing) + " first.")
                               if locked else None),
             "blocked_by_evidence": (missing if (missing and not locked) else []),
-            "gates": [{"stage": g["stage"], "status": g["status"],
+            "gates": [{"stage": g["stage"], "label": plain_stage(g["stage"]),
+                       "status": g["status"],
+                       "status_label": GATE_STATUS_LABELS.get(
+                           g["status"], plain_stage(g["status"]).lower()),
                        "optional": g["optional"], "detail": g["detail"]}
                       for g in owned],
             "gate_failed": failed,
+            "gate_failed_labels": [plain_stage(name) for name in failed],
             "panels": list(spec.get("panels") or ()),
         })
 
@@ -632,6 +636,8 @@ def _field_record(f: dict, value, source) -> dict:
         "path": f["path"], "value": value,
         "required": required,
         "status": status, "provenance": provenance, "confidence": confidence,
+        "provenance_label": PROVENANCE_LABELS.get(str(provenance or "").upper(),
+                                                  (provenance or "").replace("_", " ")),
         "accepted": accepted,
         "source": source if accepted else None,
     }
@@ -720,6 +726,34 @@ def _completion(questions: list, *, run_exists: bool) -> dict:
     }
 
 
+BEM_STATE_LABELS = {
+    "INPUTS_GENERATED": "inputs ready",
+    "GUI_REQUIRED": "waiting for the manual solve",
+    "MANUAL_SOLVE_PENDING": "solve done, import pending",
+    "VIPS_IMPORTED": "imported, not compared yet",
+    "BEM_COMPARISON_COMPLETED": "compared with the 1-D model",
+    "BEM_VALIDATED": "validated",
+    "BEM_REJECTED": "rejected",
+    "BEM_ACCEPTED_WITH_TOLERANCE": "accepted above the tolerance",
+}
+GATE_STATUS_LABELS = {"passed": "done", "failed": "failed", "blocked": "blocked",
+                      "running": "running", "skipped": "skipped",
+                      "pending": "not started"}
+PROVENANCE_LABELS = {"USER_INPUT": "from you", "USER": "from you",
+                     "DERIVED": "derived", "DEFAULT": "a default",
+                     "ASSUMPTION": "an assumption"}
+
+
+def bem_label(state) -> str:
+    """A BEM state as words: the enum is an address, not a sentence (T7)."""
+    return BEM_STATE_LABELS.get(str(state or ""), "not started")
+
+
+def plain_stage(name) -> str:
+    """A pipeline stage id as words."""
+    return str(name or "").replace("_", " ").strip().capitalize()
+
+
 def _gates(stages: dict, logs: dict) -> list:
     out = []
     for stage in STAGE_ORDER:
@@ -731,9 +765,12 @@ def _gates(stages: dict, logs: dict) -> list:
             for pre in prerequisites(stage):
                 if str((stages.get(pre.value) or {}).get("status", "pending")) != "passed":
                     blocked_by.append(pre.value)
+        status = str(rec.get("status", "pending"))
         out.append({
             "stage": name,
-            "status": str(rec.get("status", "pending")),
+            "label": plain_stage(name),
+            "status": status,
+            "status_label": GATE_STATUS_LABELS.get(status, plain_stage(status).lower()),
             "optional": stage in OPTIONAL_STAGES,
             "detail": str(rec.get("detail", "") or ""),
             "blocked_by": blocked_by,
@@ -747,12 +784,19 @@ def _gates(stages: dict, logs: dict) -> list:
 
 def _manual_bem(bem: dict, stages: dict, exports: dict) -> dict:
     if not bem:
-        return {"state": None, "reason": None, "checklist": [], "available": False,
-                "export_dir": None, "manifest": None, "recipe": None,
+        return {"state": None, "state_label": bem_label(None), "reason": None,
+                "checklist": [], "available": False, "export_dir": None,
+                "manifest": None, "recipe": None,
                 "exported_files": exports["count"],
-                "newest_export_utc": exports["newest_utc"], "chain": list(BEM_STATES)}
+                "newest_export_utc": exports["newest_utc"],
+                "chain": list(BEM_STATES),
+                "chain_labels": [bem_label(s) for s in BEM_STATES]}
+    state = _bem_state(bem)
+    chain = _chain(bem)
     return {
-        "state": _bem_state(bem),
+        "state": state,
+        "state_label": bem_label(state),
+        "chain_labels": [bem_label(s) for s in chain],
         "available": True,
         "reason": bem.get("reason"),
         "solver": bem.get("solver"),
@@ -761,7 +805,7 @@ def _manual_bem(bem: dict, stages: dict, exports: dict) -> dict:
         "export_dir": bem.get("export_dir"),
         "manifest": bem.get("manifest"),
         "recipe": _recipe_path(bem),
-        "chain": _chain(bem),
+        "chain": chain,
         "checklist": list(CHECKLIST_ITEMS),
         "exported_files": exports["count"],
         "newest_export_utc": exports["newest_utc"],
@@ -810,6 +854,7 @@ def _import_panel(bem: dict, state: dict, export_dir, project_root=None) -> dict
         "ready": bem_state in ("MANUAL_SOLVE_PENDING",),
         "state": bem_state,
         "enabled_when_state": "MANUAL_SOLVE_PENDING",
+        "enabled_when_label": "after the manual solve",
         "export_dir": export,
         "last_source": bem.get("source"),
         "last_utc": bem.get("imported_utc"),
@@ -986,6 +1031,7 @@ def _current_state(state: dict, bem_state: str, gates: list, questions: list,
         "stages_passed": passed,
         "stages_failed": failed,
         "bem_state": bem_state,
+        "bem_label": bem_label(bem_state),
         "bem_status": validation.get("bem_status"),
         "solver": bem.get("solver"),
         "solver_version": bem.get("solver_version"),

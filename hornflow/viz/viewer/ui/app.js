@@ -422,8 +422,9 @@
     var item = h('div', { class: 'gate' }, [
       h('span', { class: 'chip ' + gateCls(g), text: gateMark(g),
                   'aria-hidden': 'true' }),
-      h('span', { class: 'nm', text: g.stage + (g.optional ? ' (optional)' : '') }),
-      h('span', { class: 'st muted', text: g.status })
+      h('span', { class: 'nm', text: (g.label || g.stage) +
+                                 (g.optional ? ' (optional)' : '') }),
+      h('span', { class: 'st muted', text: g.status_label || g.status })
     ]);
     var tip = [g.detail, (g.blocked_by && g.blocked_by.length)
       ? 'blocked by: ' + g.blocked_by.join(', ') : ''].filter(Boolean).join(' | ');
@@ -437,7 +438,7 @@
     var comp = view.completion || {};
     var act = view.brief_actions || {};
     var b = band('Current state',
-                 { text: cs.bem_state || view.mode,
+                 { text: cs.bem_label || 'not started',
                    cls: bemChipClass(cs.bem_state || view.mode) });
 
     var kv = h('dl', { class: 'kv kv-summary' });
@@ -458,8 +459,7 @@
         + (comp.required_fields_total || 0)
         + '  (' + (comp.blocker_count || 0) + ' blocking)');
     row('validation warnings', String(cs.warnings || 0));
-    row('BEM state', (cs.bem_state || '-')
-        + (cs.bem_status ? ' (' + cs.bem_status + ')' : ''));
+    row('3-D check', cs.bem_label || 'not started');
     b.body.appendChild(kv);
 
     // exactly one primary action, visually obvious
@@ -728,7 +728,7 @@
 
     var meta = [f.required ? 'required' : 'optional'];
     if (isSet) { meta.push('answered'); }
-    if (f.provenance) { meta.push(String(f.provenance).toLowerCase()); }
+    if (f.provenance_label) { meta.push(f.provenance_label); }
     if (f.source) { meta.push('from ' + String(f.source).replace('_', ' ')); }
     if (f.enum && !live.on) { meta.push('one of: ' + f.enum.join(' / ')); }
     wrap.appendChild(h('div', { class: 'fmeta muted', text: meta.join(' \u00b7 ') }));
@@ -792,7 +792,7 @@
     }
     if (stage.gate_failed && stage.gate_failed.length) {
       frag.appendChild(h('div', { class: 'locked-why failed' },
-        ['Not passing: ' + stage.gate_failed.join(', ')]));
+        ['Not passing: ' + (stage.gate_failed_labels || stage.gate_failed).join(', ')]));
     }
     questionGroups(stage.group_ids).forEach(function (n) { frag.appendChild(n); });
 
@@ -890,26 +890,27 @@
       var locked = band('W5 \u00b7 manual AKABAK checkpoint',
                         { text: 'locked', cls: 'locked' });
       locked.body.appendChild(h('div', { class: 'muted',
-        text: 'Unlocks when FOLD_AWARE_SIMULATION has passed and the BEM inputs exist.' }));
+        text: 'Unlocks when the folded design has passed and the 3-D inputs exist.' }));
       return locked.root;
     }
     var state = mb.state || 'INPUTS_GENERATED';
-    var b = band('W5 \u00b7 manual AKABAK checkpoint',
-                 { text: state, cls: bemChipClass(state) });
+    var b = band('Manual solve checkpoint',
+                 { text: mb.state_label || 'inputs ready', cls: bemChipClass(state) });
 
     var track = h('div', { class: 'gates' });
-    (mb.chain || []).forEach(function (s) {
+    (mb.chain || []).forEach(function (s, index) {
       var here = (s === state);
       var cls = here ? bemChipClass(s)
                      : (order(mb.chain, s) < order(mb.chain, state) ? 'passed' : 'optional');
+      var label = (mb.chain_labels || [])[index] || 'step ' + (index + 1);
       track.appendChild(h('div', { class: 'gate' }, [
         h('span', { class: 'chip ' + cls, text: here ? '\u25c9' : '\u25cb' }),
-        h('span', { class: 'nm', text: s + (here ? '  \u2190 current' : '') })
+        h('span', { class: 'nm', text: label + (here ? '  \u2190 current' : '') })
       ]));
     });
     b.body.appendChild(track);
     b.body.appendChild(h('div', { class: 'muted spaced',
-      text: 'VIPS_IMPORTED is reached by the import below - not by this panel.' }));
+      text: 'The import below reaches the next step; this panel does not.' }));
 
     if (mb.reason) {
       b.body.appendChild(h('div', { class: 'na spaced' }, [
@@ -979,18 +980,18 @@
     var ip = view.import_panel || {};
     var chain = mb.chain || [];
     var open = mb.available && order(chain, ip.state) >= order(chain, 'MANUAL_SOLVE_PENDING');
-    var b = band('W6 \u00b7 .vips import', open
+    var b = band('.vips import', open
       ? { text: ip.ready ? 'ready' : 'waiting', cls: ip.ready ? 'running' : 'optional' }
       : { text: 'locked', cls: 'locked' });
     if (!open) {
       b.body.appendChild(h('div', { class: 'muted',
-        text: 'Unlocks at MANUAL_SOLVE_PENDING, i.e. after the GUI solve.' }));
+        text: 'Unlocks after the manual solve.' }));
       return b.root;
     }
     var kv = h('dl', { class: 'kv' });
     [['export dir', ip.export_dir || '-'],
      ['expects', '*.vips  (required spectrum: Mic1 or H 0-90)'],
-     ['enabled at', ip.enabled_when_state || 'MANUAL_SOLVE_COMPLETED'],
+     ['enabled at', ip.enabled_when_label || 'after the manual solve'],
      ['last import', (ip.last_source || '-')
         + (ip.last_utc ? '  at ' + ip.last_utc : '')],
      ['.vips found', String(mb.exported_files || 0)]
@@ -1017,7 +1018,7 @@
     var chain = (view.manual_bem && view.manual_bem.chain) || [];
     var open = order(chain, oc.bem) >= order(chain, 'VIPS_IMPORTED');
     var toneCls = { ok: 'validated', warn: 'optional', bad: 'rejected' };
-    var b = band('W7 \u00b7 validation outcome', open
+    var b = band('Validation outcome', open
       ? { text: oc.label || oc.bem || '', cls: toneCls[oc.tone] || 'optional' }
       : { text: 'locked', cls: 'locked' });
     if (!open) {
@@ -1101,7 +1102,7 @@
   // ---------------------------------------------------------------- W8
   function bandRerun() {
     var rr = view.rerun || {};
-    var b = band('W8 \u00b7 rerun',
+    var b = band('Rerun',
                  { text: rr.from_stage ? 'revision needed' : 'available' });
     var kv = h('dl', { class: 'kv' });
     [['from stage', rr.from_stage || '-'],
