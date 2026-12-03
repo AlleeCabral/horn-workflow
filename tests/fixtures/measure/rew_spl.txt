@@ -1,0 +1,6 @@
+* Measurement: JBL 1200B prototype
+* Date: 2026-12-04
+Frequency(Hz) SPL(dB) Phase(degrees)
+20.0 85.0 -12.0
+50.0 95.0 -5.0
+100.0 105.0 0.0
