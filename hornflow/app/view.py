@@ -1104,10 +1104,12 @@ def _next_action(mode: str, gates: list, questions: list, bem_state: str,
                    "it and compares it with the 1-D reference.",
                    "Builder", "copy_command", import_panel.get("command"))
     if bem_state == "GUI_REQUIRED":
-        return act("act.bem.export", "Copy AKABAK checklist",
-                   "AKABAK runs under Wine through its GUI: do the solve, export "
-                   "the .vips spectra, then import them.",
-                   "Builder", "copy_command", import_panel.get("command"))
+        # T7: the next step is the 3-D check the app can run, not a checklist to
+        # copy into another program's GUI.
+        return act("act.bem.run", "Run the 3-D check",
+                   "The 3-D check answers what the 1-D model cannot, and the "
+                   "pipeline runs it without a window.",
+                   "Builder", "run")
 
     # A tie is a finding, not a reason to re-run: the pipeline is deterministic,
     # so "Re-run from <STAGE>" could not change it.  The report says "No acoustic

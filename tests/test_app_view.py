@@ -352,7 +352,7 @@ def test_next_action_rules_first_match_wins():
     def label(state):
         return V.build_view(state, now=FIXED_NOW)["next_action"]["label"]
 
-    assert label(_state_with_bem("GUI_REQUIRED")) == "Copy AKABAK checklist"
+    assert label(_state_with_bem("GUI_REQUIRED")) == "Run the 3-D check"
     assert label(_state_with_bem("MANUAL_SOLVE_PENDING")) == "Import & validate (.vips)"
     # the retired name still reads: it is migrated in memory to VIPS_IMPORTED, so the
     # whole-panel answer is the one that state gives (3.9)
@@ -511,7 +511,7 @@ def test_pipeline_emits_a_consistent_view_model_and_shell(tmp_path):
     assert len(standalone["questions"]) == 5
     assert standalone["mode"] == "manual_bem"          # a fresh run stops at the GUI
     assert standalone["manual_bem"]["state"] == "GUI_REQUIRED"
-    assert standalone["next_action"]["label"] == "Copy AKABAK checklist"
+    assert standalone["next_action"]["label"] == "Run the 3-D check"
     assert standalone["viewer"]["features"]["units"] == "m"
     # read-only: no mutating action is offered by the static host
     assert standalone["import_panel"]["available"] is False
