@@ -39,17 +39,6 @@
     return (typeof v === 'number') ? fmt(v, 2) : String(v);
   }
 
-  function legend(entries) {
-    var row = el('div', { class: 'chart-legend' });
-    entries.forEach(function (entry) {
-      row.appendChild(el('span', { class: 'legend-item' }, [
-        el('span', { class: 'legend-swatch ' + (entry.cls || '') }),
-        el('span', { text: entry.text })
-      ]));
-    });
-    return row;
-  }
-
   function paneNode() { return document.getElementById('pane-bench'); }
 
   function benchValues(view) { return ((view || {}).bench || {}).values || {}; }
@@ -319,22 +308,17 @@
     }
     var band = source.band_hz;
     box.appendChild(el('div', { class: 'chart-title', text: 'On-axis level (dB)' }));
-    var entries = [
-      { cls: 'model', text: 'this tweak' },
-      { cls: 'ghost', text: 'ghost: the run as saved' }
-    ];
-    if (measured) { entries.push({ cls: 'measured', text: 'MEASURED' }); }
-    entries.push({ cls: 'band', text: 'your band ' +
-                   (band ? band[0] + ' to ' + band[1] : 'n/a') + ' Hz' });
-    var row = legend(entries);
-    if (measured) { row.setAttribute('data-measured', 'overlay'); }
-    box.appendChild(row);
     if (window.HornflowCharts) {
-      window.HornflowCharts.line(box, {
+      var chart = window.HornflowCharts.line(box, {
         x: source.f_hz, xLog: true,
         xLabel: 'Frequency (Hz)', yLabel: 'Level (dB)',
         band: band, series: series, hLines: []
       });
+      // The measured series is an overlay on the model curve: the test and the
+      // reader both find it on the chart's own box.
+      if (chart && measured && chart.root) {
+        chart.root.setAttribute('data-measured', 'overlay');
+      }
     }
     // The label and the reason a 3-D check is still needed are the model's
     // (view.acoustics); this only prints them (HORN-98).
@@ -366,8 +350,6 @@
     if (source.excursion_peak_hp_mm) {
       series.push({ name: 'with high-pass', y: source.excursion_peak_hp_mm,
                     style: 'solid', tone: 'model' });
-      box.appendChild(legend([{ cls: 'model', text: 'with high-pass' },
-                              { cls: 'ghost', text: 'without' }]));
     }
     series.push({ name: 'without the high-pass', y: source.excursion_peak_mm,
                   style: 'ghost', tone: 'ghost' });

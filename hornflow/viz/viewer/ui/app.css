@@ -626,6 +626,14 @@ dialog {
 dialog::backdrop { background: var(--overlay); }
 
 .spaced { margin-top: 8px; }
+
+/* uPlot draws its axes in DOM, so the tokens reach them; the canvas keeps
+   the same panel surface as the card it sits in. */
+.uplot-box { width: 100%; min-height: 260px; }
+.uplot { font-family: "Inter", system-ui, sans-serif; }
+.uplot .u-axis, .uplot .u-label { color: var(--muted); font-size: 12px; }
+.uplot .u-grid { stroke: var(--tick); }
+
 .topgap { margin-top: 4px; }
 /* A copy fallback's textarea: focusable by the copy call, never on screen. */
 .offscreen { position: fixed; top: -1000px; }
