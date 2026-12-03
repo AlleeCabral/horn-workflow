@@ -170,7 +170,7 @@ def row(run_dir) -> dict:
         "headline": _headline(state),
         "badges": _badges(state),
         "note": _last_note(state),
-        "measurements": measurements(run_dir),
+        "measurements": list(state.get("measurements") or []),
     }
 
 
