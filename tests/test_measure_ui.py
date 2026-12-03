@@ -74,7 +74,7 @@ def test_overlay_is_labelled_measured(tmp_path, run_copy):
     actions = _actions(run_copy)
     _import(actions, run_copy)
 
-    dom = _dom(_render(tmp_path, actions.view()), tab="results")
+    dom = _dom(_render(tmp_path, actions.view()), tab="bench")
 
     assert 'data-measured="overlay"' in dom
     assert "MEASURED" in dom
@@ -84,14 +84,14 @@ def test_overlay_is_labelled_measured(tmp_path, run_copy):
         assert f'name="{field}"' in dom
 
 
-def test_results_tab_shows_the_comparison_table(tmp_path, run_copy):
+def test_the_bench_shows_the_comparison_table(tmp_path, run_copy):
     _skip_without_browser()
     actions = _actions(run_copy)
     _import(actions, run_copy)
 
-    dom = _dom(_render(tmp_path, actions.view()), tab="results")
+    dom = _dom(_render(tmp_path, actions.view()), tab="bench")
 
     assert "Measured against modelled" in dom
-    assert "third octave" in dom
+    assert "Third octave (Hz)" in dom
     assert "rule:" in dom
     assert "warning:" in dom

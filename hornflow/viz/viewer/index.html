@@ -3,36 +3,27 @@
 <head>
 <meta charset="utf-8"/>
 <title>hornflow - __TITLE__</title>
-<style>
-  html,body{margin:0;height:100%;font:13px system-ui,sans-serif;background:var(--bg);color:var(--text)}
-  #wrap{display:flex;height:100%}
-  #view{flex:1;position:relative}
-  #panel{width:270px;padding:12px;background:var(--header);overflow:auto}
-  h1{font-size:14px;margin:.2em 0 .6em}
-  label{display:block;margin:3px 0;cursor:pointer}
-  button{margin:3px 3px 3px 0;padding:4px 8px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:4px;cursor:pointer}
-  button:hover{background:rgba(255,255,255,.09)}
-  .dim{color:var(--muted)}
-  .swatch{display:inline-block;width:11px;height:11px;margin-right:6px;border-radius:2px;vertical-align:middle}
-  #info{position:absolute;left:10px;bottom:10px;color:var(--muted)}
-  .badge{background:var(--panel);border-radius:3px;padding:1px 5px;margin-left:6px;color:var(--muted);font-size:11px}
-</style>
 <link rel="stylesheet" href="ui/app.css"/>
 </head>
 <body>
 <header id="header">
   <div class="wordmark">Horn<span>Flow</span></div>
-  <nav id="tabs" aria-label="Main">
-    <button class="tab active" data-pane="viewer">Viewer</button>
-    <button class="tab" data-pane="workflow">Workflow</button>
-    <button class="tab" data-pane="results">Results</button>
-    <button class="tab" data-pane="bench">Bench</button>
-    <button class="tab" data-pane="diary">Diary</button>
-    <span id="strip"></span>
+  <nav id="tabs" role="tablist" aria-label="Main">
+    <button type="button" class="tab" id="tab-bench" role="tab" data-pane="bench" aria-controls="pane-bench" aria-selected="false" tabindex="-1">Bench</button>
+    <button type="button" class="tab active" id="tab-viewer" role="tab" data-pane="viewer" aria-controls="pane-viewer" aria-selected="true" tabindex="0">Viewer</button>
+    <button type="button" class="tab" id="tab-workflow" role="tab" data-pane="workflow" aria-controls="pane-workflow" aria-selected="false" tabindex="-1">Workflow</button>
+    <button type="button" class="tab" id="tab-diary" role="tab" data-pane="diary" aria-controls="pane-diary" aria-selected="false" tabindex="-1">Diary</button>
+    <button type="button" class="tab" id="tab-build" role="tab" data-pane="build" aria-controls="pane-build" aria-selected="false" tabindex="-1">Build</button>
+    <button type="button" class="tab" id="tab-sound" role="tab" data-pane="sound" aria-controls="pane-sound" aria-selected="false" tabindex="-1">Sound</button>
   </nav>
+  <div class="runpick">
+    <label for="run-picker">Run</label>
+    <select id="run-picker" aria-label="Run"></select>
+  </div>
 </header>
 <div id="panes">
-<section class="pane" id="pane-viewer">
+<section class="pane inactive" id="pane-bench" role="tabpanel" aria-labelledby="tab-bench" aria-hidden="true"></section>
+<section class="pane" id="pane-viewer" role="tabpanel" aria-labelledby="tab-viewer" aria-hidden="false">
 <div id="wrap">
   <div id="view"><div id="info"></div></div>
   <div id="panel">
@@ -42,24 +33,24 @@
       <summary>Layers</summary>
       <div id="legend"></div>
     </details>
-    <div id="stale" class="badge stale" hidden>stale geometry</div>
-    <hr style="border-color:var(--panel)"/>
-    <button id="btnTransparent">Transparent</button>
-    <button id="btnCut">Cutaway</button>
-    <button id="btnReset">Reset view</button>
-    <button id="btnDims">Dimensions</button>
-    <button id="btnUnits">m</button>
-    <div class="dim" style="margin-top:8px">
+    <div id="stale" class="badge bad" hidden>stale geometry</div>
+    <hr/>
+    <button id="btnTransparent" type="button">Transparent</button>
+    <button id="btnCut" type="button">Cutaway</button>
+    <button id="btnReset" type="button">Reset view</button>
+    <button id="btnDims" type="button">Dimensions</button>
+    <button id="btnUnits" type="button">m</button>
+    <div class="dim intro">
       Drag = orbit, right-drag = pan, wheel = zoom.
       Colour is the material exported in the GLB (wall, outer, centreline, stations).
     </div>
   </div>
 </div>
 </section>
-<section class="pane inactive" id="pane-workflow"></section>
-<section class="pane inactive" id="pane-results"></section>
-<section class="pane inactive" id="pane-bench"></section>
-<section class="pane inactive" id="pane-diary"></section>
+<section class="pane inactive" id="pane-workflow" role="tabpanel" aria-labelledby="tab-workflow" aria-hidden="true"></section>
+<section class="pane inactive" id="pane-diary" role="tabpanel" aria-labelledby="tab-diary" aria-hidden="true"></section>
+<section class="pane inactive" id="pane-build" role="tabpanel" aria-labelledby="tab-build" aria-hidden="true"></section>
+<section class="pane inactive" id="pane-sound" role="tabpanel" aria-labelledby="tab-sound" aria-hidden="true"></section>
 </div>
 
 <script src="vendor/three.min.js"></script>
@@ -114,11 +105,20 @@ function mountRoot(root) {
   root.traverse(o => { if(o.isMesh || o.isLine || o.isPoints) meshes.push(o); });
   const legend = document.getElementById('legend');
   meshes.forEach((m, i) => {
-    const col = (m.material && m.material.color) ? '#'+m.material.color.getHexString() : 'var(--muted)';
+    const col = (m.material && m.material.color) ? '#'+m.material.color.getHexString() : '';
     const kind = m.isMesh ? 'mesh' : (m.isLine ? 'line' : 'points');
     const el = document.createElement('label');
-    el.innerHTML = '<input type="checkbox" checked> <span class="swatch" style="background:'+col+'"></span>'
-      + (m.name || ('part '+i)) + '<span class="badge">'+kind+'</span>';
+    el.appendChild(document.createElement('input')).type = 'checkbox';
+    el.querySelector('input').checked = true;
+    const swatch = document.createElement('span');
+    swatch.className = 'swatch';
+    swatch.style.backgroundColor = col;
+    el.appendChild(swatch);
+    el.appendChild(document.createTextNode(m.name || ('part '+i)));
+    const badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.textContent = kind;
+    el.appendChild(badge);
     el.querySelector('input').addEventListener('change', e => { m.visible = e.target.checked; });
     legend.appendChild(el);
   });
@@ -201,7 +201,8 @@ addEventListener('resize', () => {
 <script src="ui/dom.js"></script>
 <script src="ui/app.js"></script>
 <script src="ui/charts.js"></script>
-<script src="ui/results.js"></script>
+<script src="ui/build.js"></script>
+<script src="ui/sound.js"></script>
 <script src="ui/bench.js"></script>
 <script src="ui/diary.js"></script>
 <script src="ui/bend.js"></script>

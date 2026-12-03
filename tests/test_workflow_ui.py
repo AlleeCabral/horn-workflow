@@ -43,9 +43,9 @@ def test_the_page_helpers_live_in_one_file():
     `post`; a fix in one was a bug in the others.
     """
     dom = (UI / "dom.js").read_text(encoding="utf-8")
-    assert "window.HornflowDom = { el: el, fmt: fmt, post: post };" in dom
+    assert "window.HornflowDom = { el: el, fmt: fmt, post: post, tiles: tiles," in dom
     assert '<script src="ui/dom.js"></script>' in SHELL.read_text(encoding="utf-8")
-    for name in ("bench.js", "diary.js", "results.js", "bend.js"):
+    for name in ("bench.js", "diary.js", "build.js", "sound.js", "bend.js"):
         text = (UI / name).read_text(encoding="utf-8")
         assert "function el(tag, attrs, kids)" not in text, name
         assert "window.HornflowDom.el" in text, name
@@ -362,10 +362,9 @@ def test_no_fixed_width_or_nowrap_rule_can_clip_a_label():
     css = CSS.read_text(encoding="utf-8")
     # min-width:0 on the flex children is what lets long labels wrap
     assert ".acc-head .acc-name { font-weight: 600; min-width: 0;" in css
-    # The status strip truncates with an ellipsis and carries the full text in
-    # its title (task 0.5); every other label still wraps.
-    assert ("#strip > span { overflow: hidden; text-overflow: ellipsis; "
-            "white-space: nowrap;") in css
+    # The status strip is gone (T1: the run picker replaced it); no other rule
+    # may force a label onto one line.
+    assert "#strip" not in css
     assert "white-space: nowrap" not in css.split(".acc-head {")[1].split("}")[0]
 
 
@@ -440,8 +439,22 @@ def _rendered_pane(dom, pane="pane-workflow"):
     contains the internal keys (that is data, not visible text)."""
     body = dom.split('<script id="app_view"')[0] + \
         dom.split("</script>", 1)[-1] if '<script id="app_view"' in dom else dom
-    m = re.search(r'<section [^>]*id="%s".*?</section>' % pane, body, re.S)
-    return m.group(0) if m else body
+    at = body.find('id="%s"' % pane)
+    if at < 0:
+        return body
+    start = body.rindex("<section", 0, at)
+    depth, cursor = 0, start
+    while True:
+        opened = body.find("<section", cursor + 1)
+        closed = body.find("</section>", cursor + 1)
+        if closed < 0:
+            return body[start:]
+        if 0 <= opened < closed:
+            depth, cursor = depth + 1, opened
+        elif depth == 0:
+            return body[start:closed + len("</section>")]
+        else:
+            depth, cursor = depth - 1, closed
 
 
 def test_rendered_dom_opens_the_stage_the_model_named(tmp_path):
@@ -527,10 +540,22 @@ def test_ui_never_reads_verdict_field():
 
 
 # ---------------------------------------------------------------------------
-#  Results tab (Phase 1 Task 5) - a real browser draws the model's numbers
+#  the tabs that read the model's numbers (T1 moved them out of Results)
 # ---------------------------------------------------------------------------
-def _results_pane(dom):
-    return _rendered_pane(dom, "pane-results")
+def _bench_pane(dom):
+    return _rendered_pane(dom, "pane-bench")
+
+
+def _sound_pane(dom):
+    return _rendered_pane(dom, "pane-sound")
+
+
+def _diary_pane(dom):
+    return _rendered_pane(dom, "pane-diary")
+
+
+def _build_pane(dom):
+    return _rendered_pane(dom, "pane-build")
 
 
 def _pipeline_view(pipeline_run):
@@ -540,14 +565,16 @@ def _pipeline_view(pipeline_run):
     return V.build_view(state, run_dir=pipeline_run, now=FIXED_NOW)
 
 
-def test_results_tab_draws_three_charts_and_the_xmax_line(tmp_path, pipeline_run):
+def test_the_bench_draws_the_level_and_travel_charts_with_the_xmax_line(
+        tmp_path, pipeline_run):
+    """T1 moved the charts to Bench; T2 (HORN-183) replaces the drawing."""
     _skip_without_browser()
-    view = _pipeline_view(pipeline_run)
+    view = _local_view(pipeline_run)
     assert view["curves"] is not None
-    pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
-    assert pane.count('class="chart"') >= 3
+    pane = _bench_pane(_dom(_render(tmp_path, view), tab="bench"))
+    assert pane.count('class="chart"') >= 2
     assert "chart-hline xmax" in pane
-    assert "One-way peak travel (mm)" in pane
+    assert "Cone travel (one-way peak, mm)" in pane
     assert "On-axis level (dB)" in pane
 
 
@@ -756,7 +783,7 @@ def test_a_value_that_does_not_exist_says_not_run_yet(tmp_path, pipeline_run):
     _skip_without_browser()
     view = _pipeline_view(pipeline_run)
     assert view["headline"][-1]["value"] is None
-    pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
+    pane = _bench_pane(_dom(_render(tmp_path, view), tab="bench"))
 
     tile = re.search(r'<div class="tile"><div class="tile-label">3-D check[^"]*"'
                      r"(.*?)</div></div>", pane, re.S)
@@ -771,10 +798,10 @@ def test_the_levels_on_the_page_name_their_drive_and_distance(tmp_path,
     view = _pipeline_view(pipeline_run)
     html = _render(tmp_path, view)
 
-    results = _results_pane(_dom(html, tab="results"))
-    diary = _rendered_pane(_dom(html, tab="diary"), "pane-diary")
+    bench = _bench_pane(_dom(html, tab="bench"))
+    diary = _diary_pane(_dom(html, tab="diary"))
 
-    assert "at 24 V rms, 1 m" in results
+    assert "at 24 V rms, 1 m" in bench
     assert "at 2.83 V, 1 m" in diary
 
 def _level_ys(pane_html):
@@ -793,12 +820,12 @@ def _level_ys(pane_html):
             for pair in re.findall(r"[ML]([\d.]+ [\d.]+)", path.group(1))]
 
 
-def test_the_results_level_chart_puts_the_loudest_point_at_the_top(tmp_path,
+def test_the_bench_level_chart_puts_the_loudest_point_at_the_top_of_the_static_page(tmp_path,
                                                                  pipeline_run):
     _skip_without_browser()
     view = _pipeline_view(pipeline_run)
     values = view["curves"]["spl_db"]
-    ys = _level_ys(_results_pane(_dom(_render(tmp_path, view), tab="results")))
+    ys = _level_ys(_bench_pane(_dom(_render(tmp_path, view), tab="bench")))
 
     assert len(ys) == len(values)
     assert ys[values.index(max(values))] < ys[values.index(min(values))]
@@ -818,7 +845,7 @@ def test_the_bench_level_chart_puts_the_loudest_point_at_the_top(tmp_path,
 
 
 
-def test_results_shows_no_acoustic_winner_verbatim(tmp_path):
+def test_the_diary_shows_no_acoustic_winner_verbatim(tmp_path):
     _skip_without_browser()
     st = _state()
     st["architecture_candidates"] = [
@@ -831,7 +858,7 @@ def test_results_shows_no_acoustic_winner_verbatim(tmp_path):
     ]
     view = V.build_view(st, now=FIXED_NOW)
     assert view["tables"]["decisive_winner"] is None
-    pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
+    pane = _diary_pane(_dom(_render(tmp_path, view), tab="diary"))
     assert "No acoustic winner" in pane
 
 
@@ -846,7 +873,7 @@ def test_a_tile_that_did_not_run_carries_no_unit(tmp_path, pipeline_run):
     view = _pipeline_view(pipeline_run)
     valued = [item for item in view["headline"] if item["value"] is not None]
     assert len(valued) < len(view["headline"]), "no unperformed check to look at"
-    pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
+    pane = _bench_pane(_dom(_render(tmp_path, view), tab="bench"))
 
     assert "Not run yet" in pane
     assert pane.count('class="tile-unit"') == len(valued)
@@ -856,7 +883,7 @@ def test_a_tile_that_did_not_run_carries_no_unit(tmp_path, pipeline_run):
 def test_headline_badges_match_view_evidence(tmp_path, pipeline_run):
     _skip_without_browser()
     view = _pipeline_view(pipeline_run)
-    pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
+    pane = _bench_pane(_dom(_render(tmp_path, view), tab="bench"))
     for item in view["headline"]:
         if item["badge"] is None:          # a check that never ran has no badge
             assert item["text"] in pane, item
@@ -1478,13 +1505,14 @@ def test_diary_ignores_a_stale_diff_answer(tmp_path, pipeline_run):
 
 def test_a_live_boot_hands_the_live_view_to_a_registered_tab(project,
                                                              live_server_factory):
-    """Boot live, then open Results from the tab bar.
+    """Boot live, then open Workflow from the tab bar.
 
     A registered renderer reads `window.HornflowView`, which used to be set
     once at boot: a tab clicked under a live host drew the embedded snapshot.
-    The page is the run's own and the model moved after it was written, so the
-    live and the embedded views differ by one headline number (review of
-    HORN-54).
+    The page is the run's own and the project name moved after it was written,
+    so the live and the embedded views differ by that one word (review of
+    HORN-54; the tile on Bench is no longer a witness: the live preview answer
+    owns the tiles, so the summary row is the sharper one).
     """
     _skip_without_browser()
     from conftest import _actions, update_state
@@ -1494,13 +1522,13 @@ def test_a_live_boot_hands_the_live_view_to_a_registered_tab(project,
     marker = '<script src="ui/app.js"></script>'
     # The probe waits for the live note itself (a MutationObserver, not a
     # polling timer: virtual time can pass an interval before the fetch
-    # resolves), then opens Results the way a click does.
+    # resolves), then opens Workflow the way a click does.
     probe = ("<script>(function () {"
              " var done = false;"
              " function open() {"
              "   if (done) { return; }"
              "   done = true;"
-             "   var btn = document.querySelector('#tabs .tab[data-pane=results]');"
+             "   var btn = document.querySelector('#tabs .tab[data-pane=workflow]');"
              "   if (btn) { btn.click(); }"
              " }"
              " var observer = new MutationObserver(function () {"
@@ -1515,23 +1543,17 @@ def test_a_live_boot_hands_the_live_view_to_a_registered_tab(project,
     assert marker in text
     page.write_text(text.replace(marker, probe + marker, 1), encoding="utf-8")
 
-    def move_the_corner(state):
-        excursion = (state.validation or {})["excursion"]
-        for rec in excursion["highpass_recommendation"]:
-            if rec.get("feasible"):
-                rec["fc_hz"] = 31.5
-                break
+    def rename_the_project(state):
+        state.project["name"] = "renamed after the page was written"
         return state
 
-    update_state(actions.run_dir / "state.json", move_the_corner)
+    update_state(actions.run_dir / "state.json", rename_the_project)
     server = live_server_factory(actions)
     dom = _dump_dom(server.base + "/viewer/viewer.html?tab=viewer", 8000)
+
     assert "Local host connected" in dom
-    pane = _results_pane(dom)
-    # the headline tile is the live corner, not the 20 Hz the page embedded (a
-    # raw substring search would also hit a chart coordinate)
-    tiles = re.findall('tile-value">([^<]*)', pane)
-    assert "31.5" in tiles, tiles
+    pane = _rendered_pane(dom, "pane-workflow")
+    assert "renamed after the page was written" in pane
 
 
 # ---------------------------------------------------------------------------
@@ -1742,7 +1764,7 @@ _BENT_REASON = ("bend 1 is medium risk (radius 0.10 m against the duct's "
                 "hydraulic radius); only a 3-D check can say what it costs")
 
 
-def test_results_says_a_bent_curve_is_a_one_dimensional_result(tmp_path,
+def test_sound_says_a_bent_curve_is_a_one_dimensional_result(tmp_path,
                                                               pipeline_run):
     _skip_without_browser()
     view = _pipeline_view(pipeline_run)
@@ -1750,7 +1772,7 @@ def test_results_says_a_bent_curve_is_a_one_dimensional_result(tmp_path,
                          "label": "unchanged by bending (1-D model)",
                          "needs_3d": True, "reason": _BENT_REASON,
                          "evidence": "ANALYTICAL_ESTIMATE"}
-    pane = _results_pane(_dom(_render(tmp_path, view), tab="results"))
+    pane = _sound_pane(_dom(_render(tmp_path, view), tab="sound"))
 
     assert "unchanged by bending (1-D model)" in pane
     assert "1-D model" in pane

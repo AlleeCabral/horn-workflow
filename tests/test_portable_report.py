@@ -107,21 +107,21 @@ def test_run_folder_writes_both_variants_and_the_csv(tmp_path):
     assert (root / "mouth_options.csv").is_file()
 
 
-def test_results_tab_shows_the_portable_section(tmp_path):
+def test_build_tab_shows_the_portable_section(tmp_path):
     _skip_without_browser()
     block = report.portable_block(PARAMS, MASTER)
     state = json.loads(FIXTURE.read_text(encoding="utf-8"))
     state["portable"] = block
     view = V.build_view(state, now=FIXED_NOW)
 
-    dom = _dom(_render(tmp_path, view), tab="results")
+    dom = _dom(_render(tmp_path, view), tab="build")
 
     assert 'data-portable="section"' in dom
-    assert "Portable build" in dom
+    assert "Parts to cut and print" in dom
     assert "corners sharp, area law identical to the master" in dom
     assert "sizes and masses: estimate; mouth SPL: 1-D model" in dom
-    assert "free space" in dom and "on the ground" in dom
-    assert "ripple 60-200 (dB)" in dom
+    assert "Free space" in dom and "On the ground" in dom
+    assert "Ripple 60 to 200 (dB)" in dom
     assert "3-D mouth check" in dom
     assert mouth_ground.LABEL in dom
     assert 'data-mouth-3d="label"' in dom
