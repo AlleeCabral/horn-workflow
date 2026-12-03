@@ -673,7 +673,8 @@ def test_view_tables_match_state():
     }]
     tables = V.build_view(st, now=FIXED_NOW)["tables"]
     assert set(tables) == {"architecture", "decisive_winner", "sensitivity",
-                           "winner_note"}
+                           "winner_note", "portable"}
+    assert tables["portable"] is None
     rows = tables["architecture"]
     assert [r["architecture_id"] for r in rows] == ["folded_horn", "sealed_box"]
     for row in rows:

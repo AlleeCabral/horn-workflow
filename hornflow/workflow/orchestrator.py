@@ -26,6 +26,7 @@ from ..io.state_store import run_input_path, run_params, save_state
 from ..manufacturing.additive import AdditiveTransformer
 from ..manufacturing.plywood import PlywoodTransformer
 from ..manufacturing.portable import PortableTransformer
+from ..manufacturing.portable import report as portable_report
 from ..manufacturing import exporters
 from ..physics.feasibility import FeasibilityEvaluator
 from ..physics.solvers.akabak import AkabakSolver
@@ -666,6 +667,9 @@ class Pipeline:
         self._deferred = {kind: str(exporters.deferred_stub(kind, self.deliverables, reason))
                           for kind, reason in exporters.DEFERRED.items()}
         self.variants = [add, ply, port]
+        portable_report.write_run_folder(self.deliverables, self.params, self.master)
+        self.state.extra["portable"] = portable_report.portable_block(
+            self.params, self.master)
         self.state.manufacturing_variants = [v.to_dict() for v in self.variants]
         return "passed"
 

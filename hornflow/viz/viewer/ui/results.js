@@ -330,6 +330,63 @@
     return box;
   }
 
+  function portableSection(view) {
+    var p = (view.tables || {}).portable;
+    if (!p) { return null; }
+    var wrap = el('div', { class: 'table-box', 'data-portable': 'section' }, []);
+    wrap.appendChild(el('div', { class: 'chart-title', text: 'Portable build' }));
+    wrap.appendChild(el('div', { class: 'muted', text: p.corners_note || '' }));
+    var pieces = el('table', { class: 'tbl' }, [
+      el('tr', {}, [el('th', { text: 'piece' }), el('th', { text: 'area (m2)' }),
+                    el('th', { text: 'thickness (mm)' }),
+                    el('th', { text: 'sheet mass (kg)' }),
+                    el('th', { text: 'bounding box (mm)' })])
+    ]);
+    (p.pieces || []).forEach(function (row) {
+      pieces.appendChild(el('tr', {}, [
+        el('td', { text: row.name }),
+        el('td', { text: num(row.area_m2, 2) }),
+        el('td', { text: num(row.sheet_thickness_mm, 1) }),
+        el('td', { text: num(row.sheet_mass_kg, 2) }),
+        el('td', { text: num(row.bbox_width_mm, 0) + ' x ' + num(row.bbox_height_mm, 0) })
+      ]));
+    });
+    wrap.appendChild(pieces);
+    if ((p.pieces || []).length) {
+      wrap.appendChild(el('div', { class: 'muted', text: p.pieces[0].note || '' }));
+    }
+    var mouth = el('table', { class: 'tbl' }, [
+      el('tr', {}, [el('th', { text: 'mouth (m2)' }), el('th', { text: 'width (m)' }),
+                    el('th', { text: 'height (m)' }), el('th', { text: 'flare (Hz)' }),
+                    el('th', { text: '60 Hz' }), el('th', { text: '65 Hz' }),
+                    el('th', { text: '80 Hz' }), el('th', { text: '100 Hz' }),
+                    el('th', { text: '150 Hz' }), el('th', { text: 'mean 60-200 (dB)' }),
+                    el('th', { text: 'delta vs brief (dB)' })])
+    ]);
+    (p.mouth_options || []).forEach(function (row) {
+      var spl = row.spl_db || {};
+      mouth.appendChild(el('tr', {}, [
+        el('td', { text: num(row.area_m2, 2) }),
+        el('td', { text: num(row.width_m, 3) }),
+        el('td', { text: num(row.height_m, 3) }),
+        el('td', { text: num(row.flare_fc_hz, 1) }),
+        el('td', { text: num(spl['60'], 1) }),
+        el('td', { text: num(spl['65'], 1) }),
+        el('td', { text: num(spl['80'], 1) }),
+        el('td', { text: num(spl['100'], 1) }),
+        el('td', { text: num(spl['150'], 1) }),
+        el('td', { text: num(row.mean_db_60_200, 2) }),
+        el('td', { text: num(row.delta_db_vs_brief, 2) })
+      ]));
+    });
+    wrap.appendChild(el('div', { class: 'chart-title', text: 'Mouth size' }));
+    wrap.appendChild(mouth);
+    if (p.one_d_note) {
+      wrap.appendChild(el('div', { class: 'muted one-d-note', text: p.one_d_note }));
+    }
+    return wrap;
+  }
+
   function render(pane, view) {
     if (!pane) { return; }
     while (pane.firstChild) { pane.removeChild(pane.firstChild); }
@@ -351,6 +408,8 @@
     pane.appendChild(chartList(view));
     pane.appendChild(architectureTable(view));
     pane.appendChild(sensitivityTable(view));
+    var portable = portableSection(view);
+    if (portable) { pane.appendChild(portable); }
     var note = dspNote(view);
     if (note) { pane.appendChild(note); }
   }

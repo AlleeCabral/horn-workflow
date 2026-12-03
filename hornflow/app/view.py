@@ -897,7 +897,8 @@ def _tables(state: dict) -> dict:
         })
     return {"architecture": rows, "decisive_winner": winner,
             "winner_note": _winner_note(scored, winner),
-            "sensitivity": sensitivity}
+            "sensitivity": sensitivity,
+            "portable": state.get("portable") or None}
 
 
 def _current_state(state: dict, bem_state: str, gates: list, questions: list,
