@@ -101,11 +101,23 @@ def test_the_shipped_record_is_every_row_filled_or_none_of_it():
 
 
 def test_the_shipped_record_says_what_its_rows_say():
-    """Five oracles pass and the piston does not, so the badge is the unvalidated one."""
-    assert oracles.state() == oracles.UNVALIDATED_STATE
-    assert oracles.badge() == oracles.UNVALIDATED
-    said = oracles.problems()
-    assert len(said) == 1 and "rigid piston" in said[0] and "not pass" in said[0], said
+    """Every exact oracle passes, so the badge is the validated one."""
+    assert oracles.state() == oracles.VALIDATED_STATE
+    assert oracles.badge() == oracles.BADGE
+    assert oracles.problems() == []
+    assert not any("rigid piston in a baffle" in row["oracle"] for row in oracles.ORACLES)
+
+
+def test_the_baffled_piston_row_stays_as_a_diagnostic():
+    """The old gate oracle is not a gate any more, and the page still carries it."""
+    text = (ROOT / "docs" / "adr.md").read_text(encoding="utf-8")
+    start = text.index("## ADR-0018")
+    end = text.index("\n## ADR-", start + 1) if "\n## ADR-" in text[start + 1:] \
+        else len(text)
+    section = text[start:end]
+    assert "rigid piston in a baffle" in section
+    assert "47108101847" in section
+    assert "diagnostic" in section.lower()
 
 
 def test_the_adr_table_names_every_oracle_and_its_run():

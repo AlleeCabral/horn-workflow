@@ -988,8 +988,8 @@ validated. The owner's decision:
 - The 3-D badge **"3-D BEM"** (validated per D1 as amended) requires every exact oracle to
   pass on a commit that contains the solid plug, DP0 and quadrature 8: the pulsating sphere
   (analytic), the closed-closed pipe (c/2L, 0.5 percent), the open pipe at 20 x 32 and at
-  32 x 64 (53.96 Hz, 3 percent), the rigid piston in a baffle (analytic) and the 2-monopole
-  image.
+  32 x 64 (53.96 Hz, 3 percent), the piston on a rigid sphere at ka 0.2 to 2.0 (its
+  Morse and Ingard cap series) and the 2-monopole image.
 - The 1-D model check (24 frequencies, 3 dB) is kept, still run and recorded, and it
   describes the **1-D model**, not the solver.
 
@@ -1009,7 +1009,7 @@ badge cannot be printed from a row this page does not carry.
 | closed-closed pipe, 1.499 m, rings 20 / 32 stations | run 47071293822 | 0504beafc | 114.94 Hz, +0.47 percent | c / 2L = 114.41 Hz, within 0.5 percent | pass |
 | uniform open pipe, 20 x 32 | run 46964038794 | fecaef172 | 54.69 Hz, +1.35 percent | 53.96 Hz (finite-lip end correction), within 3 percent | pass |
 | uniform open pipe, 32 x 64 | run 46964779006 | fecaef172 | 53.55 Hz, -0.77 percent | 53.96 Hz (finite-lip end correction), within 3 percent | pass |
-| rigid piston in a baffle, ka 0.2, 0.5 and 1.0 | run 47108101847 | a6cb6210f | +17.54 dB at 84 Hz, worst +18.23 dB at 420 Hz, phase within 32.0 degrees | analytic R1 and X1, impedance within 2 dB and phase within 10 degrees | fail |
+| piston on a rigid sphere, ka 0.2, 0.5, 1.0 and 2.0 | run 47117864210 | 14501dd17 | worst +0.12 dB at 36.4 Hz (ka 0.2), phase within 0.05 degrees | the Morse and Ingard cap series, impedance within 2 dB and phase within 10 degrees | pass |
 | two-monopole image, 60 and 120 Hz | run 47071744993 | 0504beafc | worst -0.38 dB at 120 Hz | the analytic monopole pair, within 1 dB | pass |
 
 The pipe rows are runs 46964038794 and 46964779006 on `fecaef1`, the matrix sweep of 52 to
@@ -1017,20 +1017,49 @@ The pipe rows are runs 46964038794 and 46964779006 on `fecaef1`, the matrix swee
 other three were measured on the laptop before the plug, DP0 and quadrature 8 (`f22fc32`), so
 each was repeated on GitHub by its own `bem.yml` case; run 47070987598 (sphere, 1 280 DP0
 unknowns), 47071293822 (closed pipe, 1 280) and 47071744993 (monopole, 640) are all on
-`0504bea`, the merge commit. The piston was re-measured after the DP0 face mean in run
-47108101847 on `a6cb621`, also a merge commit, so every row sits on a commit this checkout
-contains. A row measured on a squash-merged branch's own commit cannot be placed from `main`,
-and the guard refuses it.
+`0504bea`, the merge commit. The piston on a rigid sphere was measured after the DP0 face
+mean in run 47117864210 on `14501dd`, the merge commit that added the cap case, so every row
+sits on a commit this checkout contains. A row measured on a squash-merged branch's own commit
+cannot be placed from `main`, and the guard refuses it.
 
-**The piston oracle still fails after the DP0 face mean (2026-12-03, HORN-155).** The node
-mean over the face weighted the lip, where a baffled piston's surface pressure is singular.
-The measuring method is now the DP0 element pressure: solve `M p_e = S sigma` with the L2
-mass matrix and average `p_e` by element area over the plus face, the only face measured.
-Run 47108101847 on `a6cb621` (192 DP0 unknowns, dense LU) reads +17.54 dB at 84 Hz, worst
-+18.23 dB at 420 Hz, phase within 32.0 degrees. That is farther from Rayleigh than the node
-mean's +10.52 dB, so the face mean was not the whole gap. The remaining difference is the
-geometry: the BEM body is a 6 mm closed disk with a rim against Rayleigh's zero-thickness
-piston in an infinite rigid plane. No tolerance moved. The owner decides the next step.
+**The baffled piston is a diagnostic row, and the cap on a rigid sphere is the gate
+(owner, 2026-12-04).** A closed BEM body cannot contain Rayleigh's infinite baffle: the
+6 mm disk with a rim is not the zero-thickness piston in an infinite rigid plane, and no
+face mean closes a 17 dB gap that is the geometry. The replacement is a problem a closed
+body can contain exactly: a rigid sphere of radius `a` driven with radial velocity `v0`
+inside a cap of half-angle `theta0` and held still everywhere else (Morse and Ingard 7.2).
+The reference is the Legendre series `Z = i rho c / (1 - cos theta0) sum_n (2n + 1) / 2
+I_n^2 h_n(k a) / h_n'(k a)`, with `I_n = int_{cos theta0}^{1} P_n(x) dx`, read as the
+area-weighted mean cap pressure over `v0` and carried until its tail estimate is below
+1e-6. The coefficients decay only as `n ** -3/2`, so the sum watches a block of terms: one
+small term is not convergence. At `theta0 = 180` every `I_n` for `n >= 1` is zero, so the
+series is the n = 0 term alone and the problem is the pulsating sphere; that identity is a
+test, and the BEM drive code puts the same normal velocity on every face a pulsating
+sphere would.
+
+The case is the sphere oracle's 1 280-element icosphere with the cap elements tagged
+`throat`, only the cap driven, and the DP0 area-weighted face mean of #146. It runs at ka
+0.2, 0.5, 1.0 and 2.0 (36.393, 90.984, 181.967 and 363.934 Hz on the 0.3 m sphere) with
+`theta0 = 30` degrees, and is judged at 2 dB and 10 degrees, the band the baffled piston
+had. Run 47117864210 on `14501dd` (1 280 DP0 unknowns, dense LU) passes every row: worst
++0.12 dB at 36.4 Hz and phase within 0.05 degrees.
+
+The baffled piston stays on the page as a diagnostic, not a gate:
+
+| diagnostic row (not a gate) | source | commit | measured | expected | verdict |
+|---|---|---|---|---|---|
+| rigid piston in a baffle, ka 0.2, 0.5 and 1.0 | run 47108101847 | a6cb6210f | +17.54 dB at 84 Hz, worst +18.23 dB at 420 Hz, phase within 32.0 degrees | analytic R1 and X1, impedance within 2 dB and phase within 10 degrees | fail |
+
+**The baffled piston's DP0 face mean, kept as the diagnostic row (2026-12-03, HORN-155).**
+The node mean over the face weighted the lip, where a baffled piston's surface pressure is
+singular. The measuring method is now the DP0 element pressure: solve `M p_e = S sigma` with
+the L2 mass matrix and average `p_e` by element area over the plus face, the only face
+measured. Run 47108101847 on `a6cb621` (192 DP0 unknowns, dense LU) reads +17.54 dB at 84 Hz,
+worst +18.23 dB at 420 Hz, phase within 32.0 degrees. That is farther from Rayleigh than the
+node mean's +10.52 dB, so the face mean was not the whole gap. The remaining difference is
+the geometry: the BEM body is a 6 mm closed disk with a rim against Rayleigh's zero-thickness
+piston in an infinite rigid plane. No tolerance moved. That reading is why the owner replaced
+the row with the cap on a rigid sphere, above.
 
 The **1-D model check** stays on this page as a record of the 1-D model and enters no solver
 verdict. On the 24 reference frequencies at 5 152 elements (run 46970203804 on `734232a`) it
@@ -1052,14 +1081,16 @@ model's own sentence: "1-D model: within 3 dB of 3-D on the JBL example except 8
 where it places the first dip about 5 to 7 percent high." It is one field of the view model
 (`one_d_note`), so the page prints it and computes nothing (ADR-0013).
 
-**Where the badge stands after this record.** Five of the six rows pass and the piston still
-fails its band after the DP0 area-weighted face mean, so the state is `BEM_UNVALIDATED`, the
-badge is "3-D BEM, not validated", and HORN-142 stays open with this record. The remaining gap
-points at the closed-body geometry against Rayleigh's infinite baffle (HORN-155); no tolerance
-changed. The 3.8 conclusion stays the measured
-ground result, run 46975068245 on `734232a`: ground against free-standing **+4.04 dB mean,
-+8.94 dB worst** at the mic, and the 3-D ground case **+2.71 dB mean above the 1-D model, worst
-+15.21 dB at 60.0 Hz**.
-The 1-D model's first dip is HORN-153 and the Burton-Miller path is HORN-154. The field map and
-the event figures are not rerun: they would carry the badge they already carry.
+**Where the badge stands after this record.** Every row of the oracle table passes on a
+commit this checkout contains, so `physics.oracles.state()` is `BEM_VALIDATED` and the badge
+is **"3-D BEM"**. The last row to move was the baffled piston's replacement: the cap on a
+rigid sphere at 2 dB and 10 degrees, run 47117864210 on `14501dd`. The field map and the
+event figures are rerun with the new badge (`jbl-stage` on main after this record lands), and
+HORN-142 closes with the cap run's id and the stage run's id. No tolerance changed: the cap
+is a different problem, not a wider band.
+
+The 3.8 conclusion stays the measured ground result, run 46975068245 on `734232a`: ground
+against free-standing **+4.04 dB mean, +8.94 dB worst** at the mic, and the 3-D ground case
+**+2.71 dB mean above the 1-D model, worst +15.21 dB at 60.0 Hz**. The 1-D model's first dip
+is HORN-153 and the Burton-Miller path is HORN-154.
 
