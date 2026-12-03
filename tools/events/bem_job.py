@@ -32,6 +32,10 @@ CASES = ("pipe-20x32", "pipe-32x64", "pipe-closed", "model-check", "walls-120",
          # The exact oracles the badge stands on (ADR-0018, D1 as amended): every one is a
          # problem with a closed-form answer, so it is judged with no reference at all.
          "sphere", "monopole", "piston", "piston-cap",
+         # The 3-D mouth check is a diagnostic, never a record: it asks the 3-D
+         # solver what a smaller mouth costs, and every number it writes is labelled
+         # "3-D BEM, not validated, diagnostic" (HORN-180).
+         "mouth-ground",
          # A diagnostic, never a gate: `mc-level2` repeats the model-check point at
          # 10 304 elements, so the mesh half of the 96.1 Hz question is read beside the
          # standard rows of run 46970203804 (HORN-152).
@@ -44,6 +48,12 @@ COMMANDS = ("plan", "point", "collect", *LEGACY)
 
 BAND_HZ = (60.0, 200.0)
 REFERENCE_POINTS = 24
+# The 3-D mouth check (HORN-180): the brief's 1.60 m2 mouth and the 0.90 m2 option,
+# 16 log-spaced frequencies from 50 to 200 Hz, on the ground.
+MOUTH_CASE = "mouth-ground"
+MOUTH_BAND_HZ = (50.0, 200.0)
+MOUTH_POINTS = 16
+MOUTH_SIZES = (1.60, 0.90)
 PIPE_SWEEP = (52.0, 56.0, 0.25)
 PIPE_EXPECTED_HZ = 53.96        # the finite-lip prediction for the pipe's 80 mm wall
 PIPE_TOLERANCE = 0.03
@@ -69,9 +79,11 @@ WALL_THICK_MM = {"walls-120": 120.0, "walls-160": 160.0}
 WALL_SPL_DB = 0.5               # the ADR's modelling assumption, 80 against 120 mm
 JBL_EXAMPLE = "params/horn_jbl_1200b.yaml"
 
-# Diagnostics, never gates: they ask whether the 96.1 Hz failure is the mesh level or the
-# single-layer formulation's interior eigenvalue, and they decide nothing (HORN-152).
-DIAGNOSTIC_CASES = ("mc-level2",)
+# Diagnostics, never gates: `mc-level2` asks whether the 96.1 Hz failure is the mesh
+# level or the single-layer formulation's interior eigenvalue (HORN-152), and
+# `mouth-ground` asks what a smaller mouth costs on the ground (HORN-180).  They
+# decide nothing and every number the mouth check writes says so.
+DIAGNOSTIC_CASES = ("mc-level2", MOUTH_CASE)
 # The cases whose numbers go into a record (ADR-0018's oracle table and its model-check
 # table).  A record row must name a commit ``main`` contains, and this repository
 # squash-merges: a run dispatched from a branch measures a sha the merge never puts on
@@ -115,6 +127,10 @@ def case_frequencies(case: str) -> list[float]:
         return [float(f) for f in PISTON_FREQUENCIES]
     if case == "piston-cap":
         return [float(f) for f in CAP_FREQUENCIES]
+    if case == MOUTH_CASE:
+        start, stop = MOUTH_BAND_HZ
+        ratio = (stop / start) ** (1.0 / (MOUTH_POINTS - 1))
+        return [round(start * ratio ** index, 3) for index in range(MOUTH_POINTS)]
     if case == STAGE_CASE:
         return []                   # one job, the whole stage, no matrix
     if case in DIAGNOSTIC_FREQUENCIES:
@@ -130,6 +146,23 @@ def plan(case: str) -> dict:
     frequencies = case_frequencies(case)
     return {"case": case, "frequencies": frequencies,
             "matrix": {"include": [{"frequency": f} for f in frequencies]}}
+
+
+def mouth_ground_allowed(diagnostic: bool, *, state: str | None = None) -> bool:
+    """The mouth check runs when the record is validated, or when it is labelled.
+
+    ``state`` is injected by the tests; in a run it is ``physics.oracles.state()``,
+    which asks git whether every oracle row is behind the checkout.  A diagnostic
+    run is allowed either way, and the mouth case is itself in ``DIAGNOSTIC_CASES``,
+    so its numbers always carry the label.
+    """
+    if diagnostic:
+        return True
+    if state is None:
+        from hornflow.physics import oracles
+
+        state = oracles.state()
+    return state == "BEM_VALIDATED"
 
 
 def _adapter():
@@ -192,14 +225,18 @@ def _jbl_params():
     return config.load(ROOT / JBL_EXAMPLE)
 
 
-def _jbl_body():
+def _jbl_body(mouth_area: float | None = None):
     """The shipped example's chosen fold, built the way the 3-D stage builds it.
 
     A ground case on any other body would not be comparable with the stage's numbers:
     the pose puts the mouth horizontal and the horn on its lowest point, and the same
-    acoustic wall, mesh order and stride give the same surface.
+    acoustic wall, mesh order and stride give the same surface.  ``mouth_area`` builds
+    the same brief with one mouth-size change: same length, same throat, and the flare
+    derived from the three (the 1-D mouth table's own recipe), so the 1.60 and 0.90 m2
+    bodies differ only in the mouth.
     """
     import numpy as np
+    from dataclasses import replace
 
     from hornflow.architecture.front_loaded import build_master
     from hornflow.domain import orientation
@@ -208,6 +245,11 @@ def _jbl_body():
     from hornflow.manufacturing.meshbuild import exterior_body_mesh
 
     params = _jbl_params()
+    if mouth_area is not None:
+        params = replace(
+            params,
+            horn=replace(params.horn, mouth_area=float(mouth_area), mouth_radius=None),
+            target=replace(params.target, fc=None))
     _params, master = build_master(params, "folded_horn")
     limits = {"f_passband_max": params.target.f_high, "c": params.simulation.c,
               "wall_mm": 18.0, "min_bend_radius_m": 0.0,
@@ -248,6 +290,35 @@ def _ground_point(frequency: float, adapter) -> dict:
                       "z_1d_re": complex(z_1d[0]).real,
                       "z_1d_im": complex(z_1d[0]).imag,
                       "pq_1d": float(pq_1d[0])}}
+
+
+def _mouth_ground_point(frequency: float, adapter) -> dict:
+    """One frequency of the 3-D mouth check: both mouths, on the ground, one solve each.
+
+    The SPL is read at each design's own mic point (the mouth axis plus the brief's
+    observation distance) through the same driver network the 1-D table uses, so a
+    size's level moves only with what the 3-D solve changed.  The point carries its
+    own SPL because the driver network is algebraic in the measured impedance at one
+    frequency; collect only averages and subtracts.
+    """
+    from hornflow import bem_validate as bv
+    from hornflow import mesh as meshmod
+
+    level = {}
+    elements = {}
+    for area in MOUTH_SIZES:
+        params, body, mic = _jbl_body(area)
+        ground = meshmod.ground_image_mesh(body)
+        z, p = adapter.exterior_response(ground, frequency=float(frequency),
+                                         c=params.simulation.c, rho=params.simulation.rho,
+                                         points=mic)
+        spl = bv.finish_at([float(frequency)], [complex(z)], [complex(p[0])],
+                           half_space=True)["spl_db"]
+        level[area] = round(float(spl[0]), 3)
+        elements[area] = len(body.tris)
+    return {"z": None, "p": None, "elements": elements[MOUTH_SIZES[0]],
+            "extra": {"spl_160": level[1.60], "spl_090": level[0.90],
+                      "elements_160": elements[1.60], "elements_090": elements[0.90]}}
 
 
 def _closed_pipe_point(case: str, frequency: float, adapter) -> dict:
@@ -322,6 +393,7 @@ POINT_TABLE = {
     "piston-cap": _cap_point,
     "mc-level2": lambda case, frequency, adapter: _model_check_point(
         frequency, adapter, sides=8),
+    "mouth-ground": lambda case, frequency, adapter: _mouth_ground_point(frequency, adapter),
 }
 
 # A case that states its own formulation, so the record cannot inherit a stale one from
@@ -600,13 +672,37 @@ def _judge_diagnostic(case: str, points: list[dict]):
     return "diagnostic", result, rows
 
 
+def _judge_mouth_ground(case: str, points: list[dict]):
+    """The 3-D mouth check: mean and ripple per size, and 0.90 minus 1.60.
+
+    No band and no verdict: the numbers are a diagnostic, and ``mouth_ground.table``
+    puts the label on every one of them.
+    """
+    from hornflow.manufacturing.portable import mouth_ground
+
+    pairs = [(p["frequency"], float(p["spl_160"]), float(p["spl_090"])) for p in points]
+    band = [row for row in pairs if mouth_ground.BAND_HZ[0] <= row[0] <= mouth_ground.BAND_HZ[1]]
+    if not band:
+        raise Refused("mouth-ground has no point inside 60 to 200 Hz")
+
+    def stats(index: int) -> tuple:
+        values = [row[index] for row in band]
+        return sum(values) / len(values), max(values) - min(values)
+
+    table = mouth_ground.table({1.60: stats(1), 0.90: stats(2)})
+    result = {"diagnostic": True, "points": len(pairs), "band_points": len(band), **table}
+    rows = [(f"{frequency:g}", f"1.60: {a:.2f} dB, 0.90: {b:.2f} dB", point)
+            for (frequency, a, b), point in zip(pairs, points)]
+    return "diagnostic", result, rows
+
+
 JUDGE = {"pipe-20x32": _judge_pipe, "pipe-32x64": _judge_pipe,
          "pipe-closed": _judge_closed_pipe,
          "model-check": _judge_model_check, "walls-120": _judge_wall,
          "walls-160": _judge_wall, "ground-3.8": _judge_ground,
          "sphere": _judge_sphere, "monopole": _judge_monopole, "piston": _judge_piston,
          "piston-cap": _judge_cap,
-         "mc-level2": _judge_diagnostic}
+         "mc-level2": _judge_diagnostic, "mouth-ground": _judge_mouth_ground}
 
 
 def _summary_markdown(summary: dict) -> str:
@@ -623,6 +719,9 @@ def _summary_markdown(summary: dict) -> str:
              "",
              "| frequency | value | unknowns | method | formulation | seconds |",
              "|---|---|---|---|---|---|"]
+    label = (summary.get("result") or {}).get("label")
+    if label:
+        lines.insert(8, f"- label: {label}")
     for name, value, point in summary["rows"]:
         lines.append(f"| {name} | {value} | {point.get('unknowns') or 'n/a'} | "
                      f"{point.get('method') or 'n/a'} | "
@@ -631,9 +730,14 @@ def _summary_markdown(summary: dict) -> str:
     return "\n".join(lines)
 
 
-def collect(case: str, out_dir, *, env=None, diagnostic: bool = False) -> tuple[int, str]:
+def collect(case: str, out_dir, *, env=None, diagnostic: bool = False,
+            state: str | None = None) -> tuple[int, str]:
     """Read every point of one case; write the summary, or refuse with the reason."""
     env = dict(os.environ if env is None else env)
+    if case == MOUTH_CASE and not mouth_ground_allowed(diagnostic, state=state):
+        return 2, ("collect: mouth-ground is a diagnostic, and the oracle record is not "
+                   "BEM_VALIDATED; pass --diagnostic, and every number carries "
+                   "\"3-D BEM, not validated, diagnostic\".")
     try:
         points = _checked_points(out_dir, case)
         verdict, result, rows = JUDGE[case](case, points)
@@ -844,12 +948,18 @@ def _recent(gh) -> list[dict]:
 
 
 def remote(case: str, *, ref: str | None = None, diagnostic: bool = False, gh=None,
-           env=None, out_dir: Path | None = None, sleep=time.sleep) -> int:
+           env=None, out_dir: Path | None = None, sleep=time.sleep,
+           state: str | None = None) -> int:
     """Dispatch one case from the ref under measure, watch it, download its summary."""
     env = dict(os.environ if env is None else env)
     if case not in CASES:
         print(f"remote: unknown case {case!r}; choose one of " + ", ".join(CASES),
               file=sys.stderr)
+        return 2
+    if case == MOUTH_CASE and not mouth_ground_allowed(diagnostic, state=state):
+        print("remote: mouth-ground is a diagnostic and the oracle record is not "
+              "BEM_VALIDATED.  Pass --diagnostic; the run and every number are then "
+              "labelled \"3-D BEM, not validated, diagnostic\".", file=sys.stderr)
         return 2
     if case in RECORD_CASES and (ref or "main") != "main" and not diagnostic:
         print(f"remote: {case} is a record case and {ref} is not main.  This repository "

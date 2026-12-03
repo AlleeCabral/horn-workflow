@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from hornflow import build, config                                            # noqa: E402
 from hornflow.app import view as V                                            # noqa: E402
 from hornflow.architecture.front_loaded import build_master                   # noqa: E402
-from hornflow.manufacturing.portable import report                            # noqa: E402
+from hornflow.manufacturing.portable import mouth_ground, report             # noqa: E402
 from test_workflow_ui import _dom, _render, _skip_without_browser              # noqa: E402
 
 PARAMS = config.load(ROOT / "params" / "horn_jbl_1200b.yaml")
@@ -122,5 +122,8 @@ def test_results_tab_shows_the_portable_section(tmp_path):
     assert "sizes and masses: estimate; mouth SPL: 1-D model" in dom
     assert "free space" in dom and "on the ground" in dom
     assert "ripple 60-200 (dB)" in dom
+    assert "3-D mouth check" in dom
+    assert mouth_ground.LABEL in dom
+    assert 'data-mouth-3d="label"' in dom
     for row in block["pieces"]:
         assert row["name"] in dom

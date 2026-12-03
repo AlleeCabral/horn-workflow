@@ -1,0 +1,138 @@
+"""The 3-D mouth check is a diagnostic, and every number says so (HORN-180).
+
+The case asks the 3-D solver what a smaller mouth costs on the ground.  It is not a
+gate: it runs when the oracle record is validated or when the run is labelled
+`--diagnostic`, and every number it writes carries "3-D BEM, not validated,
+diagnostic" so it cannot be read as a validated result.
+
+Run:  python3 -m pytest tests/test_mouth_ground.py -q
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools" / "events"))
+
+import bem_job                                                            # noqa: E402
+from hornflow.manufacturing.portable import mouth_ground                   # noqa: E402
+from hornflow.physics import oracles                                       # noqa: E402
+
+
+def test_mouth_ground_without_validation_needs_diagnostic(capsys):
+    """Unvalidated and unlabelled refuses; the flag or a validated record runs it."""
+    assert not bem_job.mouth_ground_allowed(False, state=oracles.UNVALIDATED_STATE)
+    assert bem_job.mouth_ground_allowed(True, state=oracles.UNVALIDATED_STATE)
+    assert bem_job.mouth_ground_allowed(False, state=oracles.VALIDATED_STATE)
+
+    calls = []
+
+    def gh(args):
+        calls.append(args)
+        return 0, "", ""
+
+    code = bem_job.remote("mouth-ground", state=oracles.UNVALIDATED_STATE, gh=gh)
+    assert code == 2 and not calls, calls
+    assert "diagnostic" in capsys.readouterr().err
+
+
+def _walk(node, seen):
+    if isinstance(node, dict):
+        if "value" in node:
+            seen.append(node)
+        for value in node.values():
+            _walk(value, seen)
+    elif isinstance(node, (list, tuple)):
+        for value in node:
+            _walk(value, seen)
+
+
+def test_diagnostic_label_on_every_mouth_number(tmp_path):
+    """No mouth number can be read without the diagnostic label, the block included."""
+    table = mouth_ground.table({1.60: (101.25, 6.5), 0.90: (99.75, 7.25)})
+    assert table["label"] == mouth_ground.LABEL
+    assert table["delta_090_minus_160_db"]["value"] == -1.5
+    assert table["delta_ripple_090_minus_160_db"]["value"] == 0.75
+
+    seen = []
+    _walk(table, seen)
+    assert len(seen) == 6                # two sizes x two numbers, and two differences
+    for number in seen:
+        assert number["label"] == mouth_ground.LABEL, number
+    for row in table["sizes"]:
+        assert row["label"] == mouth_ground.LABEL, row
+
+    block = mouth_ground.block()
+    assert block["label"] == mouth_ground.LABEL
+    assert block["run"] == mouth_ground.RUN
+    seen = []
+    _walk(block, seen)
+    assert seen and all(number["label"] == mouth_ground.LABEL for number in seen)
+
+
+def _write_point(out, frequency, spl_160, spl_090):
+    record = {"case": "mouth-ground", "frequency": round(float(frequency), 3),
+              "z_re": None, "z_im": None, "p_re": None, "p_im": None,
+              "unknowns": 1600, "method": "dense LU", "seconds": 20.0,
+              "measured_sha": "c0ffee00" + "a" * 32,
+              "spl_160": spl_160, "spl_090": spl_090,
+              "elements_160": 1600, "elements_090": 1500, "diagnostic": True}
+    target = Path(out) / "mouth-ground" / f"{float(frequency):.3f}.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(record), encoding="utf-8")
+
+
+def test_collect_labels_every_mouth_number(tmp_path):
+    """The summary and its markdown carry the label, and the difference is 0.90 - 1.60."""
+    frequencies = bem_job.case_frequencies("mouth-ground")
+    for index, frequency in enumerate(frequencies):
+        _write_point(tmp_path, frequency, 100.0 + 2.0 * (index % 3),
+                     99.0 + 3.0 * (index % 2))
+    assert bem_job.main("collect", tmp_path, case="mouth-ground", env={},
+                        diagnostic=True) == 0
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["diagnostic"] is True
+    assert summary["verdict"] == "diagnostic"
+    assert summary["result"]["label"] == mouth_ground.LABEL
+    assert [row["area_m2"] for row in summary["result"]["sizes"]] == [1.6, 0.9]
+    seen = []
+    _walk(summary["result"], seen)
+    assert len(seen) == 6
+    assert all(number["label"] == mouth_ground.LABEL for number in seen)
+    expected = (summary["result"]["sizes"][1]["mean_db_60_200"]["value"]
+                - summary["result"]["sizes"][0]["mean_db_60_200"]["value"])
+    assert summary["result"]["delta_090_minus_160_db"]["value"] == pytest.approx(expected)
+    markdown = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert f"- label: {mouth_ground.LABEL}" in markdown
+
+
+def test_the_case_is_sixteen_log_spaced_points_from_50_to_200():
+    frequencies = bem_job.case_frequencies("mouth-ground")
+    assert len(frequencies) == 16
+    assert frequencies[0] == 50.0 and frequencies[-1] == 200.0
+    ratios = [b / a for a, b in zip(frequencies, frequencies[1:])]
+    assert max(ratios) - min(ratios) < 1e-3
+    assert "mouth-ground" in bem_job.CASES
+    assert "mouth-ground" in bem_job.DIAGNOSTIC_CASES
+    assert "mouth-ground" not in bem_job.RECORD_CASES
+    assert "mouth-ground" in bem_job.POINT_TABLE and "mouth-ground" in bem_job.JUDGE
+
+
+def test_the_portable_block_carries_the_three_d_mouth_table():
+    from hornflow import config
+    from hornflow.architecture.front_loaded import build_master
+    from hornflow.manufacturing.portable import report
+
+    params = config.load(ROOT / "params" / "horn_jbl_1200b.yaml")
+    _design, master = build_master(params, "folded_horn")
+    block = report.portable_block(params, master)["mouth_3d"]
+    assert block["label"] == mouth_ground.LABEL
+    assert [row["area_m2"] for row in block["sizes"]] == [1.6, 0.9]
+    assert block["delta_090_minus_160_db"]["label"] == mouth_ground.LABEL
+
