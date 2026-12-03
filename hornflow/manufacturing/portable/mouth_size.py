@@ -1,0 +1,73 @@
+"""What a smaller mouth costs, on a copy of the brief (D14).
+
+The brief's fixed flare: `params/horn_jbl_1200b.yaml` sets `target.fc = 62`.
+`hornflow/theory.py:359` uses that value whenever it is set, and
+`Design.__post_init__` (`hornflow/theory.py:77`) then overwrites the mouth radius
+from the flare; the length check at `hornflow/theory.py:413` only warns.  With the
+brief's fc, a smaller mouth and the same length would keep the old flare.  This
+module passes a copy with `target.fc = None`, so the flare follows from throat,
+mouth and length, and the brief itself is never changed.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, replace
+
+import numpy as np
+
+from ... import response
+from ...physics.oracles import ONE_D_NOTE
+
+FREQUENCIES_HZ = (60.0, 65.0, 80.0, 100.0, 150.0)
+
+
+@dataclass
+class MouthOption:
+    """One mouth size: its geometry, its flare and its 1-D sound cost."""
+
+    area_m2: float
+    width_m: float
+    height_m: float
+    flare_fc_hz: float
+    spl_db: dict
+    mean_db_60_200: float
+    mean_db_60_70: float
+    delta_db_vs_brief: float = 0.0
+    evidence: str = "ONE_D_SIMULATION"
+    note: str = ONE_D_NOTE
+
+
+def _spl_at(result, frequency: float) -> float:
+    return float(np.interp(math.log10(frequency), np.log10(result.f), result.spl))
+
+
+def mouth_options(params, areas=(1.6, 1.2, 0.9)) -> list:
+    """The 1.60, 1.20 and 0.90 m2 mouths with the flare and SPL each produces."""
+    if params.horn is None or params.target is None:
+        raise ValueError("mouth options need a horn and a target")
+    if params.horn.length is None:
+        raise ValueError("mouth options need horn.length set: the flare follows "
+                         "from throat, mouth and length")
+    options = []
+    for area in areas:
+        horn = replace(params.horn, mouth_area=float(area), mouth_radius=None)
+        target = replace(params.target, fc=None)
+        result = response.simulate(replace(params, horn=horn, target=target))
+        if params.horn.mouth_shape == "rectangular":
+            aspect = float(params.horn.mouth_aspect)
+            width = math.sqrt(float(area) * aspect)
+            height = math.sqrt(float(area) / aspect)
+        else:
+            width = height = 2.0 * math.sqrt(float(area) / math.pi)
+        options.append(MouthOption(
+            area_m2=float(area), width_m=width, height_m=height,
+            flare_fc_hz=float(result.design.fc),
+            spl_db={float(f): _spl_at(result, f) for f in FREQUENCIES_HZ},
+            mean_db_60_200=float(result.band_spl(60.0, 200.0)),
+            mean_db_60_70=float(result.band_spl(60.0, 70.0))))
+    brief_area = float(params.horn.mouth_area or options[0].area_m2)
+    brief = min(options, key=lambda option: abs(option.area_m2 - brief_area))
+    for option in options:
+        option.delta_db_vs_brief = option.mean_db_60_200 - brief.mean_db_60_200
+    return options
