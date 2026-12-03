@@ -305,6 +305,7 @@ details.tb summary { cursor: pointer; color: var(--muted); }
 .chart-line { stroke-width: 1.6; }
 .chart-line.model { stroke: var(--model); }
 .chart-line.highpass { stroke: var(--ok); }
+.chart-line.measured { stroke: var(--ok); }
 .chart-line.dashed { stroke-dasharray: 4 3; }
 .chart-line.ghost { stroke: var(--ghost); stroke-dasharray: 4 3; }
 .chart-hline.xmax { stroke: var(--bad); stroke-dasharray: 6 4; }
@@ -344,6 +345,8 @@ details.tb summary { cursor: pointer; color: var(--muted); }
 .chart-legend .legend-swatch { width: 16px; height: 3px; display: inline-block;
                                background: var(--model); border-radius: 2px; }
 .chart-legend .legend-swatch.ghost { background: var(--ghost); }
+.chart-legend .legend-swatch.model { background: var(--model); }
+.chart-legend .legend-swatch.measured { background: var(--ok); }
 .chart-legend .legend-swatch.band { height: 10px; background: var(--accent-band); }
 .bench-changes-list { margin: 0; padding-left: 18px; display: flex;
                       flex-direction: column; gap: 6px; }

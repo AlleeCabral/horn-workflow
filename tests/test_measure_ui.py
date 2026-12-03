@@ -1,0 +1,88 @@
+"""Import a measurement and show it against the model (Phase 5, Task 5).
+
+Run:  python3 -m pytest tests/test_measure_ui.py -q
+"""
+
+from __future__ import annotations
+
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from hornflow.app.actions import ApiError, AppActions                       # noqa: E402
+from test_workflow_ui import _dom, _render, _skip_without_browser            # noqa: E402
+
+REW_TEXT = (ROOT / "tests" / "fixtures" / "measure" / "rew_spl.txt").read_text(
+    encoding="utf-8")
+
+
+def _actions(run_dir):
+    project = run_dir.parent.parent
+    if not (project / "params").is_dir():
+        shutil.copytree(ROOT / "params", project / "params")
+    return AppActions(project, run_root=run_dir.parent.name,
+                      run_dir=run_dir, author="tester")
+
+
+def _import(actions, run_dir):
+    return actions.measurement_import(
+        run_id=run_dir.name, text=REW_TEXT, source_name="rew_spl.txt",
+        distance_m=2.0, drive_vrms=2.83, on_ground=True)
+
+
+def test_import_panel_refuses_without_distance(run_copy):
+    actions = _actions(run_copy)
+
+    with pytest.raises(ApiError) as info:
+        actions.measurement_import(run_id=run_copy.name, text=REW_TEXT,
+                                   source_name="measurement.txt",
+                                   distance_m=None, drive_vrms=2.83,
+                                   on_ground=True)
+
+    assert "distance" in info.value.message.lower()
+
+
+def test_import_returns_and_stores_the_measurement(run_copy):
+    actions = _actions(run_copy)
+
+    out = _import(actions, run_copy)
+
+    block = out["measurement"]
+    assert block["label"] == "MEASURED"
+    assert block["third_octave"]
+    assert block["rules"] and block["warnings"]
+    assert actions.view()["measurement"]["source_name"] == "rew_spl.txt"
+
+
+def test_overlay_is_labelled_measured(tmp_path, run_copy):
+    _skip_without_browser()
+    actions = _actions(run_copy)
+    _import(actions, run_copy)
+
+    dom = _dom(_render(tmp_path, actions.view()), tab="results")
+
+    assert 'data-measured="overlay"' in dom
+    assert "MEASURED" in dom
+    assert 'data-import="panel"' in dom
+    for field in ("measurement_file", "measurement_distance",
+                  "measurement_drive", "measurement_ground"):
+        assert f'name="{field}"' in dom
+
+
+def test_results_tab_shows_the_comparison_table(tmp_path, run_copy):
+    _skip_without_browser()
+    actions = _actions(run_copy)
+    _import(actions, run_copy)
+
+    dom = _dom(_render(tmp_path, actions.view()), tab="results")
+
+    assert "Measured against modelled" in dom
+    assert "third octave" in dom
+    assert "rule:" in dom
+    assert "warning:" in dom

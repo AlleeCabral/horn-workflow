@@ -642,6 +642,92 @@ class AppActions:
         return self._save_definition(run_dir, state,
                                      {"fold.path_spec": spec.to_dict()})
 
+    # ------------------------------------------------------------ measurement
+    def measurement_import(self, *, run_id=None, text=None, source_name=None,
+                           distance_m=None, drive_vrms=None,
+                           on_ground=None) -> dict:
+        """Read one REW export, align it and store it against the run."""
+        import math
+        from dataclasses import replace
+
+        import numpy as np
+
+        from .. import response, theory
+        from ..io.state_store import run_params
+        from ..measure import align, compare, rew
+
+        run_dir = self._require_run(
+            run_id or (self.run_dir.name if self.run_dir else None))
+        if text is None or not str(text).strip():
+            raise ApiError("measurement_required", "choose a REW text export",
+                           status=400)
+        if distance_m is None:
+            raise ApiError("distance_required",
+                           "give the measurement distance in metres",
+                           status=400, field="distance_m")
+        if drive_vrms is None:
+            raise ApiError("drive_required",
+                           "give the measurement drive in V rms",
+                           status=400, field="drive_vrms")
+        if on_ground is None:
+            raise ApiError("ground_required",
+                           "say whether the measurement was on the ground",
+                           status=400, field="on_ground")
+        name = Path(str(source_name or "measurement.txt")).name or "measurement.txt"
+        folder = Path(run_dir) / "measurements"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = safe_under(folder, name)
+        path.write_text(str(text), encoding="utf-8")
+        measurement = rew.read_rew_txt(path, distance_m=float(distance_m),
+                                       drive_vrms=float(drive_vrms),
+                                       on_ground=bool(on_ground))
+        state = load_state_file(Path(run_dir) / "state.json")
+        params = run_params(Path(run_dir), state)
+        design = theory.solve_design(params.horn, params.target,
+                                     c=params.simulation.c,
+                                     rho=params.simulation.rho)
+        diagonal = math.hypot(design.mouth_width, design.mouth_height)
+        curves = self.view().get("curves") or {}
+        model_vrms = float(curves.get("drive_vrms") or params.simulation.voltage)
+        model_distance = float(curves.get("distance_m")
+                               or params.simulation.observation_distance)
+        gain = 20.0 * math.log10(model_vrms / float(params.simulation.voltage))
+        free = response.simulate(replace(
+            params, simulation=replace(params.simulation, half_space=False)))
+        ground = response.simulate(replace(
+            params, simulation=replace(params.simulation, half_space=True)))
+        model_curves = {
+            "free": {"f_hz": free.f, "spl_db": free.spl + gain},
+            "ground": {"f_hz": ground.f, "spl_db": ground.spl + gain},
+        }
+        aligned = align.align(measurement, model_distance, model_vrms, diagonal)
+        comparison = compare.compare(aligned, model_curves)
+        model_f = np.asarray(curves.get("f_hz") or free.f, dtype=float)
+        overlay = np.interp(np.log10(model_f), np.log10(aligned.freq_hz),
+                            aligned.spl_db)
+        block = {
+            "source_name": measurement.source_name,
+            "on_ground": bool(on_ground),
+            "distance_m": float(distance_m), "drive_vrms": float(drive_vrms),
+            "model_distance_m": model_distance, "model_vrms": model_vrms,
+            "label": comparison.label,
+            "f_hz": [float(value) for value in model_f],
+            "spl_db": [float(value) for value in overlay],
+            "deviation_db": [float(value) for value in comparison.deviation_db],
+            "third_octave": comparison.third_octave,
+            "worst_db": comparison.worst_db, "worst_hz": comparison.worst_hz,
+            "rules": comparison.rules, "warnings": comparison.warnings,
+            "three_d": comparison.three_d,
+        }
+        entry = compare.store_comparison(Path(run_dir), comparison)
+
+        def apply(st):
+            st.extra["measurement"] = block
+            return block
+
+        update_state(Path(run_dir) / "state.json", apply)
+        return {"ok": True, "measurement": block, "diary": entry}
+
     # ----------------------------------------------------------------- diary
     def diary(self) -> dict:
         """The Design Diary: every run, and the newest completed run's card."""
