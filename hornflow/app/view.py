@@ -1225,6 +1225,32 @@ def _diary_block(run_dir, run_rec) -> dict:
             "current": card if (card or {}).get("run_id") == want else None}
 
 
+def sound_view(acoustics, ground, field, event) -> dict:
+    """The Sound tab's cards, in the mockup's order, with the empty sentences (T6).
+
+    A region the run does not carry is not a blank: it says what it is and what
+    produces it, in the model's words, so the page never invents a number.
+    """
+    def region(key, title, available, empty, what):
+        return {"key": key, "title": title, "available": bool(available),
+                "empty": empty, "produces": what}
+    return {"regions": [
+        region("acoustics", "The 1-D label", (acoustics or {}).get("label"),
+               "Not run yet: the label comes from the 1-D model.",
+               "Run the fold stage."),
+        region("ground", "Ground against free-standing",
+               (ground or {}).get("available"),
+               "Not run yet: the 3-D ground comparison is written by the 3-D check.",
+               "Run the headless 3-D check (about 2 minutes)."),
+        region("field", "The field from above", (field or {}).get("available"),
+               "Not run yet: the field map is written by the 3-D stage.",
+               "Run the headless 3-D stage."),
+        region("event", "At the event", (event or {}).get("available"),
+               "Not run yet: the event figures read the 3-D field map.",
+               "Run the headless 3-D stage."),
+    ]}
+
+
 def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
                runs_available=None, host: str = "static", logs=None,
                include_diary: bool = True) -> dict:
@@ -1335,6 +1361,8 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "ground": ground_view(s),
         "field": field_view(s),
         "event": event_view(s),
+        "sound": sound_view(acoustics_view(s), ground_view(s), field_view(s),
+                            event_view(s)),
         "diary": diary,
         "tables": _tables(s),
         "artifacts": _artifacts(run_dir),
