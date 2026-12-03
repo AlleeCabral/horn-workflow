@@ -1,0 +1,5 @@
+* REW impedance
+Frequency(Hz) Impedance(ohms) Phase(degrees)
+20 3.2 -10
+50 4.1 -5
+100 5.0 0

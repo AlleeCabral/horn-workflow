@@ -1,0 +1,5 @@
+* REW export with a decimal comma
+Frequency(Hz); SPL(dB); Phase(degrees)
+20,0;85,1;-12,3
+50,0;95,1;-5,0
+100,0;105,1;0,0
