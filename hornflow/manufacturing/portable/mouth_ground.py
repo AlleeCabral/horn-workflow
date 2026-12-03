@@ -25,6 +25,17 @@ RUN = 47150587075
 COMMIT = "728365859e4751608257627b8ef2b4e4a12914ea"
 NUMBERS = {1.60: (107.39, 18.24), 1.20: (106.88, 6.89), 0.90: (101.90, 14.72)}
 
+# The 3-D ground level at every frequency the case solved, per mouth, from run
+# 47150587075 (T8, HORN-189): the Build card draws these and reads the low
+# limit and the deepest dip from them, so the page computes nothing.
+CURVES_HZ = [50.0, 52.287, 54.678, 57.179, 59.794, 62.528, 65.388, 68.378, 71.506, 74.776, 78.196, 81.772, 85.512, 89.422, 93.512, 97.789, 102.261, 106.938, 111.829, 116.943, 122.291, 127.884, 133.733, 139.849, 146.245, 152.933, 159.928, 167.242, 174.89, 182.889, 191.253, 200.0]
+
+CURVES = {
+    1.60: [110.368, 111.651, 112.923, 114.132, 115.181, 115.904, 116.034, 114.824, 110.68, 114.224, 114.11, 113.223, 112.188, 111.129, 110.086, 109.075, 108.103, 107.172, 106.285, 105.445, 104.658, 103.929, 103.271, 102.699, 102.243, 101.955, 101.924, 102.306, 103.362, 97.793, 103.245, 103.722],
+    1.20: [96.195, 97.426, 98.695, 100.007, 101.369, 102.783, 104.25, 105.751, 107.234, 108.572, 109.543, 109.674, 109.606, 109.484, 108.851, 108.175, 107.578, 107.108, 106.781, 106.595, 106.534, 106.57, 106.658, 106.736, 106.731, 106.662, 106.611, 106.397, 106.038, 105.57, 104.978, 104.244],
+    0.90: [88.666, 89.515, 90.365, 91.218, 92.072, 92.931, 93.798, 94.675, 95.568, 96.483, 97.426, 98.403, 99.422, 100.485, 101.593, 102.738, 103.896, 105.023, 106.038, 106.818, 107.227, 107.517, 107.647, 107.429, 106.993, 106.367, 105.472, 104.148, 102.363, 101.525, 101.194, 98.232],
+}
+
 
 def labelled(value) -> dict:
     """One mouth number: its value, its unit and the label it can never drop."""
@@ -80,6 +91,29 @@ def table(numbers: dict) -> dict:
             ripple_difference(1.20, 1.60))
     return table_numbers
 
+
+
+def curve_summary(frequencies, levels, *, tolerance_db: float = 6.0) -> dict:
+    """The low limit and the deepest dip of one 3-D curve, measured not modelled.
+
+    The low limit is the lowest frequency whose level is within ``tolerance_db``
+    of the band mean (None when the curve never reaches it).  The deepest dip is
+    the lowest level in the whole curve and how far it sits below the band mean,
+    which is what tells one ground-reflection notch apart from ripple across the
+    band (HORN-184).
+    """
+    pairs = [(float(f), float(v)) for f, v in zip(frequencies, levels)
+             if v is not None]
+    band = [(f, v) for f, v in pairs if BAND_HZ[0] <= f <= BAND_HZ[1]]
+    if not band:
+        return {"mean_db": None, "low_limit_hz": None, "dip_hz": None,
+                "dip_db": None, "dip_depth_db": None}
+    mean = sum(v for _f, v in band) / len(band)
+    low = next((f for f, v in sorted(pairs) if v >= mean - tolerance_db), None)
+    dip_f, dip_v = min(band, key=lambda pair: pair[1])
+    return {"mean_db": round(mean, 2), "low_limit_hz": low,
+            "dip_hz": dip_f, "dip_db": round(dip_v, 2),
+            "dip_depth_db": round(mean - dip_v, 2)}
 
 
 def block() -> dict:

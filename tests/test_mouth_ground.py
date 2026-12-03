@@ -199,3 +199,36 @@ def test_the_judge_refuses_a_mouth_that_is_missing_from_a_point():
 
     with pytest.raises(bem_job.Refused):
         bem_job.JUDGE["mouth-ground"]("mouth-ground", points)
+
+# ---------------------------------------------------------------------------
+#  the Build card's mouth decision (T3, HORN-184)
+# ---------------------------------------------------------------------------
+def test_the_recorded_curves_carry_32_points_for_three_mouths():
+    assert len(mouth_ground.CURVES_HZ) == 32
+    assert mouth_ground.CURVES_HZ[0] == 50.0 and mouth_ground.CURVES_HZ[-1] == 200.0
+    assert sorted(mouth_ground.CURVES) == [0.9, 1.2, 1.6]
+    for area, levels in mouth_ground.CURVES.items():
+        assert len(levels) == 32, area
+        assert all(isinstance(v, float) for v in levels), area
+
+
+def test_the_low_limit_is_the_first_frequency_within_six_db_of_the_mean():
+    frequencies = [50.0, 60.0, 80.0, 100.0, 120.0, 150.0, 200.0]
+    levels = [90.0, 92.0, 97.0, 100.0, 90.0, 100.0, 98.0]
+
+    summary = mouth_ground.curve_summary(frequencies, levels)
+
+    # band 60 to 200: 92, 97, 100, 90, 100, 98 means 96.17
+    assert summary["mean_db"] == pytest.approx(96.17)
+    # 60 Hz is the first frequency within 6 dB of the mean (92 >= 90.17); 50 Hz is not
+    assert summary["low_limit_hz"] == 60.0
+    # the deepest dip is inside the band: 90 dB at 120 Hz, 6.17 dB under the mean
+    assert summary["dip_hz"] == 120.0
+    assert summary["dip_db"] == pytest.approx(90.0)
+    assert summary["dip_depth_db"] == pytest.approx(6.17)
+
+
+def test_a_curve_with_no_point_in_the_band_has_no_low_limit():
+    summary = mouth_ground.curve_summary([210.0, 220.0], [90.0, 92.0])
+    assert summary["low_limit_hz"] is None
+    assert summary["mean_db"] is None
