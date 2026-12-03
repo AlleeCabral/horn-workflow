@@ -4,6 +4,7 @@
     tools/task doctor [--fix]
     tools/task start HORN-<n> <type> <slug>
     tools/task ship
+    tools/task status
     tools/task ci-log <pr>
     tools/task land --batch <pr> [<pr> ...]
     tools/task remote <case> [--ref R]
@@ -484,6 +485,36 @@ def ship_checks(here: Path) -> tuple[bool, str]:
     return tests.returncode == 0, "\n".join(lines)
 
 
+def start_ci_watch(here: Path, number: str) -> Path:
+    """Write pending now, then let one detached watcher own the status file."""
+    status = primary_root() / ".superpowers" / "ci" / f"{number}.status"
+    status.parent.mkdir(parents=True, exist_ok=True)
+    status.write_text("pending\n", encoding="utf-8")
+    script = Path(__file__).resolve().parent / "events" / "ci_watch.py"
+    env = dict(os.environ)
+    env["HORNFLOW_CI_STATUS"] = str(status)
+    subprocess.Popen([sys.executable, str(script), str(number)], cwd=str(here),
+                     env=env, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    return status
+
+
+def cmd_status(_args: list[str]) -> int:
+    """Every open pull request's last watcher line, in one call."""
+    waiting = open_prs()
+    if not waiting:
+        say("status: no open pull requests")
+        return 0
+    root = primary_root() / ".superpowers" / "ci"
+    for pr in sorted(waiting, key=lambda item: int(item["number"])):
+        number = str(pr["number"])
+        path = root / f"{number}.status"
+        text = (path.read_text(encoding="utf-8").strip() if path.is_file()
+                else "pending (no watcher)")
+        say(f"#{number} {text}")
+    return 0
+
+
 def cmd_ship(_args: list[str]) -> int:
     here = repo_root()
     common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=here)
@@ -529,7 +560,12 @@ def cmd_ship(_args: list[str]) -> int:
         refuse(f"ship: gh pr failed: "
                f"{(opened.stderr or opened.stdout).strip()[:400]}")
     # In Review is the workflow's call now: pull_request.opened drives jira.yml.
+    if not existing:
+        number = url.rstrip("/").rsplit("/", 1)[-1] if url else ""
     say(url)
+    if number:
+        start_ci_watch(here, number)
+        say(f"ship: watcher started for #{number}")
     return 0
 
 
@@ -858,6 +894,8 @@ def main(argv: list[str]) -> int:
         return cmd_start(rest)
     if command == "ship":
         return cmd_ship(rest)
+    if command == "status":
+        return cmd_status(rest)
     if command == "ci-log":
         return cmd_ci_log(rest)
     if command == "land":

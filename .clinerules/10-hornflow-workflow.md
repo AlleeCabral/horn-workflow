@@ -51,6 +51,13 @@ Three layers, no duplicates:
 - Then work the next step that does not depend on it, and read `tail -3 /tmp/hfl/watch_<id>.log` between steps: `EXIT 0` is green, any other EXIT is `tools/task ci-log <pr>`. Never send the same poll twice in a row.
 - Python 3.12 only (decision D13): `.venv/bin/python3`, never the system interpreter.
   Reports are at most 10 lines.
+- WSL has 6 GB: no BEM solve, no revert proof and no pytest -n on the laptop; local pytest
+  only for edited files, prefixed with OMP_NUM_THREADS=2 NUMBA_NUM_THREADS=2
+  OPENBLAS_NUM_THREADS=2, one process at a time.
+- Never write green, pass or validated before the result line exists.
+- No ' - ' used as a dash either.
+- After ship, start the next task. Read CI only with tools/task status, at land or when a
+  later task needs the result.
 - The guard enforces what used to be prose (`tools/events/agent_guard.py`): the raw
   forms of the commands this tool owns, a full suite in the foreground and the third
   identical command in a row are blocked, each with the fix in the message.
