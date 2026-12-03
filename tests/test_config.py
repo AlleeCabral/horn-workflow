@@ -131,6 +131,40 @@ def test_both_example_definitions_load():
         config.load(path)                        # no error = accepted
 
 
+def test_portable_fields_have_their_defaults(tmp_path):
+    p = _copy_def(tmp_path, lambda d: None)
+
+    params = config.load(p)
+
+    assert params.portable.variant == "ls"
+    assert params.portable.split_mm == pytest.approx(1499.0 / 2.0)
+    assert params.manufacturing.panel_material == "polycarbonate_uv"
+    assert params.manufacturing.panel_thickness_mm == 5.0
+
+
+def test_portable_and_panel_values_load(tmp_path):
+    def edit(raw):
+        raw["portable"] = {"variant": "flat-sheets", "split_mm": 900}
+        raw["manufacturing"] = {"panel_material": "birch_ply",
+                                "panel_thickness_mm": 6}
+
+    params = config.load(_copy_def(tmp_path, edit))
+
+    assert params.portable.variant == "flat-sheets"
+    assert params.portable.split_mm == 900.0
+    assert params.manufacturing.panel_material == "birch_ply"
+    assert params.manufacturing.panel_thickness_mm == 6.0
+
+
+def test_an_unknown_portable_variant_is_refused(tmp_path):
+    p = _copy_def(tmp_path, _set("portable.variant", "triangles"))
+
+    with pytest.raises(ConfigError) as info:
+        config.load(p)
+
+    assert "portable.variant" in str(info.value)
+
+
 # ---------------------------------------------------------------------- the CLI
 def test_cli_bad_yaml_leaves_no_run_dir(tmp_path, capsys):
     bad = tmp_path / "bad.yaml"

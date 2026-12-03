@@ -356,6 +356,35 @@ class Output:
 
 
 @dataclass
+class Portable:
+    """The portable build (D14): which mouth variant, and where the throat ends."""
+
+    variant: str = "ls"
+    split_mm: float | None = None    # None = half the horn length
+
+    def __post_init__(self) -> None:
+        if self.variant not in ("ls", "flat-sheets"):
+            raise ValueError("portable.variant must be 'ls' or 'flat-sheets'")
+        if self.split_mm is not None and self.split_mm <= 0.0:
+            raise ValueError("portable.split_mm must be > 0")
+
+
+@dataclass
+class Manufacturing:
+    """Sheet panel material and thickness for the flat-pack mouth (D14)."""
+
+    panel_material: str = "polycarbonate_uv"
+    panel_thickness_mm: float = 5.0
+
+    def __post_init__(self) -> None:
+        if self.panel_material not in ("polycarbonate_uv", "birch_ply"):
+            raise ValueError("manufacturing.panel_material must be "
+                             "'polycarbonate_uv' or 'birch_ply'")
+        if self.panel_thickness_mm <= 0.0:
+            raise ValueError("manufacturing.panel_thickness_mm must be > 0")
+
+
+@dataclass
 class Params:
     meta: dict = field(default_factory=dict)
     target: Target | None = None
@@ -365,6 +394,8 @@ class Params:
     ath: AthConfig = field(default_factory=AthConfig)
     environment: Environment = field(default_factory=Environment)
     output: Output = field(default_factory=Output)
+    portable: Portable = field(default_factory=Portable)
+    manufacturing: Manufacturing = field(default_factory=Manufacturing)
     source_path: Path | None = None
     raw: dict = field(default_factory=dict)
 
@@ -645,8 +676,24 @@ def build(raw: dict, source_path=None, *, snapshot: bool = False) -> Params:
         report_md=_bool(_get(o, "report_md", "output", True), "output.report_md"),
     )
 
+    p = raw.get("portable", {}) or {}
+    split = p.get("split_mm")
+    if split is None and horn.length is not None:
+        split = 0.5 * horn.length * 1e3          # half the horn length [mm]
+    portable = Portable(
+        variant=str(_get(p, "variant", "portable", "ls")),
+        split_mm=None if split is None else float(split),
+    )
+    mfg = raw.get("manufacturing", {}) or {}
+    manufacturing = Manufacturing(
+        panel_material=str(_get(mfg, "panel_material", "manufacturing",
+                                "polycarbonate_uv")),
+        panel_thickness_mm=float(_get(mfg, "panel_thickness_mm", "manufacturing", 5.0)),
+    )
+
     return Params(meta=dict(raw.get("meta", {}) or {}), target=target, horn=horn,
                   driver=_build_driver(d), simulation=sim, ath=ath, environment=env,
-                  output=out, source_path=source_path, raw=raw)
+                  output=out, portable=portable, manufacturing=manufacturing,
+                  source_path=source_path, raw=raw)
 
 

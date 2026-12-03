@@ -62,6 +62,10 @@ KNOWN_KEYS: dict[str, set[str]] = {
     # A saved bend path: the legs and arcs the owner drew in the viewer, as
     # `fold.path_spec` (Phase 2 Task 2.5).  Strict, like every other block.
     "fold": {"path_spec"},
+    # The portable build (Phase 4, D14): the mouth variant and where the
+    # printed throat ends; the sheet material and its thickness.
+    "portable": {"variant", "split_mm"},
+    "manufacturing": {"panel_material", "panel_thickness_mm"},
 }
 
 # top level sections; "brief" is written by the app and "sweep" holds parameter
@@ -90,6 +94,13 @@ POSITIVE = {
     "ath.mesh.interface_resolution", "ath.mesh.quadrants",
     "ath.abec.f1", "ath.abec.f2", "ath.abec.num_frequencies",
     "ath.abec.mesh_frequency",
+    "portable.split_mm", "manufacturing.panel_thickness_mm",
+}
+
+# closed string enums (a typo must be refused, not defaulted)
+ENUMS: dict[str, set[str]] = {
+    "portable.variant": {"ls", "flat-sheets"},
+    "manufacturing.panel_material": {"polycarbonate_uv", "birch_ply"},
 }
 
 # numbers that may be zero but not negative
@@ -158,7 +169,8 @@ def validate_raw(raw: dict) -> list[str]:
     errors = [_unknown("section", str(name), TOP_LEVEL)
               for name in raw if name not in TOP_LEVEL]
 
-    for section in ("target", "horn", "simulation", "environment", "output"):
+    for section in ("target", "horn", "simulation", "environment", "output",
+                    "portable", "manufacturing"):
         errors += _validate_block(section, raw.get(section))
 
     sim = raw.get("simulation")
@@ -203,6 +215,10 @@ def _validate_block(section: str, block) -> list[str]:
             continue
         if dotted in BOOLEAN_KEYS:
             errors += _check_bool(dotted, value)
+        elif dotted in ENUMS:
+            if value not in ENUMS[dotted]:
+                choices = ", ".join(sorted(ENUMS[dotted]))
+                errors.append(f"'{dotted}': must be one of {choices} (got {value!r})")
         elif dotted in NUMBER_KEYS:
             errors += _check_number(dotted, value)
         elif isinstance(value, (int, float)) and not isinstance(value, bool):
