@@ -129,8 +129,9 @@ does not solve it, and two things do:
 
 The solver is headless `bempp-cl` (`requirements-optional.txt`); when it is not
 installed the run records `skipped` with the install line, and no 3-D number is
-printed. Every 3-D figure carries the badge "3-D BEM, not validated" until HORN-142
-closes.
+printed. Every 3-D figure carries the badge `physics.oracles.badge()` gives it:
+"3-D BEM" once every exact oracle in ADR-0018's table passes on a commit behind the
+checkout, "3-D BEM, not validated" until then.
 
 ## How a design run works
 

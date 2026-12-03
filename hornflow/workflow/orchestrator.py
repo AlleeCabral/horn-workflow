@@ -486,6 +486,7 @@ class Pipeline:
                   "install": registry.INSTALL_HINT}
         if requested:
             from ..physics import field_map
+            from ..physics import oracles
 
             plan = field_map.stage_points(self.params, self.chosen_fold)
             cases, skipped, plan = self._solve_three_d(registry, plan)
@@ -493,6 +494,7 @@ class Pipeline:
                 record = skipped
             else:
                 ground = cases["ground"]
+                validation = oracles.record()
                 record = {"status": "passed", "solver": ground.solver,
                           "solver_version": ground.solver_version,
                           "fidelity": ground.fidelity,
@@ -503,7 +505,9 @@ class Pipeline:
                           "mesh_sha256": ground.mesh_sha256,
                           "n_elements": ground.n_elements,
                           "max_edge_over_lambda": ground.max_edge_over_lambda,
-                          "badge": "3-D BEM, not validated",
+                          "badge": oracles.badge(),
+                          "state": validation["state"],
+                          "validation": validation,
                           "cases": {name: self._run_summary(run)
                                     for name, run in cases.items()},
                           "comparison": self._ground_comparison(
@@ -580,13 +584,16 @@ class Pipeline:
     def _ground_comparison(self, free, ground) -> dict:
         """The difference of the two solves, and the -8.6 dB question left open.
 
-        HORN-142 keeps every 3-D number unvalidated, so this comparison decides
-        nothing: the 1-D against 3-D offset is recorded as a number with its
-        reason, never as a verdict.  The runner-up reading (that the image moves
-        the mic level by so little that the offset cannot be a placement effect)
-        is not drawn here either, for the same reason.
+        The badge is the oracle record's, so the comparison stops claiming
+        "unvalidated" the day the record holds.  Either way the 1-D against 3-D
+        offset is recorded as a number with its reason, never as a verdict: no
+        tolerance is set on it, so the runner-up reading (that the image moves the
+        mic level by so little that the offset cannot be a placement effect) is
+        not drawn here either.
         """
         import numpy as np
+
+        from ..physics import oracles
 
         f = np.asarray(ground.frequency_hz, dtype=float)
         z_db = 20.0 * np.log10(np.abs(ground.z_throat) / np.abs(free.z_throat))
@@ -601,6 +608,11 @@ class Pipeline:
             against = np.asarray(ground.spl_db, dtype=float) - want
             offset.update({"mean_db": round(float(np.mean(against)), 2),
                            "worst_db": round(float(np.max(np.abs(against))), 2)})
+            if oracles.state() == oracles.VALIDATED_STATE:
+                offset["reason"] = (f"the measured offset against the 1-D model is "
+                                    f"{offset['mean_db']:+.2f} dB mean and "
+                                    f"{offset['worst_db']:.2f} dB worst, and no tolerance "
+                                    f"is set on it")
         comparison = {
             "band_hz": [round(float(f[0]), 2), round(float(f[-1]), 2)],
             "n_frequencies": int(len(f)),
@@ -611,7 +623,7 @@ class Pipeline:
             "mean_spl_diff_db": round(float(np.mean(spl_db)), 2),
             "worst_spl_diff_db": round(float(np.max(np.abs(spl_db))), 2),
             "offset": offset,
-            "badge": "3-D BEM, not validated",
+            "badge": oracles.badge(),
         }
         self.state.log(Stage.THREE_DIMENSIONAL_VERIFICATION.value, "note",
                        text=_ground_note(comparison), actor="pipeline")

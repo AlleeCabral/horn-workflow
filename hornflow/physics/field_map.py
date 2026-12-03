@@ -6,8 +6,9 @@ solve per frequency answers every point (`SimulationRun.p_obs` already carries
 the field at any observation point), so the grid costs a fraction of a solve.
 
 The condition is D7's reference, the horn standing on the ground (the image
-mesh), and `case="free"` solves the body alone for the comparison.  Neither is
-validated while HORN-142 is open, and every number here carries the badge.
+mesh), and `case="free"` solves the body alone for the comparison.  The badge
+every number carries is the oracle record's (`physics.oracles`), never a word
+this module chooses.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import math
 import numpy as np
 
 from ..domain import orientation
+from . import oracles
 
 P_REF = 20.0e-6
 LEGEND_STOPS = 5              # colour stops in the key; the model owns them
@@ -183,7 +185,7 @@ def field_block(params, candidate, run, *, plan, case: str = "ground",
     return {
         "available": True,
         "case": case,
-        "badge": "3-D BEM, not validated",
+        "badge": oracles.badge(),
         "drive_v": drive_voltage(params),
         "conditions": condition_text(params, case=case, radius_m=points["radius_m"],
                                      plane="the mouth grid is on the mouth plane"),
@@ -405,7 +407,7 @@ def event_block(params, candidate, ground_run, free_run, *, plan,
             p = p.reshape(len(f), -1)
         off = int(points.get("offset", 0))
         if p.ndim != 2 or p.shape[0] <= int(row) or p.shape[1] < off + points["count"]:
-            return {"available": False, "badge": "3-D BEM, not validated",
+            return {"available": False, "badge": oracles.badge(),
                     "reason": "the solver returned no field at the grid",
                     "detail": (f"p_obs is {p.shape}, the event needs "
                                f"{off + points['count']} points")}
@@ -464,7 +466,7 @@ def event_block(params, candidate, ground_run, free_run, *, plan,
     ]
     return {
         "available": True,
-        "badge": "3-D BEM, not validated",
+        "badge": oracles.badge(),
         "frequency_hz": event_hz,
         "drive_v": drive,
         "ear_height_m": float(EAR_HEIGHT_M),
@@ -544,7 +546,7 @@ def event(params, candidate, *, master=None, frequency: float = EVENT_FREQUENCY_
                                       ground=(case == "ground"),
                                       observation_points=event_points["points"])
         if run is None:
-            return {"available": False, "badge": "3-D BEM, not validated",
+            return {"available": False, "badge": oracles.badge(),
                     "reason": skipped.get("reason"), "detail": skipped.get("detail")}
         runs[case] = run
     plan = {"event": event_points, "floor": float(floor), "up_axis": up_axis}

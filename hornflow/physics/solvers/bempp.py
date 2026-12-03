@@ -19,6 +19,7 @@ import os
 import numpy as np
 
 from ...domain.evidence import EvidenceLabel
+from .. import oracles
 from .base import SimulationRun
 
 SOLVER_NAME = "bempp-cl"
@@ -433,7 +434,7 @@ class BemppSolver:
             **fingerprint,
             validity_flags={"z_throat": "3-D bempp mean throat pressure",
                             "spl": "3-D field at the observation point",
-                            "3-D": "not validated (HORN-142)",
+                            "3-D": oracles.badge(),
                             "acoustic_wall_mm": float(acoustic_wall_mm),
                             "space": f"{SPACE}{DEGREE}",
                             "quadrature_regular": int(QUADRATURE_ORDER),

@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from hornflow import config                                                 # noqa: E402
+from hornflow.physics import oracles                                       # noqa: E402
 from hornflow.physics.solvers import registry                               # noqa: E402
 from hornflow.physics.solvers.base import SimulationRun                     # noqa: E402
 from hornflow.workflow.orchestrator import run_pipeline                    # noqa: E402
@@ -131,14 +132,18 @@ def test_stage_10_records_both_ground_and_free_standing_and_their_difference(
     record = state["validation"]["three_d"]
     assert record["status"] == "passed"
     assert set(record["cases"]) == {"ground", "free"}
-    assert record["badge"] == "3-D BEM, not validated"
+    assert record["badge"] == oracles.badge()
+    assert record["state"] == oracles.state()
     comparison = record["comparison"]
     assert comparison["mean_spl_diff_db"] == pytest.approx(4.0)
     assert comparison["z_diff_db"] == [pytest.approx(0.0), pytest.approx(0.0)]
     assert comparison["band_hz"] == [60.0, 120.0]
     assert comparison["n_frequencies"] == 2
     assert comparison["offset"]["verdict"] == "not decided"
-    assert "HORN-142" in comparison["offset"]["reason"]
+    # The badge follows the oracle record; the offset keeps a sentence of its own and
+    # still decides nothing (no tolerance is set on it).
+    assert comparison["offset"]["reason"]
+    assert comparison["badge"] == oracles.badge()
     runs = [r for r in state["simulation_runs"] if r["solver"] == "fake-bem"]
     assert len(runs) == 2
     conditions = sorted(r["radiation_condition"] for r in runs)

@@ -978,3 +978,71 @@ the 5 percent the oracle allows, and whether that is an operator convention or t
 discontinuous-P1 hypersingular discretisation is not decided. No Burton-Miller number is written,
 `mc-bm` is not a case, and the formulation half of the question stays open with its own task: the
 combined field needs a convergence check of its own before its numbers mean anything.
+**The D1 amendment of 2026-12-03: the badge rests on the exact oracles (owner decision).**
+The gate mixed two different questions and the weaker one held the badge down. The exact
+oracles ask what the solver does on problems whose answer is known in closed form; the 1-D
+model check asks how far the 1-D model is from the 3-D solve. A failure of the second is a
+fact about the 1-D model, so it no longer decides whether the 3-D numbers may be called
+validated. The owner's decision:
+
+- The 3-D badge **"3-D BEM"** (validated per D1 as amended) requires every exact oracle to
+  pass on a commit that contains the solid plug, DP0 and quadrature 8: the pulsating sphere
+  (analytic), the closed-closed pipe (c/2L, 0.5 percent), the open pipe at 20 x 32 and at
+  32 x 64 (53.96 Hz, 3 percent), the rigid piston in a baffle (analytic) and the 2-monopole
+  image.
+- The 1-D model check (24 frequencies, 3 dB) is kept, still run and recorded, and it
+  describes the **1-D model**, not the solver.
+
+The numbers the decision rests on are the Diagnosis of 2026-12-03: the 3-D moves at most
+0.30 dB from 5 152 to 10 304 elements (runs 46970203804 and 47037956109), so the gap is not
+the mesh, and the 3-D places the first dip about 5 to 7 percent below the 1-D model and about
+twice as deep. The five frequencies the model check misses are therefore what the 1-D model
+does around 100 Hz, and they belong to the 1-D model's own issue (HORN-153), not to the badge.
+
+**The oracle table.** One row per exact problem; the run id and the commit are where the
+number was measured, and `hornflow/physics/oracles.py` is the same table in code, so the
+badge cannot be printed from a row this page does not carry.
+
+| oracle | run | commit | measured | expected | verdict |
+|---|---|---|---|---|---|
+| pulsating sphere, radius 0.3 m, 60 and 200 Hz | not measured | not measured | | analytic, real and imaginary parts within 2 percent | not measured |
+| closed-closed pipe, 1.499 m, rings 20 / 32 stations | not measured | not measured | | c / 2L = 114.41 Hz, within 0.5 percent | not measured |
+| uniform open pipe, 20 x 32 | 46964038794 | fecaef172 | 54.69 Hz, +1.35 percent | 53.96 Hz (finite-lip end correction), within 3 percent | pass |
+| uniform open pipe, 32 x 64 | 46964779006 | fecaef172 | 53.55 Hz, -0.77 percent | 53.96 Hz (finite-lip end correction), within 3 percent | pass |
+| rigid piston in a baffle, ka 0.2, 0.5 and 1.0 | not measured | not measured | | analytic R1 and X1, \|Z\| within 2 dB and phase within 10 degrees | not measured |
+| two-monopole image, 60 and 120 Hz | not measured | not measured | | the analytic monopole pair, within 1 dB | not measured |
+
+The pipe rows are runs 46964038794 and 46964779006 on `fecaef1`, the matrix sweep of 52 to
+56 Hz at 0.25 Hz at both levels, and both are inside the 3 percent band around 53.96 Hz. The
+other four rows were measured on the laptop before the plug, DP0 and quadrature 8 (commit
+`f22fc32`), so they are repeated on GitHub by their own `bem.yml` cases (`sphere`,
+`pipe-closed`, `piston`, `monopole`) and take their numbers from those runs.
+
+The **1-D model check** stays on this page as a record of the 1-D model and enters no solver
+verdict. On the 24 reference frequencies at 5 152 elements (run 46970203804 on `734232a`) it
+is inside 3 dB at 19 of 24; the five outside are 91.206, 96.107, 101.272, 106.715 and
+112.450 Hz, worst -6.36 dB at 96.1 Hz. The badge does not read this row.
+
+**The badge is read, never chosen.** `physics.oracles.state()` is `BEM_VALIDATED` when every
+row names a run and a commit, states its measured and expected values, carries the verdict
+`pass`, and its commit is an ancestor of the checkout; a row missing, failing or measured on a
+commit this checkout does not contain gives `BEM_UNVALIDATED` and the badge
+"3-D BEM, not validated". `tests/test_oracles.py::test_validated_badge_requires_every_oracle_record`
+pins all three refusals. The pipeline writes the state in `validation["three_d"]["state"]`, and
+the field map, the event block, the adapter's validity flags and the app all read
+`physics.oracles.badge()`, so one table moves every badge at once. The commit check is why the
+CI jobs that read the badge check out with full history: a shallow clone cannot place a row.
+
+**The 1-D note in the app.** Wherever the run's 1-D results are shown, the app prints the
+model's own sentence: "1-D model: within 3 dB of 3-D on the JBL example except 86 to 118 Hz,
+where it places the first dip about 5 to 7 percent high." It is one field of the view model
+(`one_d_note`), so the page prints it and computes nothing (ADR-0013).
+
+**Where the badge stands today.** Four of the six rows are not measured yet, so the state is
+`BEM_UNVALIDATED` and every 3-D number keeps the badge "3-D BEM, not validated" until their
+runs land. The 3.8 conclusion stays the measured ground result, run 46975068245 on `734232a`:
+ground against free-standing **+4.04 dB mean, +8.94 dB worst** at the mic, and the 3-D ground
+case **+2.71 dB mean above the 1-D model, worst +15.21 dB at 60.0 Hz**. The two open questions
+have their own issues: the 1-D model's first dip (HORN-153) and the Burton-Miller path
+(HORN-154).
+

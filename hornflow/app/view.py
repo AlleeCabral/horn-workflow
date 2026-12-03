@@ -24,6 +24,7 @@ from pathlib import Path
 from ..domain.evidence import now_utc
 from ..io.artifacts import atomic_write, sha256_file
 from ..io.run_paths import project_rel
+from ..physics.oracles import ONE_D_NOTE
 from ..workflow.stages import (OPTIONAL_STAGES, STAGE_ORDER, Stage,
                                prerequisites)
 from .bend import acoustics_view, bend_view
@@ -1259,6 +1260,9 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "rerun": _rerun(gates),
         "curves": curves,
         "headline": headline,
+        # The 1-D model check's own sentence: it describes the 1-D model, so the page
+        # prints it beside the 1-D curves and never as a verdict on the 3-D solve.
+        "one_d_note": ONE_D_NOTE,
         "bench": bench,
         "bend": bend_view(s, host=host),
         "acoustics": acoustics_view(s),

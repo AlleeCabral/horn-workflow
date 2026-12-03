@@ -343,6 +343,12 @@
     var event = eventNote(view);
     if (event) { pane.appendChild(event); }
     pane.appendChild(chartList(view));
+    // The 1-D model check's own sentence (ADR-0018, D1 as amended): it describes the
+    // 1-D model, so it sits under the 1-D curves and is never a verdict on the solver.
+    if (view.one_d_note) {
+      pane.appendChild(el('div', { class: 'muted one-d-note', 'data-one-d': 'note',
+                                   text: view.one_d_note }));
+    }
     pane.appendChild(architectureTable(view));
     pane.appendChild(sensitivityTable(view));
     var note = dspNote(view);
