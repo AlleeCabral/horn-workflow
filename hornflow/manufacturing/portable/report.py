@@ -12,7 +12,7 @@ import numpy as np
 from ...domain.geometry import Centreline
 from ...physics.oracles import ONE_D_NOTE
 from .. import exporters, meshbuild
-from . import mouth_size, pieces
+from . import mouth_ground, mouth_size, pieces
 from .build_section import build_rect
 from .transformer import PANEL_DENSITY
 
@@ -75,6 +75,7 @@ def portable_block(params, master) -> dict:
         "split_mm": round(split * 1e3, 1),
         "pieces": rows,
         "mouth_options": options,
+        "mouth_3d": mouth_ground.block(),
         "corners_note": CORNERS_NOTE,
         "one_d_note": ONE_D_NOTE,
         "evidence": "ANALYTICAL_ESTIMATE",

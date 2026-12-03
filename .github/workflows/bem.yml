@@ -23,6 +23,7 @@ on:
           - monopole
           - piston
           - piston-cap
+          - mouth-ground
           - mc-level2
           - jbl-stage
       ref:

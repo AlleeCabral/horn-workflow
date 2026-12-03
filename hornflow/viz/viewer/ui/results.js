@@ -421,6 +421,28 @@
     });
     wrap.appendChild(el('div', { class: 'chart-title', text: 'Mouth cost' }));
     wrap.appendChild(cost);
+    if (p.mouth_3d) {
+      var m = p.mouth_3d;
+      wrap.appendChild(el('div', { class: 'chart-title', text: '3-D mouth check' }));
+      wrap.appendChild(el('div', { class: 'muted', 'data-mouth-3d': 'label',
+                                  text: m.label || '' }));
+      var check = el('table', { class: 'tbl' }, [
+        el('tr', {}, [el('th', { text: 'mouth (m2)' }),
+                      el('th', { text: '3-D mean 60-200 (dB)' }),
+                      el('th', { text: '3-D ripple 60-200 (dB)' })])
+      ]);
+      (m.sizes || []).forEach(function (row) {
+        check.appendChild(el('tr', { 'data-mouth-3d': String(row.area_m2) }, [
+          el('td', { text: num(row.area_m2, 2) }),
+          el('td', { text: num((row.mean_db_60_200 || {}).value, 2) }),
+          el('td', { text: num((row.ripple_db_60_200 || {}).value, 2) })
+        ]));
+      });
+      wrap.appendChild(check);
+      var delta = m.delta_090_minus_160_db || {};
+      wrap.appendChild(el('div', { class: 'muted', 'data-mouth-3d': 'delta',
+        text: '0.90 minus 1.60: ' + num(delta.value, 2) + ' dB, ' + (m.label || '') }));
+    }
     if (p.one_d_note) {
       wrap.appendChild(el('div', { class: 'muted one-d-note', text: p.one_d_note }));
     }
