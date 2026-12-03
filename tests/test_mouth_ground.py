@@ -58,10 +58,11 @@ def test_diagnostic_label_on_every_mouth_number(tmp_path):
     table = mouth_ground.table({1.60: (101.25, 6.5), 0.90: (99.75, 7.25)})
     assert table["label"] == mouth_ground.LABEL
     assert table["delta_090_minus_160_db"]["value"] == -1.5
+    assert table["delta_ripple_090_minus_160_db"]["value"] == 0.75
 
     seen = []
     _walk(table, seen)
-    assert len(seen) == 5                      # two sizes x two numbers, and the delta
+    assert len(seen) == 6                # two sizes x two numbers, and two differences
     for number in seen:
         assert number["label"] == mouth_ground.LABEL, number
     for row in table["sizes"]:
@@ -102,7 +103,7 @@ def test_collect_labels_every_mouth_number(tmp_path):
     assert [row["area_m2"] for row in summary["result"]["sizes"]] == [1.6, 0.9]
     seen = []
     _walk(summary["result"], seen)
-    assert len(seen) == 5
+    assert len(seen) == 6
     assert all(number["label"] == mouth_ground.LABEL for number in seen)
     expected = (summary["result"]["sizes"][1]["mean_db_60_200"]["value"]
                 - summary["result"]["sizes"][0]["mean_db_60_200"]["value"])

@@ -440,8 +440,10 @@
       });
       wrap.appendChild(check);
       var delta = m.delta_090_minus_160_db || {};
+      var rippleDelta = m.delta_ripple_090_minus_160_db || {};
       wrap.appendChild(el('div', { class: 'muted', 'data-mouth-3d': 'delta',
-        text: '0.90 minus 1.60: ' + num(delta.value, 2) + ' dB, ' + (m.label || '') }));
+        text: '0.90 minus 1.60: ' + num(delta.value, 2) + ' dB mean, ' +
+              num(rippleDelta.value, 2) + ' dB ripple, ' + (m.label || '') }));
     }
     if (p.one_d_note) {
       wrap.appendChild(el('div', { class: 'muted one-d-note', text: p.one_d_note }));
