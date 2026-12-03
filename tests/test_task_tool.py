@@ -284,6 +284,12 @@ def _settings(tmp_path: Path) -> Path:
     return path
 
 
+def _mcp_settings(tmp_path: Path, servers: dict) -> Path:
+    path = tmp_path / "mcp_servers.json"
+    path.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    return path
+
+
 def _env(tmp_path: Path, stubs: Path, state: Path) -> dict[str, str]:
     jira_state = tmp_path / "jira_state.json"
     jira_state.write_text(json.dumps({"done": []}), encoding="utf-8")
@@ -296,6 +302,7 @@ def _env(tmp_path: Path, stubs: Path, state: Path) -> dict[str, str]:
         "JIRA_LOG": str(tmp_path / "jira.log"),
         "CHECK_LOG": str(tmp_path / "checks.log"),
         "HORNFLOW_CLINE_SETTINGS": str(_settings(tmp_path)),
+        "HORNFLOW_MCP_SETTINGS": str(_settings(tmp_path)),
         "HORNFLOW_PYTHON": str(stubs / "stub-python"),
         "HORNFLOW_TASK_POLL_DELAY": "0",
     })
@@ -672,6 +679,60 @@ def test_doctor_reports_what_is_missing_without_fix(tmp_path):
     assert "FAIL ruleset" in output
     assert "OK   hooks: core.hooksPath=.githooks" in output
     assert "not-a-real-token" not in output + result.stderr
+
+
+def test_doctor_warns_for_each_enabled_server(tmp_path):
+    repo = _repo(tmp_path)
+    env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path))
+    env["HORNFLOW_MCP_SETTINGS"] = str(_mcp_settings(tmp_path, {
+        "github": {"env": {"GITHUB_TOKEN": "SECRET123"}},
+        "atlassian": {"disabled": False},
+        "browser": {"disabled": True},
+    }))
+
+    result = _run(repo, ["doctor"], env)
+
+    output = result.stdout
+    assert "WARN mcp: github is on (its tools load into every request; off unless needed)" \
+        in output
+    assert "WARN mcp: atlassian is on" in output
+    assert "WARN mcp: browser" not in output
+
+
+def test_doctor_is_quiet_for_disabled_servers(tmp_path):
+    repo = _repo(tmp_path)
+    env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path))
+    env["HORNFLOW_MCP_SETTINGS"] = str(_mcp_settings(tmp_path, {
+        "github": {"disabled": True},
+        "atlassian": {"disabled": True},
+    }))
+
+    result = _run(repo, ["doctor"], env)
+
+    assert "mcp:" not in result.stdout
+
+
+def test_doctor_never_prints_server_env_values(tmp_path):
+    repo = _repo(tmp_path)
+    env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path))
+    env["HORNFLOW_MCP_SETTINGS"] = str(_mcp_settings(tmp_path, {
+        "github": {"env": {"GITHUB_TOKEN": "SECRET123", "OTHER": "SECRET123"}},
+    }))
+
+    result = _run(repo, ["doctor"], env)
+
+    assert "SECRET123" not in result.stdout + result.stderr
+
+
+def test_doctor_survives_a_missing_settings_file(tmp_path):
+    repo = _repo(tmp_path)
+    env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path))
+    env["HORNFLOW_MCP_SETTINGS"] = str(tmp_path / "no_such_settings.json")
+
+    result = _run(repo, ["doctor"], env)
+
+    assert "OK   mcp: no settings found" in result.stdout
+    assert "Traceback" not in result.stderr
 
 
 def test_doctor_fix_patches_the_repo_and_creates_the_ruleset_once(tmp_path):
