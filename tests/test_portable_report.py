@@ -117,7 +117,7 @@ def test_build_tab_shows_the_portable_section(tmp_path):
     dom = _dom(_render(tmp_path, view), tab="build")
 
     assert 'data-portable="section"' in dom
-    assert "Parts to cut and print" in dom
+    assert 'data-parts="Throat rings"' in dom
     assert "corners sharp, area law identical to the master" in dom
     assert "sizes and masses: estimate; mouth SPL: 1-D model" in dom
     # the nine-column cost table is gone: the decision card carries the sizes
@@ -126,7 +126,7 @@ def test_build_tab_shows_the_portable_section(tmp_path):
     assert mouth_ground.LABEL in dom
     assert 'data-mouth-3d="label"' in dom
     for row in block["pieces"]:
-        assert row["name"] in dom
+        assert row["name"] in dom          # each piece names itself in the sheets
 
 
 # ---------------------------------------------------------------------------
@@ -227,3 +227,37 @@ def test_each_dxf_outline_is_the_piece_the_csv_sells(tmp_path):
         ys = [p[1] for p in points]
         assert round(max(xs) - min(xs)) == round(float(width)), (name, variant)
         assert round(max(ys) - min(ys)) == round(float(height)), (name, variant)
+
+
+def test_build_shows_the_side_view_the_sheets_the_parts_the_checks_and_the_downloads(
+        tmp_path):
+    _skip_without_browser()
+    block = report.portable_block(PARAMS, MASTER)
+    state = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    state["portable"] = block
+    view = V.build_view(state, now=FIXED_NOW)
+
+    dom = _dom(_render(tmp_path, view), tab="build")
+
+    # the side view: rings, the joint, the mouth and the length
+    assert "side view, to scale" in dom
+    assert "9 printed rings" in dom
+    assert "joint, rings to sheets: not designed" in dom
+    assert "1599 x 1000 mm mouth" in dom
+    # the cut sheets, with the variant switch and the frames still disabled
+    assert 'data-cut-sheets="head"' in dom
+    assert "Ls, 4 pieces" in dom and "Flat sheets, 4 pieces" in dom
+    assert "Frames (later)" in dom and "disabled" in dom
+    assert 'data-part="ne"' in dom
+    # the parts, the checks and the downloads
+    assert 'data-parts="Throat rings"' in dom and 'data-parts="Ls"' in dom
+    for label, value in (("Area law same as the master", "ok"),
+                         ("Ribs and stiffening", "not included"),
+                         ("Joint, rings to sheets", "not designed"),
+                         ("Seam seal between the sheets", "not designed"),
+                         ("Fits the cargo box", "box size not set")):
+        assert label in dom, label
+        assert value in dom, (label, value)
+    assert 'data-downloads="ls"' in dom
+    assert "/portable/ls/ne.dxf" in dom
+    assert "Throat prints (9 STL)" in dom

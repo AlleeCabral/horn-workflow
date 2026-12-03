@@ -18,6 +18,10 @@
   --ok: #5BD18B;
   --bad: #FF6B6B;
   --ghost: #7C8794;
+  /* printed parts and cut sheets (mockup 05b) */
+  --print: #4FC3E8;
+  --sheet: #F2A33A;
+  --sheet-fill: rgba(242, 163, 58, .16);
   --text-soft: #C8CDD6;
   --axis: #3A3F49;
   --tick: #2F333B;
@@ -637,6 +641,26 @@ dialog::backdrop { background: var(--overlay); }
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   border-top: 1px solid var(--border); padding-top: 12px;
 }
+/* 05b: a main column with the side view, the cut sheets and the mouth sizes,
+   and one aside for the parts, the checks and the downloads. */
+.build-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@media (min-width: 1280px) {
+  .build-layout { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
+}
+.build-main, .build-aside { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.build-svg { width: 100%; height: auto; display: block; }
+.build-outline { fill: var(--panel-2); stroke: var(--print); stroke-width: 1.5; }
+.build-ring { fill: var(--band-fill); stroke: var(--print); stroke-width: 1; }
+.build-joint { stroke: var(--text); stroke-width: 1; stroke-dasharray: 4 5; }
+.build-label { fill: var(--text-soft); font: 12px "Inter", sans-serif; }
+.build-tick { fill: var(--muted); font: 11px "Inter", sans-serif; }
+.build-sheet { fill: var(--sheet-fill); stroke: var(--accent); stroke-width: 1.5; }
+.build-part { min-width: 0; }
+.build-checks { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.build-check-ok { color: var(--ok); }
+.build-check-warn { color: var(--accent); }
+.build-downloads { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.build-downloads .note { flex-basis: 100%; }
 .spaced { margin-top: 8px; }
 
 /* uPlot draws its axes in DOM, so the tokens reach them; the canvas keeps

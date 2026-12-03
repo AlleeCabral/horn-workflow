@@ -36,29 +36,6 @@
     return table;
   }
 
-  function piecesCard(p) {
-    var box = card('Parts to cut and print',
-                   (p.pieces || []).length
-                     ? num((p.pieces || []).length, 0) + ' piece groups' : '');
-    if (p.corners_note) {
-      box.appendChild(el('p', { class: 'note muted', text: p.corners_note }));
-    }
-    if (p.evidence_note) {
-      box.appendChild(el('p', { class: 'note muted', text: p.evidence_note }));
-    }
-    box.appendChild(dataTable((p.pieces || []).map(function (row) {
-      return [row.name, num(row.area_m2, 2), num(row.sheet_thickness_mm, 1),
-              num(row.sheet_mass_kg, 2),
-              num(row.bbox_width_mm, 0) + ' x ' + num(row.bbox_height_mm, 0)];
-    }), [{ label: 'Piece' }, { label: 'Area (m2)', num: true },
-         { label: 'Thickness (mm)', num: true }, { label: 'Sheet mass (kg)', num: true },
-         { label: 'Bounding box (mm)', num: true }]));
-    if ((p.pieces || []).length && p.pieces[0].note) {
-      box.appendChild(el('p', { class: 'note muted', text: p.pieces[0].note }));
-    }
-    return box;
-  }
-
   // The mouth decision (T3a, HORN-184): one column per size, every number with the
   // label the model gave it, the three 3-D curves and their 1-D ground curves, and
   // one button.  The page ranks nothing; the owner reads and picks.
@@ -201,28 +178,181 @@
     return box;
   }
 
+  // ---------------------------------------------------------------- 05b
+  var variant = 'ls';
+
+  function svg(view_box, kids, label) {
+    var node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    node.setAttribute('viewBox', view_box);
+    node.setAttribute('class', 'build-svg');
+    node.setAttribute('role', 'img');
+    node.setAttribute('aria-label', label);
+    kids.forEach(function (kid) { node.appendChild(kid); });
+    return node;
+  }
+
+  function shape(name, attrs) {
+    var node = document.createElementNS('http://www.w3.org/2000/svg', name);
+    Object.keys(attrs).forEach(function (key) { node.setAttribute(key, attrs[key]); });
+    return node;
+  }
+
+  function textAt(x, y, body, cls, anchor) {
+    var node = shape('text', { x: x, y: y, class: cls || 'build-label' });
+    if (anchor) { node.setAttribute('text-anchor', anchor); }
+    node.appendChild(document.createTextNode(body));
+    return node;
+  }
+
+  function sideCard(build) {
+    var side = build.side;
+    var box = card('Playing: on the ground',
+                   'side view, to scale, ' + (side.length_mm / 1000).toFixed(2) + ' m');
+    var kids = [];
+    var half = Math.max.apply(null, side.outline.map(function (point) {
+      return Math.abs(point[1]);
+    }));
+    var width = side.length_mm + 80;
+    var height = 2 * half + 40;
+    var centre = half + 20;
+    var path = side.outline.map(function (point, index) {
+      return (index ? 'L' : 'M') + (point[0] + 40) + ' ' + (centre - point[1]);
+    }).join(' ') + ' Z';
+    kids.push(shape('path', { d: path, class: 'build-outline' }));
+    side.rings.forEach(function (ring) {
+      var x = ring.s_mm[0] + 40;
+      var w = Math.max(4, ring.s_mm[1] - ring.s_mm[0]);
+      kids.push(shape('rect', { x: x, y: centre - ring.height_mm / 2, width: w,
+                                height: ring.height_mm, class: 'build-ring' }));
+    });
+    kids.push(shape('line', { x1: side.split_mm + 40, y1: 6, x2: side.split_mm + 40,
+                              y2: height - 20, class: 'build-joint' }));
+    kids.push(textAt(side.split_mm / 2 + 40, height - 10, side.ring_note,
+                     'build-label', 'middle'));
+    kids.push(textAt((side.split_mm + side.length_mm) / 2 + 40, centre + 4,
+                     side.mouth.width_mm + ' x ' + side.mouth.height_mm + ' mm mouth',
+                     'build-label', 'middle'));
+    kids.push(textAt(side.split_mm + 44, 16, side.joint_note, 'build-label'));
+    [[0, '0.0 m'], [0.5, '0.5 m'], [1.0, '1.0 m'], [1.5, '1.5 m']].forEach(function (tick) {
+      var x = tick[0] * 1000 + 40;
+      if (tick[0] * 1000 > side.length_mm) { return; }
+      kids.push(textAt(x, height - 1, tick[1], 'build-tick', 'middle'));
+    });
+    box.appendChild(svg('0 0 ' + width + ' ' + height, kids,
+                        'Side view: ' + side.rings.length + ' printed rings, then the ' +
+                        'mouth part, ' + (side.length_mm / 1000).toFixed(2) + ' m in total'));
+    return box;
+  }
+
+  function cutSheetsCard(build, mount) {
+    var box = card('Cut sheets');
+    var seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Mouth build',
+                          'data-cut-sheets': 'head' });
+    build.cut_sheets.forEach(function (row) {
+      var button = el('button', { type: 'button', 'data-variant': row.variant,
+                                  text: row.label + ', ' + row.parts.length + ' pieces' });
+      button.addEventListener('click', function () {
+        variant = row.variant;
+        mount.replaceChild(cutSheetsCard(build, mount), box);
+      });
+      seg.appendChild(button);
+    });
+    var frames = el('button', { type: 'button', disabled: 'disabled',
+                                title: 'Planned: frames at the joints', text: 'Frames (later)' });
+    seg.appendChild(frames);
+    box.appendChild(seg);
+
+    var chosen = build.cut_sheets.filter(function (row) { return row.variant === variant; })[0]
+                 || build.cut_sheets[0];
+    chosen.parts.forEach(function (part) {
+      var all = part.outlines;
+      var maxX = Math.max.apply(null, all.map(function (line) {
+        return Math.max.apply(null, line.map(function (p) { return p[0]; }));
+      }));
+      var maxY = Math.max.apply(null, all.map(function (line) {
+        return Math.max.apply(null, line.map(function (p) { return p[1]; }));
+      }));
+      var kids = all.map(function (line) {
+        var d = line.map(function (p, i) {
+          return (i ? 'L' : 'M') + p[0] + ' ' + (maxY - p[1]);
+        }).join(' ') + ' Z';
+        return shape('path', { d: d, class: 'build-sheet' });
+      });
+      var group = el('div', { class: 'build-part', 'data-part': part.name });
+      group.appendChild(svg('0 0 ' + (maxX + 2) + ' ' + (maxY + 2), kids,
+                            'Cut outline of ' + part.name + ': ' +
+                            part.bbox_mm[0] + ' by ' + part.bbox_mm[1] + ' millimetres'));
+      group.appendChild(el('p', { class: 'note muted',
+        text: part.name + ', ' + part.bbox_mm[0] + ' x ' + part.bbox_mm[1] + ' mm, ' +
+              part.mass_kg + ' kg' }));
+      box.appendChild(group);
+    });
+    box.appendChild(el('p', { class: 'note muted', 'data-cut-sheets': 'note',
+      text: chosen.parts.length + ' pieces, ' + chosen.sheet +
+            '. Corners sharp; each one is a flat sheet, so the walls stay flat.' }));
+    return box;
+  }
+
+  function asideCard(build) {
+    var box = card('Parts and checks');
+    var table = el('table', { class: 'data' }, [
+      el('tr', {}, [el('th', { text: 'Part' }), el('th', { class: 'num', text: 'Count' }),
+                    el('th', { class: 'num', text: 'Size' }),
+                    el('th', { class: 'num', text: 'Mass' })])]);
+    build.parts.forEach(function (row) {
+      table.appendChild(el('tr', { 'data-parts': row.name }, [
+        el('td', { text: row.name }), el('td', { class: 'num', text: String(row.count) }),
+        el('td', { class: 'num', text: row.size }), el('td', { class: 'num', text: row.mass })]));
+    });
+    box.appendChild(table);
+    var checks = el('div', { class: 'build-checks', 'data-checks': 'list' });
+    build.checks.forEach(function (row) {
+      checks.appendChild(el('div', { class: 'check', 'data-check': row.key }, [
+        el('span', { text: row.label }),
+        el('span', { class: 'build-check-' + row.tone, text: row.value })]));
+    });
+    box.appendChild(checks);
+    var sheets = build.downloads.sheets.filter(function (row) {
+      return row.variant === variant;
+    })[0] || build.downloads.sheets[0];
+    var links = el('div', { class: 'build-downloads', 'data-downloads': sheets.variant }, []);
+    links.appendChild(el('p', { class: 'note muted',
+      text: 'Download cut files (' + sheets.files.length + ' DXF, ' + sheets.label + ')' }));
+    sheets.files.forEach(function (file) {
+      links.appendChild(el('a', { class: 'btn-secondary', href: file.href,
+                                  download: file.name, text: file.name }));
+    });
+    links.appendChild(el('p', { class: 'note muted',
+      text: 'Throat prints (' + build.downloads.throat.count + ' STL)' }));
+    links.appendChild(el('a', { class: 'btn-secondary',
+                                href: build.downloads.throat.files[0].href,
+                                download: build.downloads.throat.files[0].name,
+                                text: build.downloads.throat.files[0].name }));
+    links.appendChild(el('p', { class: 'note muted', text: build.downloads.note }));
+    box.appendChild(links);
+    return box;
+  }
+
   function render(pane, view) {
     if (!pane) { return; }
     while (pane.firstChild) { pane.removeChild(pane.firstChild); }
     var p = ((view || {}).tables || {}).portable;
-    if (!p) { pane.appendChild(empty()); return; }
-    // One column until T3 (HORN-184): the mouth cost table is nine columns and
-    // does not fit two cards at 1440.  The 05b mockup's five-column mouth table
-    // is T3's layout.
-    var grid = el('div', { class: 'card-grid single',
-                          'data-portable': 'section' }, []);
-    grid.appendChild(piecesCard(p));
+    if (!p || !p.build) {
+      pane.appendChild(empty());
+      return;
+    }
+    var main = el('div', { class: 'build-main', 'data-portable': 'section' });
+    main.appendChild(sideCard(p.build));
+    main.appendChild(cutSheetsCard(p.build, main));
     var decision = mouthDecisionCard(view, pane);
-    if (decision) { grid.appendChild(decision); }
+    if (decision) { main.appendChild(decision); }
     var check = mouthCheckCard(p);
-    if (check) { grid.appendChild(check); }
-    pane.appendChild(grid);
+    if (check) { main.appendChild(check); }
+    var aside = el('aside', { class: 'build-aside' }, [asideCard(p.build)]);
+    pane.appendChild(el('div', { class: 'build-layout' }, [main, aside]));
   }
 
   window.HornflowBuild = { render: render };
-
-  // Register the pane with the shell's tab registry, so the tab draws
-  // whether the page lands here first or the user clicks in later.
   if (window.HornflowTabs) {
     window.HornflowTabs.register('build', 'Build', function () {
       render(document.getElementById('pane-build'), window.HornflowView || {});
