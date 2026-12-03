@@ -36,6 +36,14 @@ CURVES = {
     0.90: [88.666, 89.515, 90.365, 91.218, 92.072, 92.931, 93.798, 94.675, 95.568, 96.483, 97.426, 98.403, 99.422, 100.485, 101.593, 102.738, 103.896, 105.023, 106.038, 106.818, 107.227, 107.517, 107.647, 107.429, 106.993, 106.367, 105.472, 104.148, 102.363, 101.525, 101.194, 98.232],
 }
 
+# The 1-D ground model at the same 32 frequencies, for the same length (1.499 m)
+# and half_space on: the path mouth_size.mouth_options uses, sampled at the
+# 3-D run's own frequencies so the Build chart can overlay them.
+CURVES_1D = {
+    1.6: [93.912, 95.048, 96.196, 97.357, 98.533, 99.727, 100.939, 102.162, 103.378, 104.539, 105.567, 106.343, 106.764, 106.798, 106.53, 106.097, 105.633, 105.23, 104.943, 104.799, 104.806, 104.942, 105.16, 105.368, 105.444, 105.291, 104.899, 104.373, 103.867, 103.515, 103.406, 103.571],
+    1.2: [94.183, 95.355, 96.547, 97.763, 99.007, 100.288, 101.61, 102.972, 104.351, 105.68, 106.817, 107.548, 107.711, 107.332, 106.628, 105.827, 105.081, 104.469, 104.031, 103.783, 103.733, 103.872, 104.174, 104.566, 104.916, 105.041, 104.798, 104.218, 103.485, 102.81, 102.341, 102.158],
+    0.9: [94.492, 95.701, 96.936, 98.204, 99.513, 100.875, 102.3, 103.789, 105.31, 106.754, 107.887, 108.373, 108.081, 107.227, 106.162, 105.126, 104.233, 103.528, 103.03, 102.75, 102.695, 102.867, 103.261, 103.834, 104.469, 104.927, 104.899, 104.276, 103.283, 102.257, 101.434, 100.933],
+}
 
 def labelled(value) -> dict:
     """One mouth number: its value, its unit and the label it can never drop."""
@@ -106,12 +114,13 @@ def curve_summary(frequencies, levels, *, tolerance_db: float = 6.0) -> dict:
              if v is not None]
     band = [(f, v) for f, v in pairs if BAND_HZ[0] <= f <= BAND_HZ[1]]
     if not band:
-        return {"mean_db": None, "low_limit_hz": None, "dip_hz": None,
-                "dip_db": None, "dip_depth_db": None}
+        return {"mean_db": None, "low_limit_hz": None, "ripple_db": None,
+                "dip_hz": None, "dip_db": None, "dip_depth_db": None}
     mean = sum(v for _f, v in band) / len(band)
     low = next((f for f, v in sorted(pairs) if v >= mean - tolerance_db), None)
     dip_f, dip_v = min(band, key=lambda pair: pair[1])
     return {"mean_db": round(mean, 2), "low_limit_hz": low,
+            "ripple_db": round(max(v for _f, v in band) - min(v for _f, v in band), 2),
             "dip_hz": dip_f, "dip_db": round(dip_v, 2),
             "dip_depth_db": round(mean - dip_v, 2)}
 

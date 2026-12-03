@@ -286,7 +286,8 @@ class BriefStore:
         return out
 
     # ----------------------------------------------------------------- freeze
-    def write_variant(self, source_definition, overrides, *, parent_run_id) -> Path:
+    def write_variant(self, source_definition, overrides, *, parent_run_id,
+                      drop=()) -> Path:
         """Write a run's snapshot with ``overrides`` applied, as a new definition.
 
         The variant is self-contained: the driver the source names is copied
@@ -304,6 +305,15 @@ class BriefStore:
         if overrides is not None and not isinstance(overrides, dict):
             raise ValueError("overrides must be a mapping of slider name to value")
         raw = config.apply_overrides(raw, dict(overrides or {}))
+        for dotted in drop or ():
+            parts = str(dotted).split(".")
+            node = raw
+            for part in parts[:-1]:
+                node = node.get(part) if isinstance(node, dict) else None
+                if node is None:
+                    break
+            if isinstance(node, dict):
+                node.pop(parts[-1], None)
         slug = slugify((raw.get("meta") or {}).get("project") or "variant",
                        fallback="variant")
         self.generated.mkdir(parents=True, exist_ok=True)

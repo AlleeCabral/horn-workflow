@@ -625,6 +625,17 @@ dialog {
 }
 dialog::backdrop { background: var(--overlay); }
 
+/* The mouth decision card: the chosen column is marked, every number keeps its
+   evidence badge inside its own cell. */
+.mouth-decision td[data-chosen="true"], .mouth-decision th[data-chosen="true"] {
+  background: var(--accent-band);
+}
+.mouth-decision td[data-row], .mouth-decision th[data-area] { white-space: normal; }
+.badge-in-cell { display: block; margin: 2px 0 0; white-space: normal; }
+.mouth-actions {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  border-top: 1px solid var(--border); padding-top: 12px;
+}
 .spaced { margin-top: 8px; }
 
 /* uPlot draws its axes in DOM, so the tokens reach them; the canvas keeps

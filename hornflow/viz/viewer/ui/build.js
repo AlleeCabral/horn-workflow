@@ -104,6 +104,116 @@
     return box;
   }
 
+  // The mouth decision (T3a, HORN-184): one column per size, every number with the
+  // label the model gave it, the three 3-D curves and their 1-D ground curves, and
+  // one button.  The page ranks nothing; the owner reads and picks.
+  function mouthDecisionCard(view, mount) {
+    var d = ((view || {}).tables || {}).portable || {};
+    d = d.mouth_decision;
+    if (!d) { return null; }
+    var box = card(d.title, 'the owner decides: nothing here is ranked or suggested');
+    var chosen = d.select ? d.select.default_area_m2 : null;
+
+    function paintSelection() {
+      var cells = box.querySelectorAll('[data-area]');
+      Array.prototype.forEach.call(cells, function (cell) {
+        cell.setAttribute('data-chosen',
+                          String(cell.getAttribute('data-area')) === String(chosen)
+                            ? 'true' : 'false');
+      });
+      Array.prototype.forEach.call(box.querySelectorAll('.seg button'), function (b) {
+        b.setAttribute('aria-pressed',
+                       String(b.getAttribute('data-area')) === String(chosen)
+                         ? 'true' : 'false');
+      });
+      var label = box.querySelector('[data-chosen-label]');
+      if (label) { label.textContent = 'Selected: ' + Number(chosen).toFixed(2) + ' m2'; }
+    }
+
+    var seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Mouth size' });
+    d.columns.forEach(function (column) {
+      var b = el('button', { type: 'button', 'data-area': String(column.area_m2),
+                             text: column.label });
+      b.addEventListener('click', function () {
+        chosen = column.area_m2;
+        paintSelection();
+      });
+      seg.appendChild(b);
+    });
+    box.appendChild(seg);
+
+    var table = el('table', { class: 'data mouth-decision' }, [
+      el('tr', {}, [el('th', { text: 'Row' })].concat(d.columns.map(function (c) {
+        return el('th', { class: 'num', 'data-area': String(c.area_m2),
+                          text: c.label });
+      })))]);
+    (d.rows || []).forEach(function (row) {
+      var tr = el('tr', { 'data-row': row.key }, [el('td', { text: row.label })]);
+      row.cells.forEach(function (cell, index) {
+        var td = el('td', { class: 'num',
+                            'data-area': String(d.columns[index].area_m2) });
+        td.appendChild(document.createTextNode(cell.text));
+        if (cell.label) {
+          td.appendChild(el('span', { class: 'chip optional badge-in-cell',
+                                      text: cell.label }));
+        }
+        tr.appendChild(td);
+      });
+      table.appendChild(tr);
+    });
+    box.appendChild(table);
+
+    var notes = el('div', { class: 'mouth-dips' });
+    (d.dips || []).forEach(function (line) {
+      notes.appendChild(el('p', { class: 'note muted', text: line }));
+    });
+    box.appendChild(notes);
+
+    var chart = el('div', { class: 'chart-box', 'role': 'group',
+                            'aria-label': 'Mouth curves' });
+    box.appendChild(chart);
+    if (window.HornflowCharts && d.chart) {
+      window.HornflowCharts.line(chart, {
+        x: d.chart.f_hz, xLog: true, band: d.chart.band_hz,
+        xLabel: d.chart.x_label, yLabel: d.chart.y_label,
+        label: d.chart.label, series: d.chart.series
+      });
+    }
+
+    var actions = el('div', { class: 'mouth-actions' }, [
+      el('span', { class: 'note muted', 'data-chosen-label': 'true' }),
+      (function () {
+        var b = el('button', { class: 'btn-primary', type: 'button',
+                               text: 'Use the selected size' });
+        b.addEventListener('click', function () {
+          var runId = (view.run || {}).run_id;
+          if (!runId || view.host !== 'local' || !d.select) { return; }
+          b.disabled = true;
+          window.HornflowDom.post(d.select.action, {
+            run_id: runId, overrides: {}, mouth_area_m2: chosen
+          }).then(function () {
+            return fetch('/api/view');
+          }).then(function (r) {
+            return r.ok ? r.json() : null;
+          }).then(function (next) {
+            if (next && window.HornflowApplyView) { window.HornflowApplyView(next); }
+            if (window.HornflowTabs) { window.HornflowTabs.activate('diary'); }
+          }).catch(function (error) {
+            b.disabled = false;
+            mount.appendChild(el('p', { class: 'note bad',
+                                        text: error.message || 'the run did not start' }));
+          });
+        });
+        return b;
+      }())
+    ]);
+    box.appendChild(actions);
+    box.appendChild(el('p', { class: 'note muted',
+                              text: (d.select || {}).why || '' }));
+    paintSelection();
+    return box;
+  }
+
   function mouthCheckCard(p) {
     var m = p.mouth_3d;
     if (!m) { return null; }
@@ -144,6 +254,8 @@
                           'data-portable': 'section' }, []);
     grid.appendChild(piecesCard(p));
     grid.appendChild(mouthCard(p));
+    var decision = mouthDecisionCard(view, pane);
+    if (decision) { grid.appendChild(decision); }
     var check = mouthCheckCard(p);
     if (check) { grid.appendChild(check); }
     pane.appendChild(grid);
