@@ -25,6 +25,7 @@ from ..io.run_paths import project_rel
 from ..io.state_store import run_input_path, run_params, save_state
 from ..manufacturing.additive import AdditiveTransformer
 from ..manufacturing.plywood import PlywoodTransformer
+from ..manufacturing.portable import PortableTransformer
 from ..manufacturing import exporters
 from ..physics.feasibility import FeasibilityEvaluator
 from ..physics.solvers.akabak import AkabakSolver
@@ -656,9 +657,15 @@ class Pipeline:
         ply = PlywoodTransformer().transform(
             c, {"master": self.master,
                 "facet_len_mm": float(self.limits.get("facet_len_mm", 250.0))})
+        port = PortableTransformer().transform(
+            c, {"master": self.master,
+                "split_mm": self.params.portable.split_mm,
+                "variant": self.params.portable.variant,
+                "panel_material": self.params.manufacturing.panel_material,
+                "panel_thickness_mm": self.params.manufacturing.panel_thickness_mm})
         self._deferred = {kind: str(exporters.deferred_stub(kind, self.deliverables, reason))
                           for kind, reason in exporters.DEFERRED.items()}
-        self.variants = [add, ply]
+        self.variants = [add, ply, port]
         self.state.manufacturing_variants = [v.to_dict() for v in self.variants]
         return "passed"
 
