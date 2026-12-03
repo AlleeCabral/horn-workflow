@@ -17,6 +17,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,7 +98,18 @@ if args[0] == "pr":
 if args[0] == "run":
     verb = args[1]
     if verb == "list":
-        out(state.get("runs") or [])
+        runs = state.get("runs") or []
+        for run in runs:
+            if run.get("complete_after") is not None:
+                run["polls"] = run.get("polls", 0) + 1
+                if run["polls"] >= run["complete_after"]:
+                    run["status"] = "completed"
+                    run["conclusion"] = run.get("final", "success")
+                else:
+                    run["status"] = "in_progress"
+                    run["conclusion"] = ""
+        save()
+        out(runs)
     if verb == "view":
         sys.stdout.write(state.get("failed_log", ""))
         sys.exit(0)
@@ -463,6 +475,47 @@ def test_ship_updates_the_open_pull_request_instead_of_failing(tmp_path):
     edited = [call for call in calls if call[:2] == ["pr", "edit"]]
     assert edited and edited[0][2] == "7"
     assert "pull/7" in result.stdout
+
+
+def test_ship_returns_before_the_run_ends(tmp_path):
+    """Ship starts one watcher and returns; the watcher owns the status file."""
+    repo, worktree = _task_worktree(
+        tmp_path, "HORN-131", "HORN-131 feat: the change")
+    runs = [{"databaseId": 77, "workflowName": "checks",
+             "headBranch": "feat/HORN-131-example", "status": "in_progress",
+             "conclusion": "", "complete_after": 3, "final": "success"}]
+    env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path, runs=runs))
+    env["HORNFLOW_CI_WATCH_SLEEP"] = "0.2"
+
+    started = time.time()
+    result = _run(worktree, ["ship"], env)
+    elapsed = time.time() - started
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    status = repo / ".superpowers" / "ci" / "1.status"
+    assert status.is_file(), "ship did not leave a status file"
+    assert status.read_text(encoding="utf-8").strip() in ("pending", "success")
+    assert elapsed < 5, "ship waited for the run"
+    deadline = time.time() + 5
+    while time.time() < deadline and status.read_text(encoding="utf-8").strip() != "success":
+        time.sleep(0.1)
+    assert status.read_text(encoding="utf-8").strip() == "success"
+
+
+def test_status_prints_each_open_pr(tmp_path):
+    repo = _repo(tmp_path)
+    env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path, prs=_open_prs(3)))
+    ci = repo / ".superpowers" / "ci"
+    ci.mkdir(parents=True)
+    (ci / "1.status").write_text("success\n", encoding="utf-8")
+    (ci / "2.status").write_text("failure: test, proof\n", encoding="utf-8")
+
+    result = _run(repo, ["status"], env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "#1 success" in result.stdout
+    assert "#2 failure: test, proof" in result.stdout
+    assert "#3 pending (no watcher)" in result.stdout
 
 
 def test_start_ship_and_land_never_call_jira(tmp_path):
