@@ -72,6 +72,16 @@ Three layers, no duplicates:
 Never guess or skip a credential: stop and ask the owner, then wait. Never write a token
 anywhere.
 
+## End of every phase
+At the end of every phase, in this order:
+1. `tools/task doctor`
+2. CI green on main, with the run id
+3. the final review prompt at `.superpowers/sdd/<phase>/final-review-prompt.md` (at most 60 lines)
+4. `HANDOFF.md` at most 30 lines
+5. print the review prompt, then report in 10 lines
+
+From then on, prompts only say what the review must contain.
+
 ## Conventions (spec, Global Constraints)
 - rms/peak and Xmax only through `hornflow/domain/excursion.py`; `state.json` writes only
   through `hornflow/io/state_store.py`; the browser renders what the view model emits and
