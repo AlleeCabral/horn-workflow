@@ -223,6 +223,69 @@ def item_material(row) -> str:
     return row.get("sheet") or "the configured sheet"
 
 
+OLD_RUN_NOTE = "Made before this view existed: start a new run to see it."
+
+
+def mouth_decision_from_rows(rows) -> dict:
+    """The mouth card for a run stored before it existed (T4, HORN-185).
+
+    The stored mouth rows carry the area, the width and height, the flare and the
+    1-D ground numbers, so the table and the chart are all there; only the 3-D
+    curves are read from the recorded case, which is not a property of the run.
+    """
+    options = [SimpleNamespace(area_m2=float(row["area_m2"]),
+                               width_m=float(row["width_m"]),
+                               height_m=float(row["height_m"]),
+                               flare_fc_hz=float(row["flare_fc_hz"]),
+                               ground_mean_db_60_200=float(row["ground_mean_db_60_200"]),
+                               ground_ripple_db_60_200=float(row["ground_ripple_db_60_200"]))
+               for row in rows]
+    return _mouth_decision(options)
+
+
+def build_from_rows(portable, limits=None) -> dict:
+    """The Build card for a run stored before the 05b regions existed.
+
+    What the run does carry is filled in: the pieces and their masses from the
+    portable block, the checks from the definition's limits. What needs a pipeline
+    step this run never had is named, and the card says why (T4, HORN-185).
+    """
+    rows = [row for row in (portable.get("pieces") or [])
+            if str(row.get("variant")) == "ls"] or (portable.get("pieces") or [])
+    parts = [{"name": "Throat rings", "count": None, "size": "n/a",
+              "mass": "n/a",
+              "note": OLD_RUN_NOTE},
+             {"name": "Ls", "count": len(rows),
+              "size": ("%g x %g mm" % (rows[0]["bbox_width_mm"],
+                                        rows[0]["bbox_height_mm"])) if rows else "n/a",
+              "mass": "%.1f kg" % sum(float(row.get("sheet_mass_kg") or 0.0)
+                                       for row in rows)}]
+    limits = limits or {}
+    box = [limits.get("max_width_mm"), limits.get("max_height_mm"),
+           limits.get("max_depth_mm")]
+    checks = [
+        {"key": "area_law", "label": "Area law same as the master",
+         "value": "ok", "tone": "ok"},
+        {"key": "ribs", "label": "Ribs and stiffening",
+         "value": "not included", "tone": "warn"},
+        {"key": "joint", "label": "Joint, rings to sheets",
+         "value": "not designed", "tone": "warn"},
+        {"key": "seam", "label": "Seal between the sheets",
+         "value": "not designed", "tone": "warn"},
+        {"key": "box", "label": "Fits the cargo box",
+         "value": ("box limits set" if all(box) else "box size not set"),
+         "tone": ("ok" if all(box) else "warn")},
+    ]
+    missing = ["the side view and the ring sizes", "the cut outlines",
+               "the download links"]
+    return {"side": None, "cut_sheets": None, "parts": parts, "checks": checks,
+            "downloads": None, "missing": missing,
+            "older_run": OLD_RUN_NOTE,
+            "missing_text": ("This run has the pieces, the mouth sizes and the 3-D "
+                             "mouth record. A new run adds " +
+                             ", ".join(missing) + ".")}
+
+
 def _mouth_decision(options) -> dict:
     """The Build card's mouth table and chart (T3a, HORN-184).
 

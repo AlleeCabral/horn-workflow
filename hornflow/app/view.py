@@ -958,8 +958,28 @@ def _tables(state: dict) -> dict:
               "winner_note": _winner_note(scored, winner),
               "sensitivity": sensitivity}
     if state.get("portable"):
-        tables["portable"] = state["portable"]
+        tables["portable"] = _portable_for_view(state["portable"], state)
     return tables
+
+
+def _portable_for_view(portable, state) -> dict:
+    """The portable block with the fields a run made earlier can still fill (T4).
+
+    A run written before the mouth card or the 05b regions existed carries the
+    pieces, the mouth sizes and the mouth-ground record; the card fills those from
+    the stored block and names only what a new run would add. The words live here,
+    not in the page.
+    """
+    from ..manufacturing.portable import report as _report
+
+    filled = dict(portable)
+    rows = portable.get("mouth_options") or []
+    if "mouth_decision" not in filled and rows:
+        filled["mouth_decision"] = _report.mouth_decision_from_rows(rows)
+    if "build" not in filled:
+        filled["build"] = _report.build_from_rows(portable,
+                                                  state.get("constraints") or {})
+    return filled
 
 
 def _current_state(state: dict, bem_state: str, gates: list, questions: list,

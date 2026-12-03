@@ -635,7 +635,7 @@
     // Two columns, as the mockup: the Tune panel on the left, and on the right the
     // tiles, the level chart, the cone travel and what this tweak changed.  Every
     // number is the model's; this file only places them.
-    save.className = 'btn-primary';
+    save.className = 'btn-primary bench-save';
     resetBtn.className = 'btn-secondary';
     var dialog = importDialog(view);
     var actions = [save, resetBtn];

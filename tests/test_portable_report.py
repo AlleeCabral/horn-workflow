@@ -261,3 +261,40 @@ def test_build_shows_the_side_view_the_sheets_the_parts_the_checks_and_the_downl
     assert 'data-downloads="ls"' in dom
     assert "/portable/ls/ne.dxf" in dom
     assert "Throat prints (9 STL)" in dom
+
+
+def _older_block():
+    """The 3 Dec shape: pieces, mouth sizes and the 3-D record, no 05b regions."""
+    block = report.portable_block(PARAMS, MASTER)
+    block.pop("build", None)
+    block.pop("mouth_decision", None)
+    return block
+
+
+def test_a_run_made_before_the_build_view_still_shows_what_it_has(tmp_path):
+    """T4 addition: the view model fills the Build fields an older run has.
+
+    A run written before the mouth card and the 05b regions carried the pieces, the
+    mouth sizes and the mouth-ground record, so the card shows those and names only
+    what a new run would add.
+    """
+    state = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    state["portable"] = _older_block()
+    view = V.build_view(state, now=FIXED_NOW)
+
+    portable = view["tables"]["portable"]
+    assert portable["build"]["side"] is None
+    assert [part["name"] for part in portable["build"]["parts"]] == ["Throat rings", "Ls"]
+    assert [column["area_m2"] for column in portable["mouth_decision"]["columns"]] == \
+        [1.6, 1.2, 0.9]
+    assert "start a new run" in portable["build"]["older_run"]
+    assert "the cut outlines" in portable["build"]["missing_text"]
+
+    _skip_without_browser()
+    dom = _dom(_render(tmp_path, view), tab="build")
+    assert "Not built yet" not in dom
+    assert 'data-older-run="note"' in dom
+    assert "start a new run to see it" in dom
+    assert 'data-parts="Ls"' in dom
+    assert 'data-area="1.6"' in dom          # the mouth card's three columns
+    assert "Use the selected size" in dom
