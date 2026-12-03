@@ -67,6 +67,13 @@ JBL_EXAMPLE = "params/horn_jbl_1200b.yaml"
 # Diagnostics, never gates: they ask whether the 96.1 Hz failure is the mesh level or the
 # single-layer formulation's interior eigenvalue, and they decide nothing (HORN-152).
 DIAGNOSTIC_CASES = ("mc-level2",)
+# The cases whose numbers go into a record (ADR-0018's oracle table and its model-check
+# table).  A record row must name a commit ``main`` contains, and this repository
+# squash-merges: a run dispatched from a branch measures a sha the merge never puts on
+# main, so the record cannot place it (main's test job refused exactly that, run
+# 47069987934).  A record case is therefore measured from main, or labelled a diagnostic.
+RECORD_CASES = ("sphere", "pipe-20x32", "pipe-32x64", "pipe-closed", "monopole",
+                "piston", "model-check")
 DIAGNOSTIC_FREQUENCIES = {"mc-level2": (91.206, 96.107, 101.272)}
 DIAGNOSTIC_SIDES = {"mc-level2": 8}   # 4 is the gate's 5 152 elements
 
@@ -306,7 +313,8 @@ def _pair(real, imag):
     return float(real), float(imag)
 
 
-def point(case: str, frequency: float, *, measure=None, adapter=None) -> dict:
+def point(case: str, frequency: float, *, measure=None, adapter=None,
+          diagnostic: bool = False) -> dict:
     """One measured point: what the case's measure returned, plus its provenance."""
     if case not in POINT_TABLE:
         raise ValueError(f"unknown case {case!r}; choose one of " + ", ".join(CASES))
@@ -329,7 +337,7 @@ def point(case: str, frequency: float, *, measure=None, adapter=None) -> dict:
     record.update(data.get("extra") or {})
     record["formulation"] = (CASE_FORMULATION.get(case) or linear.get("formulation")
                              or "single layer")
-    record["diagnostic"] = case in DIAGNOSTIC_CASES
+    record["diagnostic"] = bool(diagnostic) or case in DIAGNOSTIC_CASES
     return record
 
 
@@ -569,7 +577,8 @@ def _summary_markdown(summary: dict) -> str:
              f"- points: {summary['points']}",
              f"- unknowns: {', '.join(str(n) for n in summary['unknowns']) or 'n/a'}",
              f"- linear method: {', '.join(summary['methods']) or 'n/a'}",
-             f"- diagnostic: {bool(summary.get('diagnostic'))}",
+             "- diagnostic: " + ("True (not a record)" if summary.get("diagnostic")
+                                 else "False"),
              f"- verdict: **{summary['verdict']}**",
              "",
              "| frequency | value | unknowns | method | formulation | seconds |",
@@ -582,7 +591,7 @@ def _summary_markdown(summary: dict) -> str:
     return "\n".join(lines)
 
 
-def collect(case: str, out_dir, *, env=None) -> tuple[int, str]:
+def collect(case: str, out_dir, *, env=None, diagnostic: bool = False) -> tuple[int, str]:
     """Read every point of one case; write the summary, or refuse with the reason."""
     env = dict(os.environ if env is None else env)
     try:
@@ -592,7 +601,8 @@ def collect(case: str, out_dir, *, env=None) -> tuple[int, str]:
         return 2, f"collect: {exc}"
     run = str(env.get("GITHUB_RUN_ID") or "")
     summary = {"case": case, "run": int(run) if run.isdigit() else None,
-               "diagnostic": case in DIAGNOSTIC_CASES,
+               "diagnostic": (bool(diagnostic) or case in DIAGNOSTIC_CASES
+                              or any(bool(p.get("diagnostic")) for p in points)),
                "measured_sha": points[0]["measured_sha"], "points": len(points),
                "frequencies": [p["frequency"] for p in points],
                "unknowns": sorted({int(p["unknowns"]) for p in points if p.get("unknowns")}),
@@ -718,7 +728,8 @@ def _measured_sha() -> str:
 
 
 def main(command: str, out, *, table=None, env=None, case: str | None = None,
-         frequency: float | None = None, measure=None, adapter=None) -> int:
+         frequency: float | None = None, measure=None, adapter=None,
+         diagnostic: bool = False) -> int:
     """Run one command. 0 done, 1 the measurement failed, 2 refused or bad usage."""
     env = dict(os.environ if env is None else env)
     if command not in COMMANDS:
@@ -739,7 +750,8 @@ def main(command: str, out, *, table=None, env=None, case: str | None = None,
             print("bem_job: point needs a frequency", file=sys.stderr)
             return 2
         try:
-            data = point(case, float(frequency), measure=measure, adapter=adapter)
+            data = point(case, float(frequency), measure=measure, adapter=adapter,
+                         diagnostic=diagnostic)
         except Exception as exc:                   # noqa: BLE001 - recorded, not hidden
             print(f"bem_job: point {case} {frequency:g} Hz failed: {exc}", file=sys.stderr)
             return 1
@@ -750,7 +762,7 @@ def main(command: str, out, *, table=None, env=None, case: str | None = None,
               f"{data.get('unknowns') or '?'} unknowns, {data.get('method') or '?'}")
         return 0
     if command == "collect":
-        status, message = collect(case, out, env=env)
+        status, message = collect(case, out, env=env, diagnostic=diagnostic)
         print(message)
         return status
     table = TABLE if table is None else table
@@ -791,12 +803,20 @@ def _recent(gh) -> list[dict]:
     return rows if isinstance(rows, list) else []
 
 
-def remote(case: str, *, ref: str | None = None, gh=None, env=None,
-           out_dir: Path | None = None, sleep=time.sleep) -> int:
+def remote(case: str, *, ref: str | None = None, diagnostic: bool = False, gh=None,
+           env=None, out_dir: Path | None = None, sleep=time.sleep) -> int:
     """Dispatch one case from the ref under measure, watch it, download its summary."""
     env = dict(os.environ if env is None else env)
     if case not in CASES:
         print(f"remote: unknown case {case!r}; choose one of " + ", ".join(CASES),
+              file=sys.stderr)
+        return 2
+    if case in RECORD_CASES and (ref or "main") != "main" and not diagnostic:
+        print(f"remote: {case} is a record case and {ref} is not main.  This repository "
+              "squash-merges, so a run from a branch measures a commit the merge never "
+              "puts on main and the record cannot place it (main's test job refused "
+              "run 47069987934 for exactly that).  Dispatch from main, or pass "
+              "--diagnostic: the run is then labelled a diagnostic and enters no record.",
               file=sys.stderr)
         return 2
     gh = gh or _gh_cli
@@ -812,6 +832,8 @@ def remote(case: str, *, ref: str | None = None, gh=None, env=None,
     args = ["workflow", "run", "bem.yml", "--ref", ref or "main", "-f", f"case={case}"]
     if ref:
         args += ["-f", f"ref={ref}"]
+    if diagnostic:
+        args += ["-f", "diagnostic=true"]
     code, _out, err = gh(args)
     if code != 0:
         print(f"remote: gh workflow run failed: {(err or '').strip()[:300]}",
@@ -857,12 +879,14 @@ def _gh_cli(args: list[str]):
 
 def _cli(argv: list[str]) -> int:
     """The workflow's entry point: plan <case>, point <case> <Hz> [out], and the rest."""
+    diagnostic = "--diagnostic" in argv
+    argv = [arg for arg in argv if arg != "--diagnostic"]
     if argv and argv[0] == "--remote":
         rest = argv[1:]
         if not rest:
             return 2
         want_ref = rest[rest.index("--ref") + 1] if "--ref" in rest[:-1] else None
-        return remote(rest[0], ref=want_ref, env=os.environ)
+        return remote(rest[0], ref=want_ref, diagnostic=diagnostic, env=os.environ)
     if not argv:
         print(__doc__, file=sys.stderr)
         return 2
@@ -883,7 +907,8 @@ def _cli(argv: list[str]) -> int:
         case, rest = rest[0], rest[1:]
     if rest:
         out = Path(rest[0])
-    return main(command, out, case=case, frequency=frequency, env=os.environ)
+    return main(command, out, case=case, frequency=frequency, env=os.environ,
+                diagnostic=diagnostic)
 
 
 if __name__ == "__main__":

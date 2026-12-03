@@ -804,10 +804,10 @@ def cmd_hygiene(args: list[str]) -> int:
 
 
 def cmd_remote(args: list[str]) -> int:
-    """`tools/task remote <case> [--ref R]`: one heavy case, on GitHub, downloaded."""
+    """`tools/task remote <case> [--ref R] [--diagnostic]`: one heavy case, on GitHub."""
     if not args:
         refuse("usage: tools/task remote <" + "|".join(BEM_CASES)
-               + "> [--ref R]")
+               + "> [--ref R] [--diagnostic]")
     command = args[0]
     script = Path(__file__).resolve().parent / "events" / "bem_job.py"
     done = _run([sys.executable, str(script), "--remote", *args], cwd=repo_root(),
