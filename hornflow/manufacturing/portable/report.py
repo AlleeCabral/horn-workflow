@@ -59,7 +59,7 @@ def portable_block(params, master) -> dict:
                       params.manufacturing.panel_thickness_mm,
                       params.manufacturing.panel_material)
     options = []
-    for option in mouth_size.mouth_options(params):
+    for option in mouth_size.mouth_options(params, length_m=master.length):
         row = asdict(option)
         row["spl_db"] = {f"{int(freq)}": value
                          for freq, value in option.spl_db.items()}
@@ -87,9 +87,9 @@ def _write_csv(path: Path, columns, rows) -> Path:
     return path
 
 
-def _mouth_rows(params) -> list:
+def _mouth_rows(params, master) -> list:
     rows = []
-    for option in mouth_size.mouth_options(params):
+    for option in mouth_size.mouth_options(params, length_m=master.length):
         row = {column: getattr(option, column, "")
                for column in MOUTH_COLUMNS if hasattr(option, column)}
         for frequency, value in option.spl_db.items():
@@ -121,7 +121,8 @@ def write_run_folder(out_dir, params, master, wall_mm: float = 18.0) -> dict:
                                 layer=part.name)
         rows += piece_rows(master, split, variant, thickness, material)
     _write_csv(root / "pieces.csv", PIECE_COLUMNS, rows)
-    _write_csv(root / "mouth_options.csv", MOUTH_COLUMNS, _mouth_rows(params))
+    _write_csv(root / "mouth_options.csv", MOUTH_COLUMNS,
+               _mouth_rows(params, master))
 
     throat = root / "throat"
     throat.mkdir(parents=True, exist_ok=True)

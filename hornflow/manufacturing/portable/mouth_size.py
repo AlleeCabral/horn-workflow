@@ -42,16 +42,23 @@ def _spl_at(result, frequency: float) -> float:
     return float(np.interp(math.log10(frequency), np.log10(result.f), result.spl))
 
 
-def mouth_options(params, areas=(1.6, 1.2, 0.9)) -> list:
-    """The 1.60, 1.20 and 0.90 m2 mouths with the flare and SPL each produces."""
+def mouth_options(params, areas=(1.6, 1.2, 0.9), *, length_m=None) -> list:
+    """The 1.60, 1.20 and 0.90 m2 mouths with the flare and SPL each produces.
+
+    ``length_m`` is the resolved master length for a brief that writes
+    ``horn.length: auto``; the config leaves it None and only the solved master
+    knows it.
+    """
     if params.horn is None or params.target is None:
         raise ValueError("mouth options need a horn and a target")
-    if params.horn.length is None:
-        raise ValueError("mouth options need horn.length set: the flare follows "
+    length = params.horn.length if params.horn.length is not None else length_m
+    if length is None:
+        raise ValueError("mouth options need a horn length: the flare follows "
                          "from throat, mouth and length")
     options = []
     for area in areas:
-        horn = replace(params.horn, mouth_area=float(area), mouth_radius=None)
+        horn = replace(params.horn, length=float(length), mouth_area=float(area),
+                       mouth_radius=None)
         target = replace(params.target, fc=None)
         result = response.simulate(replace(params, horn=horn, target=target))
         if params.horn.mouth_shape == "rectangular":

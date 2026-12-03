@@ -895,10 +895,12 @@ def _tables(state: dict) -> dict:
             "no_effect": no_effect,
             "note": ("the lever had no effect" if no_effect else None),
         })
-    return {"architecture": rows, "decisive_winner": winner,
-            "winner_note": _winner_note(scored, winner),
-            "sensitivity": sensitivity,
-            "portable": state.get("portable") or None}
+    tables = {"architecture": rows, "decisive_winner": winner,
+              "winner_note": _winner_note(scored, winner),
+              "sensitivity": sensitivity}
+    if state.get("portable"):
+        tables["portable"] = state["portable"]
+    return tables
 
 
 def _current_state(state: dict, bem_state: str, gates: list, questions: list,
