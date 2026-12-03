@@ -1005,18 +1005,21 @@ badge cannot be printed from a row this page does not carry.
 
 | oracle | source | commit | measured | expected | verdict |
 |---|---|---|---|---|---|
-| pulsating sphere, radius 0.3 m, 60 and 200 Hz | run 47064603481 | 7295e8a3b | worst 0.45 percent at 60 Hz | analytic, real and imaginary parts within 2 percent | pass |
-| closed-closed pipe, 1.499 m, rings 20 / 32 stations | run 47065037847 | 7295e8a3b | 114.94 Hz, +0.47 percent | c / 2L = 114.41 Hz, within 0.5 percent | pass |
+| pulsating sphere, radius 0.3 m, 60 and 200 Hz | run 47070987598 | 0504beafc | worst 0.45 percent at 60 Hz | analytic, real and imaginary parts within 2 percent | pass |
+| closed-closed pipe, 1.499 m, rings 20 / 32 stations | run 47071293822 | 0504beafc | 114.94 Hz, +0.47 percent | c / 2L = 114.41 Hz, within 0.5 percent | pass |
 | uniform open pipe, 20 x 32 | run 46964038794 | fecaef172 | 54.69 Hz, +1.35 percent | 53.96 Hz (finite-lip end correction), within 3 percent | pass |
 | uniform open pipe, 32 x 64 | run 46964779006 | fecaef172 | 53.55 Hz, -0.77 percent | 53.96 Hz (finite-lip end correction), within 3 percent | pass |
-| rigid piston in a baffle, ka 0.2, 0.5 and 1.0 | run 47066919724 | e0a7e225f | +10.52 dB at 84 Hz, phase within 6.0 degrees | analytic R1 and X1, impedance within 2 dB and phase within 10 degrees | fail |
-| two-monopole image, 60 and 120 Hz | run 47066620293 | 7295e8a3b | worst -0.38 dB at 120 Hz | the analytic monopole pair, within 1 dB | pass |
+| rigid piston in a baffle, ka 0.2, 0.5 and 1.0 | run 47072195526 | 0504beafc | +10.52 dB at 84 Hz, worst +11.12 dB at 420 Hz, phase within 6.0 degrees | analytic R1 and X1, impedance within 2 dB and phase within 10 degrees | fail |
+| two-monopole image, 60 and 120 Hz | run 47071744993 | 0504beafc | worst -0.38 dB at 120 Hz | the analytic monopole pair, within 1 dB | pass |
 
 The pipe rows are runs 46964038794 and 46964779006 on `fecaef1`, the matrix sweep of 52 to
 56 Hz at 0.25 Hz at both levels, and both are inside the 3 percent band around 53.96 Hz. The
 other four were measured on the laptop before the plug, DP0 and quadrature 8 (`f22fc32`), so
-each was repeated on GitHub by its own `bem.yml` case; run 47064603481 (sphere, 1 280 DP0
-unknowns), 47065037847 (closed pipe, 1 280) and 47066620293 (monopole, 640) are on `7295e8a`.
+each was repeated on GitHub by its own `bem.yml` case; run 47070987598 (sphere, 1 280 DP0
+unknowns), 47071293822 (closed pipe, 1 280), 47071744993 (monopole, 640) and 47072195526
+(piston, 192) are all on `0504bea`, the merge commit, so every row sits on a commit this
+checkout contains. A row measured on a squash-merged branch's own commit cannot be placed
+from `main`, and the guard refuses it; the four were therefore re-measured from `main`.
 
 **The piston oracle fails, and its measurement is what fails.** The first run drove the two
 faces of the thin disk outward, like a breathing lens: the 6 mm gap between them fills, and
@@ -1024,12 +1027,13 @@ the face pressure is the gap's. It read +66.97 dB against Rayleigh (run 47065447
 in a rigid baffle is the same disk moving as one plate, +v on one face and -v on the other,
 so the mid-plane carries no normal velocity and is the baffle; that fix, plus the same node
 mean the horn uses, reads +10.52 dB at 84 Hz with the phase now on the right side (run
-47066919724). The remaining 3.3 times is the mean: the node average weights the lip, where a
-baffled piston's surface pressure is singular. The right integral is area weighted over the
-face, but read at the element centroids bempp's potential blows up at a point inside an
-element (+289 dB, run 47068330827), and a thicker plate on a finer ring did not change that
-(run 47068330827 and 47067613105). So the row stays at the one clean measurement, it fails
-its 2 dB band, and the formulation of this oracle is HORN-155. No tolerance moved.
+47066919724 on the branch, repeated as run 47072195526 on `0504bea`). The remaining 3.3 times
+is the mean: the node average weights the lip, where a baffled piston's surface pressure is
+singular. The right integral is area weighted over the face, but read at the element centroids
+bempp's potential blows up at a point inside an element (+289 dB, run 47068330827), and a
+thicker plate on a finer ring did not change that (run 47068330827 and 47067613105). So the
+row stays at the one clean measurement, it fails its 2 dB band, and the formulation of this
+oracle is HORN-155. No tolerance moved.
 
 The **1-D model check** stays on this page as a record of the 1-D model and enters no solver
 verdict. On the 24 reference frequencies at 5 152 elements (run 46970203804 on `734232a`) it
