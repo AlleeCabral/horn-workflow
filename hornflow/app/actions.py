@@ -688,28 +688,37 @@ class AppActions:
                                      rho=params.simulation.rho)
         diagonal = math.hypot(design.mouth_width, design.mouth_height)
         curves = self.view().get("curves") or {}
-        model_vrms = float(curves.get("drive_vrms") or params.simulation.voltage)
+        # The model curve is the brief's own level; the chart may be at the gate
+        # voltage.  Compare at the model level, then draw the measured curve at
+        # the chart's level so it sits on the chart, and name both.
+        model_vrms = float(params.simulation.voltage)
+        chart_vrms = float(curves.get("drive_vrms") or model_vrms)
         model_distance = float(curves.get("distance_m")
                                or params.simulation.observation_distance)
-        gain = 20.0 * math.log10(model_vrms / float(params.simulation.voltage))
         free = response.simulate(replace(
             params, simulation=replace(params.simulation, half_space=False)))
         ground = response.simulate(replace(
             params, simulation=replace(params.simulation, half_space=True)))
         model_curves = {
-            "free": {"f_hz": free.f, "spl_db": free.spl + gain},
-            "ground": {"f_hz": ground.f, "spl_db": ground.spl + gain},
+            "free": {"f_hz": free.f, "spl_db": free.spl},
+            "ground": {"f_hz": ground.f, "spl_db": ground.spl},
         }
         aligned = align.align(measurement, model_distance, model_vrms, diagonal)
         comparison = compare.compare(aligned, model_curves)
         model_f = np.asarray(curves.get("f_hz") or free.f, dtype=float)
         overlay = np.interp(np.log10(model_f), np.log10(aligned.freq_hz),
                             aligned.spl_db)
+        if chart_vrms != model_vrms:
+            overlay = overlay + 20.0 * math.log10(chart_vrms / model_vrms)
         block = {
             "source_name": measurement.source_name,
             "on_ground": bool(on_ground),
             "distance_m": float(distance_m), "drive_vrms": float(drive_vrms),
             "model_distance_m": model_distance, "model_vrms": model_vrms,
+            "chart_vrms": chart_vrms,
+            "drive_note": (f"compared at {model_vrms:g} V; drawn at the "
+                           f"chart's {chart_vrms:g} V" if chart_vrms != model_vrms
+                           else f"compared and drawn at {model_vrms:g} V"),
             "label": comparison.label,
             "f_hz": [float(value) for value in model_f],
             "spl_db": [float(value) for value in overlay],
