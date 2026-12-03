@@ -152,7 +152,7 @@ def test_the_portable_block_carries_the_three_d_mouth_table():
     _design, master = build_master(params, "folded_horn")
     block = report.portable_block(params, master)["mouth_3d"]
     assert block["label"] == mouth_ground.LABEL
-    assert [row["area_m2"] for row in block["sizes"]] == [1.6, 0.9]
+    assert [row["area_m2"] for row in block["sizes"]] == [1.6, 1.2, 0.9]
     assert block["delta_090_minus_160_db"]["label"] == mouth_ground.LABEL
 
 

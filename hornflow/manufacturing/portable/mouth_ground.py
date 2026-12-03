@@ -1,8 +1,9 @@
 """The 3-D mouth check, recorded (HORN-180).
 
 The 1-D table says what a smaller mouth costs by the model; this is the same
-question asked of the 3-D solver, on the ground, for the brief's 1.60 m2 mouth and
-the 0.90 m2 option.  It is a diagnostic, never a gate: the case runs when the
+question asked of the 3-D solver, on the ground, for the brief's 1.60 m2 mouth,
+the 1.20 m2 middle and the 0.90 m2 option, over 32 log-spaced points from 50 to
+200 Hz.  It is a diagnostic, never a gate: the case runs when the
 oracle record is ``BEM_VALIDATED`` or when the run is labelled ``--diagnostic``,
 and every number here carries the label below so no reader can mistake it for a
 validated result.
@@ -20,9 +21,9 @@ AREAS = (1.60, 0.90)
 
 # Filled by the record run: the run id, the commit it measured, and per area the
 # mean level and the ripple over 60 to 200 Hz.
-RUN = 47119832378
-COMMIT = "e01b35f014efee2a84bd9ff5ff9c45514588a2e4"
-NUMBERS = {1.60: (107.60, 16.12), 0.90: (101.30, 15.33)}
+RUN = 47150587075
+COMMIT = "728365859e4751608257627b8ef2b4e4a12914ea"
+NUMBERS = {1.60: (107.39, 18.24), 1.20: (106.88, 6.89), 0.90: (101.90, 14.72)}
 
 
 def labelled(value) -> dict:

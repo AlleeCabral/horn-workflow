@@ -1119,3 +1119,21 @@ is 0.79 dB smaller. That is the measured number, not a verdict. The case is one 
 frequency on its own branch ref, which is why the commit is a branch commit and the row says
 `run`: a diagnostic may be measured away from main, and it is not a record.
 
+The second run answers the middle size too (HORN-189). Run 47150587075 on `7283658`, from
+main, 32 log-spaced points from 50 to 200 Hz, 27 inside the band, same meshes and the same
+diagnostic label:
+
+| mouth | source | commit | 3-D mean 60-200 (dB) | 3-D ripple 60-200 (dB) | label |
+|---|---|---|---|---|---|
+| 1.60 m2 | run 47150587075 | 728365859 | 107.39 | 18.24 | 3-D BEM, not validated, diagnostic |
+| 1.20 m2 | run 47150587075 | 728365859 | 106.88 | 6.89 | 3-D BEM, not validated, diagnostic |
+| 0.90 m2 | run 47150587075 | 728365859 | 101.90 | 14.72 | 3-D BEM, not validated, diagnostic |
+| 1.20 minus 1.60 | run 47150587075 | 728365859 | -0.51 | -11.35 | 3-D BEM, not validated, diagnostic |
+| 0.90 minus 1.60 | run 47150587075 | 728365859 | -5.49 | -3.52 | 3-D BEM, not validated, diagnostic |
+
+The 1.20 m2 mouth is within 0.51 dB of the 1.60 on the band mean, so the middle size costs
+almost nothing in level; the 0.90 m2 mouth is 5.49 dB down. The ripple column moves with the
+number of points inside the band (16 points gave 16.12 dB for 1.60, 32 points give 18.24), so
+the two runs are not compared on ripple alone. Both tables are diagnostics: no verdict and no
+tolerance is attached to either.
+
