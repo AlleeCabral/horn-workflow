@@ -383,3 +383,30 @@ def test_the_workflow_has_plan_solve_collect_and_a_350_minute_limit():
     assert "bem_job.py collect" in text
     assert "bem_job.py plan" in text
     assert "upload-artifact" in text and "download-artifact" in text
+
+
+def test_the_diagnostic_case_is_the_one_the_issue_names():
+    """mc-level2 is 10 304 elements on the three frequencies the model check failed on."""
+    assert bem_job.case_frequencies("mc-level2") == [91.206, 96.107, 101.272]
+    assert bem_job.DIAGNOSTIC_SIDES == {"mc-level2": 8}
+    assert bem_job.CASE_FORMULATION["mc-level2"] == "single layer"
+
+
+def test_diagnostic_collect_never_writes_a_d1_verdict(tmp_path, capsys):
+    """A diagnostic has numbers, no band and no verdict: it must not read as a gate."""
+    for frequency, db in zip(bem_job.case_frequencies("mc-level2"), (-5.2, -4.9, -5.0)):
+        _write_point(tmp_path, "mc-level2", frequency, db=db, elements=10304,
+                     formulation="single layer")
+
+    assert bem_job.main("collect", tmp_path, case="mc-level2", env={}) == 0
+
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["diagnostic"] is True
+    assert summary["result"]["diagnostic"] is True
+    assert summary["result"]["band_db"] is None
+    assert summary["verdict"] == "diagnostic"
+    assert summary["verdict"] not in ("pass", "fail")
+    assert "failing_frequencies" not in summary["result"]
+    markdown = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert "diagnostic: True" in markdown and "single layer" in markdown
+    assert "pass" not in markdown.split("verdict:")[1].split("\n")[0]

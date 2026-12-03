@@ -26,7 +26,11 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-CASES = ("pipe-20x32", "pipe-32x64", "model-check", "walls-120", "walls-160", "ground-3.8")
+CASES = ("pipe-20x32", "pipe-32x64", "model-check", "walls-120", "walls-160", "ground-3.8",
+         # A diagnostic, never a gate: `mc-level2` repeats the model-check point at
+         # 10 304 elements, so the mesh half of the 96.1 Hz question is read beside the
+         # standard rows of run 46970203804 (HORN-152).
+         "mc-level2")
 LEGACY = ("pipe", "irregular", "convergence", "jbl-default")
 COMMANDS = ("plan", "point", "collect", *LEGACY)
 
@@ -42,6 +46,11 @@ MODEL_CHECK_DB = 3.0
 WALL_THICK_MM = {"walls-120": 120.0, "walls-160": 160.0}
 WALL_SPL_DB = 0.5               # the ADR's modelling assumption, 80 against 120 mm
 JBL_EXAMPLE = "params/horn_jbl_1200b.yaml"
+# Diagnostics, never gates: they ask whether the 96.1 Hz failure is the mesh level or the
+# single-layer formulation's interior eigenvalue, and they decide nothing (HORN-152).
+DIAGNOSTIC_CASES = ("mc-level2",)
+DIAGNOSTIC_FREQUENCIES = {"mc-level2": (91.206, 96.107, 101.272)}
+DIAGNOSTIC_SIDES = {"mc-level2": 8}   # 4 is the gate's 5 152 elements
 
 
 class Refused(Exception):
@@ -59,11 +68,13 @@ def _band() -> list[float]:
 
 
 def case_frequencies(case: str) -> list[float]:
-    """One case's frequency list: the pipe sweeps, or the 24 reference frequencies."""
+    """One case's frequency list: the pipe sweeps, the 24 reference, or a diagnosis pair."""
     if case in PIPE_LEVELS:
         start, stop, step = PIPE_SWEEP
         count = int(round((stop - start) / step)) + 1
         return [round(start + step * index, 3) for index in range(count)]
+    if case in DIAGNOSTIC_FREQUENCIES:
+        return [float(f) for f in DIAGNOSTIC_FREQUENCIES[case]]
     if case in WALL_THICK_MM or case in ("model-check", "ground-3.8"):
         return _band()
     raise ValueError(f"unknown case {case!r}; choose one of " + ", ".join(CASES))
@@ -99,11 +110,15 @@ def _pipe_point(case: str, frequency: float, adapter) -> dict:
     return {"z": complex(z), "p": None, "elements": len(mesh.tris)}
 
 
-def _model_check_point(frequency: float, adapter) -> dict:
-    """One frequency of the D1 model check: 3-D |Z| against the 1-D value, free-standing."""
+def _model_check_point(frequency: float, adapter, *, sides: int = 4) -> dict:
+    """One frequency of the model check: 3-D |Z| against the 1-D value, free-standing.
+
+    ``sides`` is the mesh level: 4 is the gate's 5 152 elements and 8 is the 10 304 the
+    diagnostic repeats the three failing frequencies on.
+    """
     from hornflow import bem_validate as bv
 
-    elements, _seconds, z = bv._measure(float(frequency), 4, bv.WALLS_MM[0])
+    elements, _seconds, z = bv._measure(float(frequency), sides, bv.WALLS_MM[0])
     z_1d = complex(bv._one_dimensional([float(frequency)])[0][0])
     return {"z": complex(z), "p": None, "elements": int(elements),
             "extra": {"z_1d_re": z_1d.real, "z_1d_im": z_1d.imag,
@@ -197,7 +212,13 @@ POINT_TABLE = {
     "walls-120": _wall_point,
     "walls-160": _wall_point,
     "ground-3.8": lambda case, frequency, adapter: _ground_point(frequency, adapter),
+    "mc-level2": lambda case, frequency, adapter: _model_check_point(
+        frequency, adapter, sides=8),
 }
+
+# A case that states its own formulation, so the record cannot inherit a stale one from
+# an earlier solve in the same process.
+CASE_FORMULATION = {"mc-level2": "single layer"}
 
 
 def _pair(real, imag):
@@ -225,8 +246,12 @@ def point(case: str, frequency: float, *, measure=None, adapter=None) -> dict:
                                            None if z is None else z.imag)
     record["p_re"], record["p_im"] = _pair(None if p is None else p.real,
                                            None if p is None else p.imag)
-    record.update(_linear_method(adapter))
+    linear = _linear_method(adapter)
+    record.update(linear)
     record.update(data.get("extra") or {})
+    record["formulation"] = (CASE_FORMULATION.get(case) or linear.get("formulation")
+                             or "single layer")
+    record["diagnostic"] = case in DIAGNOSTIC_CASES
     return record
 
 
@@ -368,9 +393,28 @@ def _judge_ground(case: str, points: list[dict]):
     return "recorded", result, rows
 
 
+def _judge_diagnostic(case: str, points: list[dict]):
+    """A diagnostic: the numbers and the dB against 1-D, with no band and no verdict.
+
+    The two cases exist to tell the mesh level and the formulation apart, so they must
+    never read as a gate: the band is None, the verdict is "diagnostic", and the
+    summary says so at the top level as well.
+    """
+    pairs = [(p["frequency"], float(p["db"])) for p in points]
+    result = {"diagnostic": True, "band_db": None, "points": len(pairs),
+              "formulations": sorted({str(p.get("formulation") or "single layer")
+                                      for p in points}),
+              "elements": sorted({int(p.get("elements") or 0) for p in points}),
+              "db": [[frequency, round(value, 2)] for frequency, value in pairs]}
+    rows = [(f"{frequency:g}", f"{value:+.2f} dB", point)
+            for (frequency, value), point in zip(pairs, points)]
+    return "diagnostic", result, rows
+
+
 JUDGE = {"pipe-20x32": _judge_pipe, "pipe-32x64": _judge_pipe,
          "model-check": _judge_model_check, "walls-120": _judge_wall,
-         "walls-160": _judge_wall, "ground-3.8": _judge_ground}
+         "walls-160": _judge_wall, "ground-3.8": _judge_ground,
+         "mc-level2": _judge_diagnostic}
 
 
 def _summary_markdown(summary: dict) -> str:
@@ -381,13 +425,15 @@ def _summary_markdown(summary: dict) -> str:
              f"- points: {summary['points']}",
              f"- unknowns: {', '.join(str(n) for n in summary['unknowns']) or 'n/a'}",
              f"- linear method: {', '.join(summary['methods']) or 'n/a'}",
+             f"- diagnostic: {bool(summary.get('diagnostic'))}",
              f"- verdict: **{summary['verdict']}**",
              "",
-             "| frequency | value | unknowns | method | seconds |",
-             "|---|---|---|---|---|"]
+             "| frequency | value | unknowns | method | formulation | seconds |",
+             "|---|---|---|---|---|---|"]
     for name, value, point in summary["rows"]:
         lines.append(f"| {name} | {value} | {point.get('unknowns') or 'n/a'} | "
-                     f"{point.get('method') or 'n/a'} | {point.get('seconds')} |")
+                     f"{point.get('method') or 'n/a'} | "
+                     f"{point.get('formulation') or 'n/a'} | {point.get('seconds')} |")
     lines += ["", "result: `" + json.dumps(summary["result"], default=str) + "`", ""]
     return "\n".join(lines)
 
@@ -402,6 +448,7 @@ def collect(case: str, out_dir, *, env=None) -> tuple[int, str]:
         return 2, f"collect: {exc}"
     run = str(env.get("GITHUB_RUN_ID") or "")
     summary = {"case": case, "run": int(run) if run.isdigit() else None,
+               "diagnostic": case in DIAGNOSTIC_CASES,
                "measured_sha": points[0]["measured_sha"], "points": len(points),
                "frequencies": [p["frequency"] for p in points],
                "unknowns": sorted({int(p["unknowns"]) for p in points if p.get("unknowns")}),
@@ -522,7 +569,7 @@ def _measured_sha() -> str:
 
 
 def main(command: str, out, *, table=None, env=None, case: str | None = None,
-         frequency: float | None = None, measure=None) -> int:
+         frequency: float | None = None, measure=None, adapter=None) -> int:
     """Run one command. 0 done, 1 the measurement failed, 2 refused or bad usage."""
     env = dict(os.environ if env is None else env)
     if command not in COMMANDS:
@@ -543,7 +590,7 @@ def main(command: str, out, *, table=None, env=None, case: str | None = None,
             print("bem_job: point needs a frequency", file=sys.stderr)
             return 2
         try:
-            data = point(case, float(frequency), measure=measure)
+            data = point(case, float(frequency), measure=measure, adapter=adapter)
         except Exception as exc:                   # noqa: BLE001 - recorded, not hidden
             print(f"bem_job: point {case} {frequency:g} Hz failed: {exc}", file=sys.stderr)
             return 1
