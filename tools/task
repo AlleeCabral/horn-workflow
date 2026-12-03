@@ -45,7 +45,7 @@ POLL_DELAY = float(os.environ.get("HORNFLOW_TASK_POLL_DELAY", "5"))
 RULESET = "docs/github-ruleset.json"
 FALLBACK_SLUG = "AlleeCabral/horn-workflow"
 CHECK = "test"
-SHIP_TESTS_TIMEOUT = 60
+SHIP_TESTS_TIMEOUT = 300
 CI_LOG_TAIL = 30
 # The bem.yml cases `tools/task remote` can dispatch, in the order a run takes them.
 BEM_CASES = ("pipe-20x32", "pipe-32x64", "pipe-closed", "sphere", "monopole", "piston",

@@ -882,3 +882,14 @@ def test_the_ruleset_file_records_the_owner_choices():
 
 if __name__ == "__main__":  # pragma: no cover - manual run helper
     sys.exit(subprocess.call([sys.executable, "-m", "pytest", __file__, "-q"]))
+
+
+def test_ship_gives_the_changed_tests_300_seconds():
+    """The UI branches change several slow test files; 60 s refused every one.
+
+    The message is formatted from the constant, so the number a refusal prints is
+    the number the run used.
+    """
+    text = (ROOT / "tools" / "task").read_text(encoding="utf-8")
+    assert "SHIP_TESTS_TIMEOUT = 300" in text
+    assert "took longer than {SHIP_TESTS_TIMEOUT} s" in text
