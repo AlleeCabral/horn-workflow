@@ -1101,18 +1101,19 @@ derived from the mouth, 16 log-spaced frequencies from 50 to 200 Hz. The case is
 `mouth-ground`. `tools/task remote mouth-ground` runs when the oracle record is
 `BEM_VALIDATED` or with `--diagnostic`, and refuses otherwise; the case is in
 `DIAGNOSTIC_CASES`, so every number and the Results tab's Portable build block carry
-**"3-D BEM, not validated, diagnostic"**. The solver's badge is "3-D BEM"; this table is not
-an oracle, so the number it states keeps the diagnostic label. No verdict and no tolerance
-is attached.
+**"3-D BEM, diagnostic: no exact answer to check this case against"**. The solver's own badge stays "3-D BEM" and is validated by every
+oracle row; this case has no exact answer to check against (no analytic mouth radiation
+impedance on a ground plane), so the number it states keeps the diagnostic label and the
+sentence says why. No verdict and no tolerance is attached.
 
 Run 47119832378 on `e01b35f` (the branch commit it measured; 16 points, 14 inside the band,
 2 880 DP0 unknowns, dense LU, 1 176.8 s):
 
 | mouth | source | commit | 3-D mean 60-200 (dB) | 3-D ripple 60-200 (dB) | label |
 |---|---|---|---|---|---|
-| 1.60 m2 | run 47119832378 | e01b35f01 | 107.60 | 16.12 | 3-D BEM, not validated, diagnostic |
-| 0.90 m2 | run 47119832378 | e01b35f01 | 101.30 | 15.33 | 3-D BEM, not validated, diagnostic |
-| 0.90 minus 1.60 | run 47119832378 | e01b35f01 | -6.30 | -0.79 | 3-D BEM, not validated, diagnostic |
+| 1.60 m2 | run 47119832378 | e01b35f01 | 107.60 | 16.12 | 3-D BEM, diagnostic: no exact answer to check this case against |
+| 0.90 m2 | run 47119832378 | e01b35f01 | 101.30 | 15.33 | 3-D BEM, diagnostic: no exact answer to check this case against |
+| 0.90 minus 1.60 | run 47119832378 | e01b35f01 | -6.30 | -0.79 | 3-D BEM, diagnostic: no exact answer to check this case against |
 
 The 0.90 m2 mouth reads 6.30 dB below the brief's 1.60 m2 on the band mean, and its ripple
 is 0.79 dB smaller. That is the measured number, not a verdict. The case is one job per
@@ -1125,11 +1126,11 @@ diagnostic label:
 
 | mouth | source | commit | 3-D mean 60-200 (dB) | 3-D ripple 60-200 (dB) | label |
 |---|---|---|---|---|---|
-| 1.60 m2 | run 47150587075 | 728365859 | 107.39 | 18.24 | 3-D BEM, not validated, diagnostic |
-| 1.20 m2 | run 47150587075 | 728365859 | 106.88 | 6.89 | 3-D BEM, not validated, diagnostic |
-| 0.90 m2 | run 47150587075 | 728365859 | 101.90 | 14.72 | 3-D BEM, not validated, diagnostic |
-| 1.20 minus 1.60 | run 47150587075 | 728365859 | -0.51 | -11.35 | 3-D BEM, not validated, diagnostic |
-| 0.90 minus 1.60 | run 47150587075 | 728365859 | -5.49 | -3.52 | 3-D BEM, not validated, diagnostic |
+| 1.60 m2 | run 47150587075 | 728365859 | 107.39 | 18.24 | 3-D BEM, diagnostic: no exact answer to check this case against |
+| 1.20 m2 | run 47150587075 | 728365859 | 106.88 | 6.89 | 3-D BEM, diagnostic: no exact answer to check this case against |
+| 0.90 m2 | run 47150587075 | 728365859 | 101.90 | 14.72 | 3-D BEM, diagnostic: no exact answer to check this case against |
+| 1.20 minus 1.60 | run 47150587075 | 728365859 | -0.51 | -11.35 | 3-D BEM, diagnostic: no exact answer to check this case against |
+| 0.90 minus 1.60 | run 47150587075 | 728365859 | -5.49 | -3.52 | 3-D BEM, diagnostic: no exact answer to check this case against |
 
 The 1.20 m2 mouth is within 0.51 dB of the 1.60 on the band mean, so the middle size costs
 almost nothing in level; the 0.90 m2 mouth is 5.49 dB down. The ripple column moves with the

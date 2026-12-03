@@ -59,51 +59,6 @@
     return box;
   }
 
-  function mouthCard(p) {
-    var box = card('Mouth size', 'same length and throat');
-    box.appendChild(dataTable((p.mouth_options || []).map(function (row) {
-      return [num(row.area_m2, 2), num(row.width_m, 3), num(row.height_m, 3),
-              num(row.flare_fc_hz, 1) + ' Hz'];
-    }), [{ label: 'Mouth (m2)', num: true }, { label: 'Width (m)', num: true },
-         { label: 'Height (m)', num: true }, { label: 'Flare', num: true }]));
-
-    var cost = el('table', { class: 'data' }, [
-      el('tr', {}, [el('th', { text: 'Case' }),
-                    el('th', { class: 'num', text: '60 Hz' }),
-                    el('th', { class: 'num', text: '65 Hz' }),
-                    el('th', { class: 'num', text: '80 Hz' }),
-                    el('th', { class: 'num', text: '100 Hz' }),
-                    el('th', { class: 'num', text: '150 Hz' }),
-                    el('th', { class: 'num', text: 'Mean 60 to 200 (dB)' }),
-                    el('th', { class: 'num', text: 'Ripple 60 to 200 (dB)' }),
-                    el('th', { class: 'num', text: 'Against the brief (dB)' })])
-    ]);
-    function costRow(row, label, spl, mean, ripple, delta) {
-      return el('tr', { 'data-mouth': label }, [
-        el('td', { text: label + ', ' + num(row.area_m2, 2) + ' m2' }),
-        el('td', { class: 'num', text: num(spl['60'], 1) }),
-        el('td', { class: 'num', text: num(spl['65'], 1) }),
-        el('td', { class: 'num', text: num(spl['80'], 1) }),
-        el('td', { class: 'num', text: num(spl['100'], 1) }),
-        el('td', { class: 'num', text: num(spl['150'], 1) }),
-        el('td', { class: 'num', text: num(mean, 2) }),
-        el('td', { class: 'num', text: num(ripple, 2) }),
-        el('td', { class: 'num', text: num(delta, 2) })]);
-    }
-    (p.mouth_options || []).forEach(function (row) {
-      cost.appendChild(costRow(row, 'Free space', row.spl_db || {},
-        row.mean_db_60_200, row.ripple_db_60_200, row.delta_db_vs_brief));
-      cost.appendChild(costRow(row, 'On the ground', row.ground_spl_db || {},
-        row.ground_mean_db_60_200, row.ground_ripple_db_60_200,
-        row.ground_delta_db_vs_brief));
-    });
-    box.appendChild(cost);
-    if (p.one_d_note) {
-      box.appendChild(el('p', { class: 'note muted one-d-note', text: p.one_d_note }));
-    }
-    return box;
-  }
-
   // The mouth decision (T3a, HORN-184): one column per size, every number with the
   // label the model gave it, the three 3-D curves and their 1-D ground curves, and
   // one button.  The page ranks nothing; the owner reads and picks.
@@ -167,6 +122,10 @@
     (d.dips || []).forEach(function (line) {
       notes.appendChild(el('p', { class: 'note muted', text: line }));
     });
+    if (d.note) {
+      notes.appendChild(el('p', { class: 'note muted', 'data-mouth-note': 'true',
+                                  text: d.note }));
+    }
     box.appendChild(notes);
 
     var chart = el('div', { class: 'chart-box', 'role': 'group',
@@ -253,7 +212,6 @@
     var grid = el('div', { class: 'card-grid single',
                           'data-portable': 'section' }, []);
     grid.appendChild(piecesCard(p));
-    grid.appendChild(mouthCard(p));
     var decision = mouthDecisionCard(view, pane);
     if (decision) { grid.appendChild(decision); }
     var check = mouthCheckCard(p);

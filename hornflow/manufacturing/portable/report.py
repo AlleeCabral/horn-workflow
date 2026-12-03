@@ -160,6 +160,16 @@ def _mouth_decision(options) -> dict:
         series.append({"name": "%.2f m2, 1-D" % area, "kind": "one_d",
                        "area_m2": area, "style": "dashed", "tone": tone,
                        "y": list(mouth_ground.CURVES_1D.get(area, []))})
+    note = ""
+    if len(options) > 1:
+        brief_area = float(options[0].area_m2)
+        small = float(options[-1].area_m2)
+        one_d = (float(options[-1].ground_mean_db_60_200)
+                 - float(options[0].ground_mean_db_60_200))
+        three_d = summaries[small]["mean_db"] - summaries[brief_area]["mean_db"]
+        note = ("Against the brief's mouth: the 1-D ground model says %+.1f dB for the "
+                "%.2f m2 mouth, the 3-D check says %+.1f dB. The 1-D model does not "
+                "see the ground reflection, so the two disagree." % (one_d, small, three_d))
     return {
         "title": "Mouth size",
         "band_hz": list(mouth_ground.BAND_HZ),
@@ -167,6 +177,7 @@ def _mouth_decision(options) -> dict:
                      "label": "%.2f m2" % o.area_m2} for o in options],
         "rows": rows,
         "dips": [dip_text(o) for o in options],
+        "note": note,
         "chart": {"f_hz": list(mouth_ground.CURVES_HZ),
                   "band_hz": list(mouth_ground.BAND_HZ), "series": series,
                   "x_label": "Frequency (Hz)",

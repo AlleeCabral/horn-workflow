@@ -120,8 +120,8 @@ def test_build_tab_shows_the_portable_section(tmp_path):
     assert "Parts to cut and print" in dom
     assert "corners sharp, area law identical to the master" in dom
     assert "sizes and masses: estimate; mouth SPL: 1-D model" in dom
-    assert "Free space" in dom and "On the ground" in dom
-    assert "Ripple 60 to 200 (dB)" in dom
+    # the nine-column cost table is gone: the decision card carries the sizes
+    assert "Against the brief (dB)" not in dom     # the nine-column table is gone
     assert "3-D mouth check" in dom
     assert mouth_ground.LABEL in dom
     assert 'data-mouth-3d="label"' in dom
@@ -190,5 +190,7 @@ def test_the_build_tab_draws_the_mouth_card_with_labels_and_six_series(tmp_path)
                  "1.20 m2, 1-D", "0.90 m2, 3-D", "0.90 m2, 1-D"):
         assert name in dom, name
     assert "deepest dip" in dom
+    assert 'data-mouth-note="true"' in dom
+    assert "the 1-D ground model says" in dom and "the 3-D check says" in dom
     assert "Use the selected size" in dom
     assert "nothing here is ranked or suggested" in dom

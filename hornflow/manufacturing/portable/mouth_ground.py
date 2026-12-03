@@ -15,7 +15,7 @@ prints what the run measured and computes nothing.
 
 from __future__ import annotations
 
-LABEL = "3-D BEM, not validated, diagnostic"
+LABEL = "3-D BEM, diagnostic: no exact answer to check this case against"
 BAND_HZ = (60.0, 200.0)
 AREAS = (1.60, 0.90)
 

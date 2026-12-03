@@ -631,7 +631,8 @@ dialog::backdrop { background: var(--overlay); }
   background: var(--accent-band);
 }
 .mouth-decision td[data-row], .mouth-decision th[data-area] { white-space: normal; }
-.badge-in-cell { display: block; margin: 2px 0 0; white-space: normal; }
+.badge-in-cell { display: inline-block; margin-left: 6px; vertical-align: 1px;
+                  font-size: 10px; padding: 0 6px; white-space: normal; }
 .mouth-actions {
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   border-top: 1px solid var(--border); padding-top: 12px;
