@@ -23,8 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 UI = ROOT / "hornflow" / "viz" / "viewer" / "ui"
-NEW_SCRIPTS = [UI / "charts.js", UI / "results.js", UI / "bench.js",
-               UI / "diary.js"]
+NEW_SCRIPTS = [UI / "charts.js", UI / "build.js", UI / "sound.js",
+               UI / "bench.js", UI / "diary.js"]
 
 # What "computing physics in the browser" looks like in this codebase.
 FORBIDDEN = [r"Math\.sqrt", r"Math\.pow", r"Math\.log\(", r"\*\s*1\.414",
@@ -58,19 +58,23 @@ def test_charts_whitelists_exactly_its_coordinate_mapping():
         assert pattern != r"Math\.log\(" or "Math.log(" not in block
 
 
-def test_results_renders_the_models_words():
-    text = (UI / "results.js").read_text(encoding="utf-8")
-    # The sentence is the model's (tables.winner_note): a tie and "nothing
-    # feasible" are different findings (review of HORN-54).
-    assert "winner_note" in text
+def test_build_renders_the_models_words():
+    text = (UI / "build.js").read_text(encoding="utf-8")
+    # Every row, note and badge is the model's (tables.portable).
+    assert "tables" in text and "portable" in text
+    assert "data-portable" in text                  # the region's hook, as before
+    assert "HornflowBuild" in text
+    # The architecture sentence is the model's (tables.winner_note): a tie and
+    # "nothing feasible" are different findings (review of HORN-54), and it now
+    # sits on the Diary under the run (T1).
+    diary = (UI / "diary.js").read_text(encoding="utf-8")
+    assert "winner_note" in diary
     assert "No acoustic winner" not in text
-    assert "view.headline" in text and "view.tables" in text
-    assert "HornflowCharts" in text
 
 
-def test_the_results_badge_class_comes_from_the_evidence_label():
+def test_the_badge_class_comes_from_the_evidence_label():
     """The class keys on the model's evidence field, not on the badge wording."""
-    text = (UI / "results.js").read_text(encoding="utf-8")
+    text = (UI / "dom.js").read_text(encoding="utf-8")
     assert "item.evidence" in text
     assert "EVIDENCE_CLASS" in text
     assert "item.badge === '3-D BEM'" not in text
@@ -79,11 +83,13 @@ def test_the_results_badge_class_comes_from_the_evidence_label():
 
 
 def test_the_charts_use_the_axis_labels_the_page_sends():
-    results = (UI / "results.js").read_text(encoding="utf-8")
     charts = (UI / "charts.js").read_text(encoding="utf-8")
-    assert results.count("xLabel:") >= 3 and results.count("yLabel:") >= 3
+    bench = (UI / "bench.js").read_text(encoding="utf-8")
+    sound = (UI / "sound.js").read_text(encoding="utf-8")
+    assert bench.count("xLabel:") >= 2 and bench.count("yLabel:") >= 2
+    assert "xLabel:" in sound and "yLabel:" in sound
     assert "spec.xLabel" in charts and "spec.yLabel" in charts
-    assert "Frequency (Hz)" in results
+    assert "Frequency (Hz)" in bench
 
 
 def test_app_js_builds_the_tab_list_from_the_page_and_the_registry():
@@ -144,7 +150,7 @@ def test_the_page_loads_the_scripts_after_app():
     html = (ROOT / "hornflow" / "viz" / "viewer" / "index.html").read_text(
         encoding="utf-8")
     assert html.index("ui/app.js") < html.index("ui/charts.js")
-    assert html.index("ui/charts.js") < html.index("ui/results.js")
+    assert html.index("ui/charts.js") < html.index("ui/build.js")
 
 
 def test_the_scene_url_and_its_run_guard_come_from_the_model():
@@ -159,7 +165,8 @@ def test_the_scene_url_and_its_run_guard_come_from_the_model():
     block = html.split("reload: function (runId)")[1].split("};")[0]
     assert "sceneWanted" in block
     assert block.index("sceneWanted") < block.index("mountRoot(gltf.scene)")
-    assert html.index("ui/results.js") < html.index("ui/bench.js")
+    assert html.index("ui/build.js") < html.index("ui/bench.js")
+    assert html.index("ui/sound.js") < html.index("ui/bench.js")
     assert html.index("ui/bench.js") < html.index("ui/diary.js")
 
 

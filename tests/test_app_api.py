@@ -758,7 +758,8 @@ def test_corrupt_state_is_reported_not_treated_as_a_first_run(project):
     assert v["error"]["code"] == "state_unreadable"
     assert "state.json" in v["error"]["message"]
     # The page only draws the shell from a view that passes the app.js gate, and
-    # the strip takes its text from view.mode / view.error (app.js renderStrip).
+    # the note bar prints view.error when the state cannot be read
+    # (app.js showStateError; the old summary strip carried the same sentence).
     # A hand-built dict without view_schema sent the browser to viewerOnly(),
     # which removed the tabs and never rendered the message (review of HORN-17).
     assert v["view_schema"] == VIEW_SCHEMA

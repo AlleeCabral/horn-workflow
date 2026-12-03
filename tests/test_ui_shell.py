@@ -1,0 +1,265 @@
+"""The app shell (Phase UI T1, HORN-182).
+
+One shell for every tab: a top bar with the wordmark, a real tablist and the run
+picker at the top right; a main area with cards; components declared once in
+`app.css`.  The mockups in `docs/ui/mockups/` are the target, in this order:
+Bench, Viewer, Workflow, Diary, Build, Sound.
+
+What is checked here:
+
+1. the tablist: six tabs in the mockup order, `role="tab"`, `aria-selected`,
+   `aria-controls` and one tabpanel per tab;
+2. the run picker: a labelled select at the top right that opens on the run on
+   screen (the newest run when the host is started without `--run-dir`);
+3. the move: the Results tab is gone and its regions live on Build, Diary and
+   Bench;
+4. no inline style attribute, in the shell or in the markup the scripts build;
+5. no sideways scroll at 1280 on every tab, read from the live layout;
+6. no internal name in the rendered text of the tabs this task owns.  The
+   Workflow tab's plain-words pass is T7 (HORN-188) and is not checked here.
+
+Run:  python3 -m pytest tests/test_ui_shell.py -q
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from html import unescape
+from pathlib import Path
+from urllib.parse import quote
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from hornflow.app import view as V                                          # noqa: E402
+from test_workflow_ui import _render, _skip_without_browser                # noqa: E402
+
+UI = ROOT / "hornflow" / "viz" / "viewer" / "ui"
+SHELL = ROOT / "hornflow" / "viz" / "viewer" / "index.html"
+FIXED_NOW = "2026-10-03T00:00:00+00:00"
+
+# The mockup order (01-bench, 02-viewer, workflow, 04-diary, 05b-build,
+# 03-sound-at-event) and the label each tab carries.
+TABS = ("Bench", "Viewer", "Workflow", "Diary", "Build", "Sound")
+PANE = {label: label.lower() for label in TABS}
+
+# The tabs this task owns.  Workflow keeps its wording until T7 (HORN-188).
+OWNED = ("bench", "viewer", "diary", "build", "sound")
+
+
+# ---------------------------------------------------------------------------
+#  static contract
+# ---------------------------------------------------------------------------
+def test_the_tablist_is_the_six_tabs_in_the_mockup_order():
+    html = SHELL.read_text(encoding="utf-8")
+    nav = re.search(r'<nav id="tabs"[^>]*>(.*?)</nav>', html, re.S)
+    assert nav is not None, "the shell has no tablist"
+    assert 'role="tablist"' in nav.group(0)
+    found = re.findall(r'<button[^>]*data-pane="([a-z]+)"[^>]*>\s*([A-Za-z]+)\s*'
+                       r'</button>', nav.group(1))
+    assert [label for _, label in found] == list(TABS)
+    assert [pane for pane, _ in found] == [PANE[label] for label in TABS]
+
+
+def test_every_tab_is_a_tab_and_owns_one_tabpanel():
+    html = SHELL.read_text(encoding="utf-8")
+    for label in TABS:
+        pane = PANE[label]
+        button = re.search(r'<button[^>]*data-pane="%s"[^>]*>' % pane, html)
+        assert button, label
+        tag = button.group(0)
+        assert 'role="tab"' in tag, label
+        assert 'aria-controls="pane-%s"' % pane in tag, label
+        assert re.search(r'aria-selected="(true|false)"', tag), label
+        section = re.search(r'<section[^>]*id="pane-%s"[^>]*>' % pane, html)
+        assert section, label
+        assert 'role="tabpanel"' in section.group(0), label
+        assert 'aria-labelledby="tab-%s"' % pane in section.group(0), label
+
+
+def test_exactly_one_tab_is_selected_and_holds_the_tab_stop():
+    html = SHELL.read_text(encoding="utf-8")
+    nav = re.search(r'<nav id="tabs"[^>]*>(.*?)</nav>', html, re.S).group(1)
+    buttons = re.findall(r"<button[^>]*>", nav)
+    assert sum('aria-selected="true"' in b for b in buttons) == 1
+    assert sum('tabindex="0"' in b for b in buttons) == 1
+    assert sum('tabindex="-1"' in b for b in buttons) == len(buttons) - 1
+
+
+def test_the_tablist_moves_with_the_arrow_keys():
+    js = (UI / "app.js").read_text(encoding="utf-8")
+    for key in ("ArrowRight", "ArrowLeft", "Home", "End"):
+        assert "'%s'" % key in js, key
+    assert "aria-selected" in js and "tabindex" in js
+
+
+def test_the_results_tab_is_gone_and_its_regions_moved():
+    html = SHELL.read_text(encoding="utf-8")
+    assert 'data-pane="results"' not in html and 'id="pane-results"' not in html
+    assert "ui/results.js" not in html and not (UI / "results.js").exists()
+    assert "data-portable" in (UI / "build.js").read_text(encoding="utf-8")
+    diary = (UI / "diary.js").read_text(encoding="utf-8")
+    assert "Architecture comparison" in diary and "Sensitivity" in diary
+    bench = (UI / "bench.js").read_text(encoding="utf-8")
+    assert "data-import" in bench and "Measured against modelled" in bench
+    assert html.index("ui/app.js") < html.index("ui/build.js")
+    assert html.index("ui/charts.js") < html.index("ui/build.js")
+
+
+def test_the_run_picker_is_a_labelled_select_at_the_top_right():
+    html = SHELL.read_text(encoding="utf-8")
+    header = re.search(r'<header id="header">(.*?)</header>', html, re.S).group(1)
+    assert '<label for="run-picker">Run</label>' in header
+    assert re.search(r'<select[^>]*id="run-picker"[^>]*>', header)
+    assert header.index('id="run-picker"') > header.index('id="tabs"')
+
+
+def test_the_run_picker_opens_on_the_newest_run_and_moves_the_page():
+    js = (UI / "app.js").read_text(encoding="utf-8")
+    block = js.split("function buildRunPicker()")[1].split("\n  }")[0]
+    # the model lists the runs oldest first; the picker shows the newest first
+    assert "runs_available" in block and ".reverse()" in block
+    assert "run.run_id" in block and ".selected = true" in block
+    # a pick is a run change: the host selects it, then the page re-reads the view
+    assert "post('/api/run'" in js
+    assert "window.HornflowApplyView" in js or "applyView(" in js
+
+
+def test_the_shell_has_no_inline_style_attribute():
+    html = SHELL.read_text(encoding="utf-8")
+    assert "style=" not in html
+    # A CSS declaration, never a chart series' dash style (that key is data).
+    declaration = (r"style\s*:\s*['\"](?:margin|padding|width|height|position|top|"
+                   r"left|right|bottom|background|border|color|display|font|grid|"
+                   r"flex|min-|max-)")
+    for path in sorted(UI.glob("*.js")):
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(declaration, text), path.name
+        assert "innerHTML" not in text, path.name
+    css = (UI / "app.css").read_text(encoding="utf-8")
+    outside = css.split(":root {", 1)[1].split("}", 1)[1]
+    assert not re.search(r"#(?:[0-9a-fA-F]{6})\b", outside)
+
+
+def test_the_main_area_has_a_left_edge_that_is_not_clipped():
+    css = (UI / "app.css").read_text(encoding="utf-8")
+    assert "--shell-pad" in css
+    assert ".pane { padding: var(--shell-pad);" in css
+    assert "overflow: hidden" in css.split("#panes {", 1)[1].split("}", 1)[0]
+
+
+def test_the_components_are_declared_once_in_the_stylesheet():
+    css = (UI / "app.css").read_text(encoding="utf-8")
+    for selector in (".card {", ".card-head {", "table.data {",
+                     "table.data .num {", ".badge {", ".seg {", ".btn-primary {",
+                     ".btn-secondary {", "dialog {"):
+        assert css.count(selector) == 1, selector
+
+
+# ---------------------------------------------------------------------------
+#  the rendered page (real browser, no automation library)
+# ---------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def shell_view(pipeline_run):
+    """The session's real run, with two older sibling runs beside it."""
+    state = json.loads((pipeline_run / "state.json").read_text(encoding="utf-8"))
+    run_id = state["run"]["run_id"]
+    older = ["run_20260101T000000+0000_aaaaaa", "run_20260102T000000+0000_bbbbbb"]
+    return V.build_view(state, run_dir=pipeline_run, now=FIXED_NOW,
+                        runs_available=older + [run_id])
+
+
+def _page(tmp_path, view, tab, width=1280):
+    from test_workflow_ui import _dump_dom
+
+    url = "file://" + quote(str(_render(tmp_path, view))) + "?tab=" + tab
+    return _dump_dom(url, budget=8000, width=width)
+
+
+def test_the_rendered_page_exposes_the_six_tabs_and_one_panel(tmp_path, shell_view):
+    _skip_without_browser()
+    dom = _page(tmp_path, shell_view, "build")
+    for label in TABS:
+        assert ">%s<" % label in dom, label
+    selected = re.findall(r'<button[^>]*role="tab"[^>]*aria-selected="true"[^>]*>'
+                          r"\s*([A-Za-z]+)\s*</button>", dom)
+    assert selected == ["Build"], selected
+    panels = re.findall(r'<section[^>]*id="pane-([a-z]+)"[^>]*role="tabpanel"'
+                        r'[^>]*aria-hidden="(true|false)"', dom)
+    assert len(panels) == 6, panels
+    assert [name for name, hidden in panels if hidden == "false"] == ["build"]
+
+
+def test_the_run_picker_renders_newest_first_with_the_run_on_screen_selected(
+        tmp_path, shell_view):
+    _skip_without_browser()
+    dom = _page(tmp_path, shell_view, "bench")
+    select = re.search(r'<select[^>]*id="run-picker"[^>]*>(.*?)</select>', dom, re.S)
+    assert select is not None, "no run picker on the page"
+    options = re.findall(r'<option[^>]*value="([^"]+)"([^>]*)>', select.group(1))
+    runs = list(shell_view["run"]["runs_available"])
+    assert [value for value, _ in options] == list(reversed(runs))
+    chosen = [value for value, attrs in options if "selected" in attrs]
+    assert chosen == [shell_view["run"]["run_id"]]
+
+
+def test_no_tab_scrolls_sideways_at_1280(tmp_path, shell_view):
+    _skip_without_browser()
+    for tab in PANE.values():
+        dom = _page(tmp_path, shell_view, tab)
+        found = re.search(r'<html[^>]*data-scroll-width="(\d+)"', dom)
+        assert found is not None, "the shell records no layout width (%s)" % tab
+        assert int(found.group(1)) <= 1280, (tab, found.group(1))
+
+
+def _visible_text(dom: str) -> str:
+    """The text a reader sees: no tags, no scripts, no attribute values."""
+    dom = re.sub(r"<script.*?</script>", " ", dom, flags=re.S)
+    dom = re.sub(r"<style.*?</style>", " ", dom, flags=re.S)
+    return unescape(re.sub(r"<[^>]+>", " ", dom))
+
+
+def _section(dom: str, name: str) -> str:
+    """One pane, up to its matching close tag (panes nest cards)."""
+    at = dom.index('id="pane-%s"' % name)
+    start = dom.rindex("<section", 0, at)
+    depth, cursor = 0, start
+    while True:
+        opened = dom.find("<section", cursor + 1)
+        closed = dom.find("</section>", cursor + 1)
+        if closed < 0:
+            return dom[start:]
+        if 0 <= opened < closed:
+            depth, cursor = depth + 1, opened
+        elif depth == 0:
+            return dom[start:closed + len("</section>")]
+        else:
+            depth, cursor = depth - 1, closed
+
+
+def test_no_internal_name_reaches_the_screen_on_the_tabs_this_task_owns(
+        tmp_path, shell_view):
+    """The list is the point: these words are the model's, not the reader's."""
+    _skip_without_browser()
+    internal = [
+        "GUI_REQUIRED", "MANUAL_SOLVE_PENDING", "MANUAL_SOLVE_COMPLETED",
+        "VIPS_IMPORTED", "INPUTS_GENERATED", "BEM_VALIDATED",
+        "BEM_ACCEPTED_WITH_TOLERANCE", "BEM_REJECTED", "pending_external",
+        "needs_input", "in_progress", "closed_rejected", "first_run",
+        "state_error", "not_applicable", "n/a dB",
+    ]
+    internal += [s["id"] for s in shell_view["workflow_stages"]]
+    internal += [g["stage"] for g in shell_view["gates"]]
+    internal += [q["id"] for q in shell_view["questions"]]
+
+    dom = _page(tmp_path, shell_view, "build")
+    header = re.search(r'<header id="header".*?</header>', dom, re.S).group(0)
+    text = _visible_text(header) + " ".join(
+        _visible_text(_section(dom, name)) for name in OWNED)
+    for word in internal:
+        assert word not in text, "internal name on screen: %s" % word

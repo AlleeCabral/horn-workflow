@@ -2,9 +2,10 @@
  *
  * Additive only: the viewer's own markup and script are untouched. This file
  * does two things:
- *   1. renders the Workflow / Results panes from the embedded app_view model
- *      (read-only - it never computes or decides anything);
- *   2. adds the Dimensions overlay to the existing 3D view.
+ *   1. renders the Workflow pane from the embedded app_view model (read-only -
+ *      it never computes or decides anything), and hands every other tab to the
+ *      module that owns it (bench.js, diary.js, build.js, sound.js);
+ *   2. owns the shell itself: the tablist, the run picker and the 3-D view.
  *
  * If the app_view model is absent or empty, every tab except Viewer is removed
  * and the page behaves exactly like the original viewer.
@@ -57,7 +58,7 @@
       setTimeout(function () { btn.textContent = old; }, 1200);
     }
     function fallback() {
-      var ta = h('textarea', { style: 'position:fixed;top:-1000px' });
+      var ta = h('textarea', { class: 'offscreen' });
       ta.value = text;
       document.body.appendChild(ta);
       ta.select();
@@ -147,8 +148,10 @@
     var bar = document.getElementById('app-note');
     if (!bar) {
       bar = h('div', { class: 'app-note', id: 'app-note' });
-      var host = document.getElementById('tabs');
-      if (host && host.parentNode) { host.parentNode.insertBefore(bar, host.nextSibling); }
+      var header = document.getElementById('header');
+      if (header && header.parentNode) {
+        header.parentNode.insertBefore(bar, header.nextSibling);
+      }
     }
     bar.className = 'app-note' + (cls ? ' ' + cls : '');
     bar.textContent = msg || '';
@@ -184,21 +187,36 @@
   try { view = JSON.parse(raw); } catch (e) { viewerOnly(); return; }
   if (!view || !view.view_schema) { viewerOnly(); return; }
 
-  function activate(name) {
+  // The layout width, in a data attribute the screenshot job and the 1280 test
+  // read without a browser-automation library: a page that scrolls sideways
+  // reads wider than the window.
+  function recordLayout() {
+    var root = document.documentElement;
+    root.setAttribute('data-scroll-width', String(root.scrollWidth));
+  }
+
+  function activate(name, focus) {
     currentTab = name;
     tabButtons.forEach(function (b) {
-      b.classList.toggle('active', b.getAttribute('data-pane') === name);
+      var on = b.getAttribute('data-pane') === name;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.setAttribute('tabindex', on ? '0' : '-1');
+      if (on && focus) { b.focus(); }
     });
     // The panes are the list: a tab that adds a pane is a tab that activates,
     // with no array in this file to keep in step (review of HORN-54).
     paneNames().forEach(function (p) {
       var pane = document.getElementById('pane-' + p);
-      if (pane) pane.classList.toggle('inactive', p !== name);
+      if (!pane) return;
+      pane.classList.toggle('inactive', p !== name);
+      pane.setAttribute('aria-hidden', p === name ? 'false' : 'true');
     });
-    if (tabRenderers[name]) { tabRenderers[name](); }
+    if (tabRenderers && tabRenderers[name]) { tabRenderers[name](); }
     // Inactive panes keep their layout (visibility, not display), so nothing
     // needs re-measuring - a nudge keeps the canvas-backed pane honest anyway.
     window.dispatchEvent(new Event('resize'));
+    recordLayout();
   }
 
   function paneNames() {
@@ -219,6 +237,19 @@
       store('hornflow.tab', name);
       activate(name);
     });
+    // The standard tablist keys: Left/Right between tabs, Home/End to the ends.
+    btn.addEventListener('keydown', function (ev) {
+      var i = tabButtons.indexOf(btn), j = null;
+      if (ev.key === 'ArrowRight') { j = (i + 1) % tabButtons.length; }
+      else if (ev.key === 'ArrowLeft') { j = (i - 1 + tabButtons.length) % tabButtons.length; }
+      else if (ev.key === 'Home') { j = 0; }
+      else if (ev.key === 'End') { j = tabButtons.length - 1; }
+      if (j === null) return;
+      ev.preventDefault();
+      var next = tabButtons[j].getAttribute('data-pane');
+      store('hornflow.tab', next);
+      activate(next, true);
+    });
   }
 
   // The tab registry (Task 5): a module registers the renderer *and the label*
@@ -226,7 +257,8 @@
   var currentTab = 'viewer';
   var tabRenderers = {
     workflow: renderWorkflow,
-    results: renderResults
+    build: renderBuild,
+    sound: renderSound
   };
   window.HornflowTabs = {
     activate: activate,
@@ -237,8 +269,11 @@
       if (!btn && label) {
         var nav = document.getElementById('tabs');
         if (nav) {
-          btn = h('button', { class: 'tab', 'data-pane': name, text: label });
-          nav.insertBefore(btn, document.getElementById('strip') || null);
+          btn = h('button', { class: 'tab', type: 'button', role: 'tab',
+                              'data-pane': name, text: label,
+                              'aria-selected': 'false', tabindex: '-1' });
+          btn.setAttribute('aria-controls', 'pane-' + name);
+          nav.appendChild(btn);
           wireTab(btn);
           tabButtons.push(btn);
         }
@@ -261,6 +296,8 @@
     tabButtons.forEach(function (b) {
       if (b.getAttribute('data-pane') !== 'viewer') b.parentNode.removeChild(b);
     });
+    var picker = document.getElementById('run-picker');
+    if (picker) { picker.disabled = true; }
     activate('viewer');
   }
 
@@ -299,35 +336,51 @@
     return '';
   }
 
-  // ---------------------------------------------------------------- strip
-  function renderStrip() {
-    var strip = document.getElementById('strip');
-    if (!strip) return;
-    clear(strip);
-    var cs = view.current_state || {};
-    var runId = view.run ? view.run.run_id : 'no run yet';
-    // The page shows the readable part of the run id and keeps the full one in
-    // the tooltip, so the header stays on one line at 1280 (task 0.5).
-    var run = runId.replace(/^run_/, '');
-    [
-      h('span', { text: (view.project && view.project.name) || '(unnamed)',
-                  title: (view.project && view.project.name) || '' }),
-      h('span', { class: 'sep', text: '\u00b7' }),
-      h('span', { text: run, title: runId }),
-      h('span', { class: 'sep', text: '\u00b7' }),
-      h('span', { class: 'chip ' + bemChipClass(cs.bem_state || view.mode),
-                  text: cs.bem_state || view.mode }),
-      h('span', { class: 'sep', text: '\u00b7' }),
-      h('span', { class: 'next',
-                  title: view.mode === 'state_error'
-                    ? ((view.error || {}).message || 'state.json cannot be read')
-                    : 'next: ' + ((view.next_action && view.next_action.label) || '-'),
-                  text: view.mode === 'state_error'
-                    ? ((view.error || {}).message || 'state.json cannot be read')
-                    : 'next: ' + ((view.next_action && view.next_action.label) || '-') }),
-      h('span', { class: 'sep', text: '\u00b7' }),
-      h('span', { class: 'opt', text: 'assumptions: ' + (cs.assumptions || 0) })
-    ].forEach(function (b) { strip.appendChild(b); });
+  // ---------------------------------------------------------------- run picker
+  // The picker is the one run switcher: the model lists the project's runs
+  // oldest first (`runs_available`), so the picker shows the newest first and
+  // opens on the run on screen.  A host started without `--run-dir` opens the
+  // newest run, which is then the first option.
+  function buildRunPicker() {
+    var select = document.getElementById('run-picker');
+    if (!select) return;
+    clear(select);
+    var run = view.run || {};
+    var ids = (run.runs_available || []).slice();
+    if (run.run_id && ids.indexOf(run.run_id) < 0) { ids.push(run.run_id); }
+    ids.reverse();
+    ids.forEach(function (id) {
+      var option = h('option', { value: id }, [id]);
+      if (id === run.run_id) {
+        option.setAttribute('selected', 'selected');
+        option.selected = true;
+      }
+      select.appendChild(option);
+    });
+    var canSwitch = view.host === 'local' && ids.length > 1;
+    select.disabled = !canSwitch;
+    select.title = !run.run_id ? 'No run yet'
+      : canSwitch ? 'Another run of this project'
+      : 'This page shows one run. Start the local host to open another.';
+  }
+
+  function wireRunPicker() {
+    var select = document.getElementById('run-picker');
+    if (!select) return;
+    select.addEventListener('change', function () {
+      var wanted = select.value;
+      if (!wanted) return;
+      post('/api/run', { run_id: wanted }).then(function () {
+        return fetch('/api/view');
+      }).then(function (r) {
+        return r.ok ? r.json() : null;
+      }).then(function (next) {
+        if (next && next.view_schema) { window.HornflowApplyView(next); }
+      }).catch(function (e) {
+        note('Run ' + wanted + ' could not be opened: ' + e.message, 'bad');
+        buildRunPicker();
+      });
+    });
   }
 
 
@@ -504,8 +557,9 @@
       var bar = h('div', { class: 'pbar', role: 'progressbar',
                            'aria-valuenow': String(lv.percent || 0),
                            'aria-valuemin': '0', 'aria-valuemax': '100' });
-      bar.appendChild(h('div', { class: 'pfill',
-                                 style: 'width:' + (lv.percent || 0) + '%' }));
+      var fill = h('div', { class: 'pfill' });
+      fill.style.width = (lv.percent || 0) + '%';
+      bar.appendChild(fill);
       box.appendChild(bar);
       box.appendChild(h('div', { class: 'muted',
         text: (lv.stages_passed || 0) + ' of ' + lv.stages_total + ' stages passed'
@@ -588,7 +642,7 @@
       btns.appendChild(btn);
     });
     box.appendChild(btns);
-    box.appendChild(h('div', { class: 'muted', style: 'margin-top:4px',
+    box.appendChild(h('div', { class: 'muted topgap',
       text: 'Start run calls the pipeline in this process - no shell, and no command '
             + 'built from the page.' }));
     return box;
@@ -836,14 +890,14 @@
       ]));
     });
     b.body.appendChild(track);
-    b.body.appendChild(h('div', { class: 'muted', style: 'margin-top:6px',
+    b.body.appendChild(h('div', { class: 'muted spaced',
       text: 'VIPS_IMPORTED is reached by the import below - not by this panel.' }));
 
     if (mb.reason) {
-      b.body.appendChild(h('div', { class: 'na', style: 'margin-top:8px' }, [
+      b.body.appendChild(h('div', { class: 'na spaced' }, [
         h('div', { class: 'why', text: mb.reason })]));
     }
-    var kv = h('dl', { class: 'kv', style: 'margin-top:8px' });
+    var kv = h('dl', { class: 'kv spaced' });
     [['solver', (mb.solver_label || '-')
         + (mb.solver_version ? '  (' + mb.solver_version + ')' : '')],
      ['export dir', mb.export_dir || '-'],
@@ -861,7 +915,7 @@
     var key = 'hornflow.ticks.' + ((view.run && view.run.run_id) || 'x');
     var ticks = {};
     try { ticks = JSON.parse(store(key) || '{}'); } catch (e) { ticks = {}; }
-    var list = h('div', { style: 'margin-top:8px' });
+    var list = h('div', { class: 'spaced' });
     (mb.checklist || []).forEach(function (item) {
       var cb = h('input', { type: 'checkbox' });
       cb.checked = !!ticks[item.key];
@@ -876,7 +930,7 @@
       text: 'Ticks are a memory aid stored in this browser only; they never advance '
             + 'the run state.' }));
 
-    b.body.appendChild(h('div', { style: 'margin-top:8px' }, [
+    b.body.appendChild(h('div', { class: 'spaced' }, [
       copyBtn('Copy AKABAK checklist',
               'Checklist file: ' + (mb.recipe || 'deliverables/bem/akabak_recipe.md')),
       ' ',
@@ -885,7 +939,7 @@
       todoBtn('I exported the files',
               'A convenience flag only; the import is what advances the state (M4).')
     ]));
-    b.body.appendChild(h('details', { class: 'tb', style: 'margin-top:8px' }, [
+    b.body.appendChild(h('details', { class: 'tb spaced' }, [
       h('summary', { text: 'Troubleshooting' }),
       h('ul', {}, [
         h('li', { text: 'no window appears \u2192 run winecfg once, then retry the launcher' }),
@@ -927,7 +981,7 @@
       kv.appendChild(h('dd', {}, [h('code', { text: String(r[1]) })]));
     });
     b.body.appendChild(kv);
-    b.body.appendChild(h('div', { style: 'margin-top:8px' }, [
+    b.body.appendChild(h('div', { class: 'spaced' }, [
       todoBtn('Import & validate (.vips)',
               'The import writes the validation block into state.json, so it needs the '
               + 'local host (M4). Until then copy the command below.'),
@@ -969,7 +1023,7 @@
     b.body.appendChild(banner);
 
     if ((oc.checks || []).length) {
-      var t = h('table', { class: 'tbl', style: 'margin-top:8px' });
+      var t = h('table', { class: 'tbl spaced' });
       t.appendChild(h('tr', {}, [h('th', { text: 'check' }), h('th', { text: 'result' }),
                                  h('th', { text: 'severity' }),
                                  h('th', { text: 'detail' })]));
@@ -985,7 +1039,7 @@
     }
     var mm = oc.metrics;
     if (mm) {
-      var kv = h('dl', { class: 'kv', style: 'margin-top:8px' });
+      var kv = h('dl', { class: 'kv spaced' });
       [['curve compared', mm.curve], ['points', mm.n_points],
        ['band (Hz)', mm.band_hz ? mm.band_hz[0].toFixed(0) + ' - '
                                   + mm.band_hz[1].toFixed(0) : '-'],
@@ -1004,7 +1058,7 @@
               + '1-D model.' }));
     }
     if (oc.critic && oc.critic.length) {
-      var cr = h('div', { style: 'margin-top:8px' });
+      var cr = h('div', { class: 'spaced' });
       cr.appendChild(h('div', { class: 'muted', text: 'critic' }));
       oc.critic.forEach(function (c) {
         cr.appendChild(h('div', { class: 'check' }, [
@@ -1015,7 +1069,7 @@
       });
       b.body.appendChild(cr);
     }
-    b.body.appendChild(h('div', { style: 'margin-top:8px' }, [
+    b.body.appendChild(h('div', { class: 'spaced' }, [
       todoBtn('Re-export and retry',
               'Reopens the checklist; no state change is needed for this.'),
       ' ',
@@ -1041,7 +1095,7 @@
       kv.appendChild(h('dd', { text: String(r[1]) }));
     });
     b.body.appendChild(kv);
-    b.body.appendChild(h('div', { style: 'margin-top:8px' }, [
+    b.body.appendChild(h('div', { class: 'spaced' }, [
       todoBtn(rr.from_stage ? ('Re-run from ' + rr.from_stage) : 'Re-run from <STAGE>',
               'Reruns mint a new run id; they arrive with the local host (M4).'),
       ' ',
@@ -1095,16 +1149,28 @@
     }
   }
 
-  function renderResults() {
-    var pane = document.getElementById('pane-results');
+  function renderBuild() {
+    var pane = document.getElementById('pane-build');
     if (!pane) return;
-    clear(pane);
-    if (window.HornflowResults) {
-      window.HornflowResults.render(pane, view);
+    if (window.HornflowBuild) {
+      window.HornflowBuild.render(pane, view);
       return;
     }
+    clear(pane);
     pane.appendChild(h('div', { class: 'placeholder',
-      text: 'The Results tab needs ui/results.js and ui/charts.js next to app.js.' }));
+      text: 'The Build tab needs ui/build.js next to app.js.' }));
+  }
+
+  function renderSound() {
+    var pane = document.getElementById('pane-sound');
+    if (!pane) return;
+    if (window.HornflowSound) {
+      window.HornflowSound.render(pane, view);
+      return;
+    }
+    clear(pane);
+    pane.appendChild(h('div', { class: 'placeholder',
+      text: 'The Sound tab needs ui/sound.js next to app.js.' }));
   }
 
   // ---------------------------------------------------------------- dimensions
@@ -1260,15 +1326,26 @@
     // of HORN-54).
     window.HornflowView = view;
     var saved = store('hornflow.tab');
-    renderStrip();
+    buildRunPicker();
     renderWorkflow();
-    renderResults();
+    renderBuild();
+    renderSound();
     if (window.HornflowBench) { window.HornflowBench.render(
       document.getElementById('pane-bench'), view); }
     if (window.HornflowDiary) { window.HornflowDiary.render(view); }
     if (window.HornflowBend) { window.HornflowBend.render(view); }
+    showStateError();
     syncScene();
     if (saved) { activate(saved); }
+  }
+
+  // An unreadable state.json is a state of its own: the shell still draws, and
+  // the model's own sentence goes in the note bar (the summary strip that used
+  // to carry it is gone).
+  function showStateError() {
+    if (view.mode === 'state_error') {
+      note((view.error || {}).message || 'state.json cannot be read.', 'bad');
+    }
   }
 
   function poll(force) {
@@ -1299,7 +1376,7 @@
       if (!v || !v.view_schema || v.host !== 'local') { return; }
       live.on = true;
       live.dirty = {};
-      note('Local host connected - the actions on this page are live.', 'ok');
+      note('Local host connected: the actions on this page are live.', 'ok');
       applyView(v);
       poll();
     }).catch(function () {
@@ -1308,9 +1385,13 @@
   }
 
   // ---------------------------------------------------------------- go
-  renderStrip();
+  buildRunPicker();
+  wireRunPicker();
+  addEventListener('resize', recordLayout);
   renderWorkflow();
-  renderResults();
+  renderBuild();
+  renderSound();
+  showStateError();
   if (window.HornflowBend) { window.HornflowBend.render(view); }
   activate(defaultTab());
   wireDimensions();

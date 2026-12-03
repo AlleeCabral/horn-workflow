@@ -279,7 +279,70 @@
     }
     side.appendChild(list);
     box.appendChild(side);
+    main.appendChild(architectureCard(view));
+    main.appendChild(sensitivityCard(view));
     box.appendChild(main);
+    return box;
+  }
+
+  // The architecture and sensitivity tables moved here from Results (T1): they
+  // describe the run on screen, so they sit under its card.  Every sentence and
+  // every score is the model's (`view.tables`).
+  function tableCard(title, note) {
+    var box = el('section', { class: 'card' }, [
+      el('div', { class: 'card-head' }, [
+        el('h2', { class: 'card-title', text: title })])]);
+    if (note) { box.appendChild(el('p', { class: 'note muted', text: note })); }
+    return box;
+  }
+
+  function architectureCard(view) {
+    var tables = (view || {}).tables || {};
+    var rows = tables.architecture || [];
+    var box = tableCard('Architecture comparison', tables.winner_note || '');
+    var table = el('table', { class: 'data' }, [
+      el('tr', {}, [el('th', { text: 'Architecture' }),
+                    el('th', { text: 'Feasible' }),
+                    el('th', { class: 'num', text: 'Raw score' }),
+                    el('th', { class: 'num', text: 'Score' })])]);
+    rows.forEach(function (row) {
+      table.appendChild(el('tr', { class: row.decisive ? 'decisive' : '' }, [
+        el('td', { text: (row.display_name || '') + (row.decisive ? ' (best)' : '') }),
+        el('td', { text: row.feasible ? 'yes' : 'no' }),
+        el('td', { class: 'num', text: window.HornflowDom.fmt(row.raw_score, 2) }),
+        el('td', { class: 'num', text: window.HornflowDom.fmt(row.score, 2) })]));
+    });
+    if (!rows.length) {
+      box.appendChild(el('p', { class: 'note muted',
+        text: 'No architecture comparison in this run.' }));
+    }
+    box.appendChild(table);
+    return box;
+  }
+
+  function sensitivityCard(view) {
+    var rows = (((view || {}).tables || {}).sensitivity) || [];
+    var box = tableCard('Sensitivity');
+    if (!rows.length) {
+      box.appendChild(el('p', { class: 'note muted', text: 'No sensitivity run yet.' }));
+      return box;
+    }
+    var table = el('table', { class: 'data' }, [
+      el('tr', {}, [el('th', { text: 'Limit' }), el('th', { class: 'num', text: 'Stricter' }),
+                    el('th', { class: 'num', text: 'Relaxed' }),
+                    el('th', { class: 'num', text: 'Mean level change (dB)' }),
+                    el('th', { text: 'Note' })])]);
+    rows.forEach(function (row) {
+      var delta = (row.delta_relaxed || {}).spl_mean_db_delta;
+      table.appendChild(el('tr', {}, [
+        el('td', { text: (row.label || row.limit || '') +
+                        (row.unit ? ' (' + row.unit + ')' : '') }),
+        el('td', { class: 'num', text: window.HornflowDom.fmt(row.stricter, 2) }),
+        el('td', { class: 'num', text: window.HornflowDom.fmt(row.relaxed, 2) }),
+        el('td', { class: 'num', text: window.HornflowDom.fmt(delta, 2) }),
+        el('td', { text: row.note || '' })]));
+    });
+    box.appendChild(table);
     return box;
   }
 
@@ -311,6 +374,8 @@
     if (diff) { main.appendChild(diff); }
     main.appendChild(overlayChart(state.overlay));
     main.appendChild(noteBox(view));
+    main.appendChild(architectureCard(view));
+    main.appendChild(sensitivityCard(view));
     box.appendChild(side);
     box.appendChild(main);
     host.appendChild(box);

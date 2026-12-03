@@ -41,6 +41,9 @@
   --radius-card: 12px;
   --radius-control: 8px;
   --btn-height: 44px;
+  /* the main area's margin from the window edge: the old panes started at x=0
+     and their first card's border was clipped (T1) */
+  --shell-pad: 20px 24px;
 }
 
 @font-face {
@@ -65,10 +68,10 @@ body {
   background: var(--bg); color: var(--text);
 }
 
-/* ---- header: wordmark + pill tabs (mockups 01-bench, 04-diary) ---------- */
+/* ---- header: wordmark, tabs and the run picker (mockups 01 to 05b) ------ */
 #header {
-  flex: 0 0 auto; display: flex; align-items: center; gap: 18px; flex-wrap: nowrap;
-  padding: 10px 16px; background: var(--header);
+  flex: 0 0 auto; display: flex; align-items: center; gap: 28px; flex-wrap: nowrap;
+  height: 64px; padding: 0 24px; background: var(--header);
   border-bottom: 1px solid var(--border);
 }
 .wordmark {
@@ -76,38 +79,34 @@ body {
   font-weight: 700; letter-spacing: .5px; color: var(--text); white-space: nowrap;
 }
 .wordmark span { color: var(--accent); }
-/* ---- tab strip ---------------------------------------------------------- */
+/* ---- tablist ------------------------------------------------------------ */
 #tabs {
-  flex: 0 0 auto; display: flex; align-items: center; gap: 4px; flex-wrap: nowrap;
+  flex: 0 1 auto; display: flex; align-items: center; gap: 4px; flex-wrap: nowrap;
   min-width: 0;
 }
 #tabs .tab {
-  padding: 8px 14px; background: transparent; color: var(--muted);
-  border: 1px solid transparent; border-radius: 999px; cursor: pointer;
-  font: inherit;
+  height: 40px; padding: 0 16px; background: transparent; color: var(--text-soft);
+  border: 1px solid transparent; border-radius: var(--radius-control);
+  cursor: pointer; font: inherit; white-space: nowrap;
 }
 #tabs .tab:hover { background: var(--hover-fill); color: var(--text); }
-#tabs .tab.active {
+#tabs .tab[aria-selected="true"] {
   background: var(--accent); color: var(--accent-ink);
   border-color: var(--accent); font-weight: 600;
 }
-#strip { margin-left: auto; display: flex; align-items: center; gap: 10px;
-         color: var(--muted); font-size: 12px; flex-wrap: nowrap; min-width: 0;
-         overflow: hidden; }
-#strip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-                min-width: 0; }
-#strip .sep { color: var(--axis); }
-#strip .next { color: var(--text); }
-@media (max-width: 700px) {
-  /* the strip must never clip: drop the separators and the least critical item */
-  #strip { font-size: 11px; gap: 6px; }
-  #strip .sep, #strip .opt { display: none; }
+#tabs .tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+#tabs .tab:disabled { color: var(--ghost); cursor: not-allowed; }
+/* ---- run picker: the one run switcher, at the top right ---------------- */
+.runpick {
+  margin-left: auto; display: flex; align-items: center; gap: 10px;
+  color: var(--muted); font-size: 13px; white-space: nowrap;
 }
+.runpick select { max-width: 24ch; text-overflow: ellipsis; }
 
 /* ---- panes: hidden panes keep their layout so the viewer canvas never
    collapses to zero size (visibility, not display:none) ------------------- */
-#panes { flex: 1 1 auto; position: relative; min-height: 0; }
-.pane { position: absolute; inset: 0; overflow: auto; }
+#panes { flex: 1 1 auto; position: relative; min-height: 0; overflow: hidden; }
+.pane { padding: var(--shell-pad); position: absolute; inset: 0; overflow: auto; }
 .pane.inactive { visibility: hidden; }
 #pane-viewer { overflow: hidden; }
 
@@ -422,7 +421,6 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 }
 .badge.stale { background: var(--bad-soft); color: var(--bad-text); }
 .muted { color: var(--muted); }
-#strip { color: var(--muted); }
 
 /* ---- the bend editor (Phase 2 Task 2.6, mockup 02-viewer-bend) ----------- */
 .bend-toolbar {
@@ -438,7 +436,6 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .bend-sep { width: 1px; height: 28px; background: var(--border); margin: 0 6px; }
 /* The editor is a mode on the Viewer tab: the panel sits beside the 3-D view
  * (mockup 02), and the old right-hand panel steps aside while it is open. */
-#wrap { display: flex; min-height: 0; }
 #wrap.bend-open #panel { display: none; }
 .bend-panel {
   width: 380px; box-sizing: border-box; padding: 18px 20px;
@@ -473,7 +470,32 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .bend-actions { margin-top: auto; display: flex; gap: 10px; }
 .bend-save { flex: 1; }
 #pane-viewer { display: flex; flex-direction: column; min-height: 0; }
-#wrap { flex: 1; min-height: 0; }
+#wrap {
+  flex: 1; min-height: 0; display: flex; background: var(--panel);
+  border: 1px solid var(--border); border-radius: var(--radius-card);
+  overflow: hidden;
+}
+#view { flex: 1 1 auto; position: relative; min-width: 0; }
+#panel {
+  width: 300px; box-sizing: border-box; padding: 12px; overflow: auto;
+  background: var(--panel); border-left: 1px solid var(--border);
+}
+#panel h1 { font-size: 14px; margin: .2em 0 .6em; font-family: "Space Grotesk", sans-serif; }
+#panel label { display: block; margin: 3px 0; cursor: pointer; }
+#panel button {
+  margin: 3px 3px 3px 0; padding: 4px 8px; background: var(--panel-2);
+  color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius-control); cursor: pointer; font: inherit;
+}
+#panel button:hover { background: var(--hover-fill); }
+#panel hr { border: 0; border-top: 1px solid var(--border); margin: 8px 0; }
+#info { position: absolute; left: 10px; bottom: 10px; color: var(--muted); }
+.swatch {
+  display: inline-block; width: 11px; height: 11px; margin-right: 6px;
+  border-radius: 2px; vertical-align: middle; background: var(--muted);
+}
+.dim { color: var(--muted); }
+.dim.intro { margin-top: 8px; }
 /* ---- the 2-D side view of the path (mockup 02, task 0.5) ----------------- */
 .bend-side-wrap { position: absolute; inset: 0; display: none; padding: 18px;
                   pointer-events: none; }
@@ -521,3 +543,89 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .event-figures { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .event-figure { display: flex; justify-content: space-between; gap: 18px; color: var(--muted); }
 .event-figure strong { color: var(--text); font-weight: 600; }
+
+/* ---- components: one definition each, every tab uses them (T1) ----------
+   Card, data table, badge (the .chip/.badge rule above), segmented control,
+   primary and secondary button, native dialog.  A number in a column is
+   right-aligned and tabular; a card has a title in sentence case. */
+.card {
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--radius-card); padding: 16px 18px;
+  display: flex; flex-direction: column; gap: 10px; min-width: 0;
+}
+.card-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.card-title {
+  margin: 0; font-family: "Space Grotesk", "Inter", sans-serif;
+  font-size: 16px; font-weight: 600;
+}
+.sub { color: var(--muted); font-size: 12px; }
+.note { margin: 0; font-size: 12px; }
+.card-grid {
+  /* A card holds a five-column data table; 320 px squeezed the numbers
+     out of the pieces table (T1 visual check at 1440). */
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr));
+  gap: 16px; align-items: start;
+}
+.card-grid.single { grid-template-columns: minmax(0, 1fr); }
+table.data { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.data th {
+  text-align: left; color: var(--muted); font-weight: 500; font-size: 12px;
+  padding: 6px 8px; border-bottom: 1px solid var(--border);
+}
+table.data td {
+  padding: 7px 8px; border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+table.data .num {
+  text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* A segmented control: one choice out of a few, the pressed one in accent. */
+.seg {
+  display: inline-flex; border: 1px solid var(--border);
+  border-radius: var(--radius-control); overflow: hidden;
+}
+.seg button {
+  height: 36px; padding: 0 14px; border: 0; border-right: 1px solid var(--border);
+  background: transparent; color: var(--text-soft); font: inherit;
+  white-space: nowrap; cursor: pointer;
+}
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] {
+  background: var(--accent-band); color: var(--accent); font-weight: 600;
+}
+.seg button:disabled { color: var(--ghost); cursor: not-allowed; }
+.seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* One primary action per screen, in accent; secondary actions are outlined. */
+.btn-primary {
+  min-height: var(--btn-height); padding: 0 18px; border: 0;
+  border-radius: var(--radius-control); background: var(--accent);
+  color: var(--accent-ink); font: 600 14px "Inter", sans-serif; cursor: pointer;
+}
+.btn-secondary {
+  min-height: var(--btn-height); padding: 0 18px;
+  border: 1px solid var(--border); border-radius: var(--radius-control);
+  background: transparent; color: var(--text);
+  font: 500 14px "Inter", sans-serif; cursor: pointer;
+}
+.btn-primary:disabled, .btn-secondary:disabled {
+  opacity: .45; cursor: not-allowed;
+}
+.btn-primary:focus-visible, .btn-secondary:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 2px;
+}
+
+/* A dialog is the platform's own element, never a hand-built overlay. */
+dialog {
+  border: 1px solid var(--border); border-radius: var(--radius-card);
+  background: var(--panel); color: var(--text); padding: 20px 22px;
+  max-width: 520px;
+}
+dialog::backdrop { background: var(--overlay); }
+
+.spaced { margin-top: 8px; }
+.topgap { margin-top: 4px; }
+/* A copy fallback's textarea: focusable by the copy call, never on screen. */
+.offscreen { position: fixed; top: -1000px; }

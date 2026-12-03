@@ -202,10 +202,6 @@
 
   function staticPane(pane, view) {
     while (pane.firstChild) { pane.removeChild(pane.firstChild); }
-    var box = el('div', { class: 'bench' }, []);
-    box.appendChild(el('div', { class: 'placeholder',
-      text: 'Live tuning needs the local host: open this run with ' +
-            'python3 -m hornflow.app and the sliders work.' }));
     var values = benchValues(view);
     var sliders = (view.bench || {}).sliders || {};
     var list = el('dl', { class: 'kv' });
@@ -219,8 +215,33 @@
       list.appendChild(el('dt', { text: spec.label || key }));
       list.appendChild(el('dd', { text: value + unit }));
     });
-    box.appendChild(list);
-    pane.appendChild(box);
+    var tune = el('aside', { class: 'bench-tune', 'aria-label': 'Tune' }, [
+      el('div', { class: 'bench-tune-head' }, [
+        el('h2', { class: 'bench-title', text: 'Tune' }),
+        el('span', { class: 'chip optional', text: 'the run as saved' })]),
+      el('div', { class: 'placeholder',
+        text: 'Live tuning needs the local host: open this run with ' +
+              'python3 -m hornflow.app and the sliders work.' }),
+      list]);
+
+    var main = el('div', { class: 'bench-main' }, [window.HornflowDom.tiles(view)]);
+    // The saved run's own curves, drawn by the same code as the live pane: the
+    // static page showed no curve at all until T1 put them back here.
+    var level = el('div', { class: 'chart-box', 'role': 'group', 'aria-label': 'Level' });
+    var travel = el('div', { class: 'chart-box', 'role': 'group',
+                             'aria-label': 'Cone travel' });
+    main.appendChild(level);
+    main.appendChild(travel);
+    var note = oneDNote(view);
+    if (note) { main.appendChild(note); }
+    var measured = measurementCard(view);
+    if (measured) { main.appendChild(measured); }
+
+    pane.appendChild(el('div', { class: 'bench' }, [tune, main]));
+    state.view = view;
+    state.result = null;
+    paintChart(level);
+    paintTravel(travel);
   }
 
   function paintStatus(node) {
@@ -298,13 +319,16 @@
     }
     var band = source.band_hz;
     box.appendChild(el('div', { class: 'chart-title', text: 'On-axis level (dB)' }));
-    box.appendChild(legend([
+    var entries = [
       { cls: 'model', text: 'this tweak' },
-      { cls: 'ghost', text: 'ghost: the run as saved' },
-      { cls: 'measured', text: 'MEASURED' },
-      { cls: 'band', text: 'your band ' + (band ? band[0] + ' to ' + band[1]
-                                                 : 'n/a') + ' Hz' }
-    ]));
+      { cls: 'ghost', text: 'ghost: the run as saved' }
+    ];
+    if (measured) { entries.push({ cls: 'measured', text: 'MEASURED' }); }
+    entries.push({ cls: 'band', text: 'your band ' +
+                   (band ? band[0] + ' to ' + band[1] : 'n/a') + ' Hz' });
+    var row = legend(entries);
+    if (measured) { row.setAttribute('data-measured', 'overlay'); }
+    box.appendChild(row);
     if (window.HornflowCharts) {
       window.HornflowCharts.line(box, {
         x: source.f_hz, xLog: true,
@@ -394,14 +418,149 @@
   function paintTiles(node) {
     if (!node) { return; }
     while (node.firstChild) { node.removeChild(node.firstChild); }
-    if (!(window.HornflowResults && window.HornflowResults.tiles)) { return; }
-    // The same renderer Results uses. With a preview on screen the four tiles
-    // are the preview's numbers; without one they are the saved run's. They
-    // used to be built once from the run, so the curve answered the slider and
-    // the tiles above it did not (whole-phase review, item 6).
+    // The shared tile renderer. With a preview on screen the four tiles are the
+    // preview's numbers; without one they are the saved run's. They used to be
+    // built once from the run, so the curve answered the slider and the tiles
+    // above it did not (whole-phase review, item 6).
     var headline = (state.result && state.result.headline) ||
                    (state.view || {}).headline || [];
-    node.appendChild(window.HornflowResults.tiles({ headline: headline }));
+    node.appendChild(window.HornflowDom.tiles({ headline: headline }));
+  }
+
+  // The measured curve and the import that produced it (Phase 5, Task 5).  The
+  // overlay itself is drawn by paintChart; T4 (HORN-185) turns the form into the
+  // dialog the 01 mockup shows.
+  function measurementCard(view) {
+    var m = (view || {}).measurement;
+    if (!m) { return null; }
+    var box = el('section', { class: 'card', 'data-measured': 'section' }, [
+      el('div', { class: 'card-head' }, [
+        el('h2', { class: 'card-title', text: 'Measured against modelled' }),
+        el('span', { class: 'chip validated', text: m.label || 'MEASURED' })])]);
+    box.appendChild(el('p', { class: 'note muted',
+      text: (m.source_name || 'measurement') + ': ' + fmt(m.distance_m, 2) +
+            ' m, ' + fmt(m.drive_vrms, 2) + ' V rms' +
+            (m.on_ground ? ', on the ground' : ', free space') }));
+    if (m.drive_note) { box.appendChild(el('p', { class: 'note muted', text: m.drive_note })); }
+    box.appendChild(el('p', { class: 'note muted',
+      text: 'worst ' + fmt(m.worst_db, 2) + ' dB at ' + fmt(m.worst_hz, 0) + ' Hz' }));
+    (m.rules || []).forEach(function (rule) {
+      box.appendChild(el('p', { class: 'note muted', text: 'rule: ' + rule }));
+    });
+    (m.warnings || []).forEach(function (warning) {
+      box.appendChild(el('p', { class: 'note muted', text: 'warning: ' + warning }));
+    });
+    var table = el('table', { class: 'data' }, [
+      el('tr', {}, [el('th', { text: 'Third octave (Hz)' }),
+                    el('th', { class: 'num', text: 'Mean deviation (dB)' })])]);
+    (m.third_octave || []).forEach(function (row) {
+      table.appendChild(el('tr', {}, [
+        el('td', { class: 'num', text: fmt(row.hz, 0) }),
+        el('td', { class: 'num', text: fmt(row.mean_db, 2) })]));
+    });
+    box.appendChild(table);
+    if (m.three_d) {
+      box.appendChild(el('p', { class: 'note muted',
+        text: '3-D: ' + (m.three_d.badge || '') }));
+      var three = el('table', { class: 'data' }, [
+        el('tr', {}, [el('th', { text: 'Third octave (Hz)' }),
+                      el('th', { class: 'num', text: 'Mean deviation (dB)' }),
+                      el('th', { text: 'Badge' })])]);
+      (m.three_d.rows || []).forEach(function (row) {
+        three.appendChild(el('tr', {}, [
+          el('td', { class: 'num', text: fmt(row.hz, 0) }),
+          el('td', { class: 'num', text: fmt(row.mean_db, 2) }),
+          el('td', { text: row.badge || m.three_d.badge || '' })]));
+      });
+      box.appendChild(three);
+    }
+    return box;
+  }
+
+  function importCard(view) {
+    var meta = (view || {}).measurement_import || {};
+    if (!meta.enabled) { return null; }
+    var form = el('form', { class: 'card', 'data-import': 'panel' }, [
+      el('div', { class: 'card-head' }, [
+        el('h2', { class: 'card-title', text: 'Add a measurement' })])]);
+    var file = el('input', { type: 'file', name: 'measurement_file',
+                             accept: '.txt,.csv' });
+    var distance = el('input', { type: 'number', name: 'measurement_distance',
+                                 step: '0.01', min: '0.1',
+                                 placeholder: 'distance (m)' });
+    var drive = el('input', { type: 'number', name: 'measurement_drive',
+                              step: '0.01', min: '0.01',
+                              placeholder: 'drive (V rms)' });
+    var ground = el('input', { type: 'checkbox', name: 'measurement_ground' });
+    var note = el('div', { class: 'note muted', 'data-import': 'note' });
+    var button = el('button', { class: 'btn-secondary', type: 'submit' },
+                    [el('span', { text: 'Import' })]);
+    form.appendChild(file);
+    form.appendChild(distance);
+    form.appendChild(drive);
+    form.appendChild(el('label', {}, [ground, el('span', { text: ' on the ground' })]));
+    form.appendChild(button);
+    form.appendChild(note);
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      if (distance.value === '') {
+        note.textContent = 'give the measurement distance in metres';
+        return;
+      }
+      if (drive.value === '') {
+        note.textContent = 'give the measurement drive in V rms';
+        return;
+      }
+      var chosen = file.files && file.files[0];
+      if (!chosen) {
+        note.textContent = 'choose a REW text export';
+        return;
+      }
+      var reader = new FileReader();
+      reader.onload = function () {
+        post(meta.action, {
+          text: String(reader.result), source_name: chosen.name,
+          distance_m: Number(distance.value), drive_vrms: Number(drive.value),
+          on_ground: ground.checked
+        }).then(function () {
+          return fetch('/api/view');
+        }).then(function (response) {
+          return response.ok ? response.json() : null;
+        }).then(function (next) {
+          if (next && window.HornflowApplyView) { window.HornflowApplyView(next); }
+        }).catch(function (error) {
+          note.textContent = error.message || 'the import failed';
+        });
+      };
+      reader.readAsText(chosen);
+    });
+    return form;
+  }
+
+  // The 1-D model check's own sentence (ADR-0018): it describes the 1-D model,
+  // so it sits under the 1-D curves and is never a verdict on the 3-D solve.
+  function oneDNote(view) {
+    var text = (view || {}).one_d_note;
+    return text ? el('p', { class: 'note muted one-d-note', 'data-one-d': 'note',
+                            text: text }) : null;
+  }
+
+  // The measured card, the import form and the 1-D note belong to the view, not
+  // to a preview answer: they are rebuilt only when the view object changes, so
+  // a half-typed import survives the next preview.
+  function paintCards() {
+    var nodes = state.nodes;
+    if (!nodes || nodes.cardsView === state.view) { return; }
+    nodes.cardsView = state.view;
+    [nodes.measured, nodes.imports, nodes.oneD].forEach(function (node) {
+      while (node.firstChild) { node.removeChild(node.firstChild); }
+    });
+    var measured = measurementCard(state.view);
+    if (measured) { nodes.measured.appendChild(measured); }
+    var importer = importCard(state.view);
+    if (importer) { nodes.imports.appendChild(importer); }
+    var note = oneDNote(state.view);
+    if (note) { nodes.oneD.appendChild(note); }
   }
 
   function paint() {
@@ -413,6 +572,7 @@
     paintChart(nodes.level);
     paintTravel(nodes.travel);
     paintChanges(nodes.changes);
+    paintCards();
     Object.keys(nodes.rows).forEach(function (key) { nodes.rows[key].show(); });
   }
 
@@ -470,21 +630,28 @@
                             'aria-label': 'Cone travel' });
     var changes = el('div', { class: 'chart-box bench-changes',
                               'role': 'group', 'aria-label': 'What changed' });
+    var measured = el('div', { class: 'bench-measured' });
+    var imports = el('div', { class: 'bench-import' });
+    var oneD = el('div', { class: 'bench-one-d' });
     var main = el('div', { class: 'bench-main' }, []);
     var tiles = el('div', { class: 'bench-tiles' });
     main.appendChild(tiles);
     main.appendChild(status);
     main.appendChild(readout);
     main.appendChild(level);
+    main.appendChild(oneD);
     main.appendChild(travel);
     main.appendChild(changes);
+    main.appendChild(measured);
+    main.appendChild(imports);
 
     box.appendChild(tune);
     box.appendChild(main);
     pane.appendChild(box);
     state.nodes = { pane: pane, rows: rows, status: status, readout: readout,
                     tiles: tiles, level: level, travel: travel,
-                    changes: changes };
+                    changes: changes, measured: measured, imports: imports,
+                    oneD: oneD, cardsView: null };
     // The mockup's bench opens with a curve on it, so one preview runs on load.
     if (!Object.keys(state.overrides).length) { schedule(); }
   }

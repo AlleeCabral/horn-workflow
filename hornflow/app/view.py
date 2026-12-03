@@ -231,6 +231,16 @@ FIELD_LABELS = {
     "method": "Manufacturing method",
 }
 
+# The sensitivity levers' plain names.  The stored `limit` is a model key, and
+# it reached the Diary table as "passband_bottom (Hz)" (T1, HORN-182).
+SENSITIVITY_LABELS = {
+    "passband_bottom": "Lowest frequency",
+    "depth_budget": "Path length",
+    "mouth_area": "Mouth area",
+    "rear_chamber": "Rear chamber",
+    "drive_voltage": "Drive voltage",
+}
+
 # Fields that never block completion because a required sibling already bounds
 # them (W/H/D bound the volume) or because they are genuinely optional.
 OPTIONAL_FIELDS = frozenset({"transport_orientation", "max_external_volume_m3",
@@ -856,8 +866,21 @@ def _winner_note(scored: list, winner: str | None) -> str:
             "preference only.")
 
 
+def _sensitivity_label(key) -> str:
+    """What a sensitivity lever is called on screen (T1, HORN-182).
+
+    The stored `limit` is a model key; "passband_bottom (Hz)" reached the Diary
+    table.  An unknown key still reads as words, so a new lever cannot put an
+    underscore on screen.
+    """
+    text = str(key or "").strip()
+    if text in SENSITIVITY_LABELS:
+        return SENSITIVITY_LABELS[text]
+    return text.replace("_", " ").strip().capitalize()
+
+
 def _tables(state: dict) -> dict:
-    """The tables the Results tab renders, computed by the model (Task 5).
+    """The tables the Diary and Build tabs render, computed by the model (Task 5).
 
     The architecture rows are scored by the same `registry.score` the pipeline
     uses, so the table cannot disagree with the report; the decisive winner comes
@@ -888,6 +911,7 @@ def _tables(state: dict) -> dict:
         no_effect = bool(relaxed.get("no_effect") or stricter.get("no_effect"))
         sensitivity.append({
             "limit": run.get("limit"),
+            "label": _sensitivity_label(run.get("limit")),
             "unit": run.get("unit"),
             "stricter": stricter.get(override) if override else None,
             "relaxed": relaxed.get(override) if override else None,

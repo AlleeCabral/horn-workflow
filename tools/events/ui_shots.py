@@ -1,4 +1,4 @@
-"""Screenshots on every UI pull request: five tabs at two widths, one comment.
+"""Screenshots on every UI pull request: six tabs at two widths, one comment.
 
 Called by ``.github/workflows/ui-shots.yml``.  The app is the live local host on one
 fresh run (a static page has no sliders and no live tiles), every tab is shot with
@@ -27,17 +27,20 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-TABS = ("viewer", "workflow", "results", "bench", "diary")
+# The mockup order (01-bench, 02-viewer, workflow, 04-diary, 05b-build,
+# 03-sound-at-event): the comment lists every tab beside its target.
+TABS = ("bench", "viewer", "workflow", "diary", "build", "sound")
 WIDTHS = (1280, 1440)
 HEIGHT = 1000
 MARKER = "<!-- ui-shots -->"
 MEASUREMENT_FIXTURE = ROOT / "tests" / "fixtures" / "measure" / "rew_spl.txt"
 MOCKUPS = {
+    "bench": "01-bench",
     "viewer": "02-viewer-bend",
     "workflow": "no mockup (the nine-stage accordion)",
-    "results": "03-sound-at-event",
-    "bench": "01-bench",
     "diary": "04-diary",
+    "build": "05b-build-portable",
+    "sound": "03-sound-at-event",
 }
 
 
@@ -179,7 +182,7 @@ def _index_failed(out: Path, log: str) -> None:
 
 
 def _import_measurement(port: int, run_dir: Path) -> bool:
-    """Load the fixture REW file through the app, so Results shows a comparison."""
+    """Load the fixture REW file through the app, so Bench shows the comparison."""
     body = json.dumps({
         "run_id": Path(run_dir).name,
         "text": MEASUREMENT_FIXTURE.read_text(encoding="utf-8"),

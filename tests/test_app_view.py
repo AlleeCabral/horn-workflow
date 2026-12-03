@@ -413,15 +413,18 @@ def _candidate():
     return fold.StraightFold().generate(master, {"wall_mm": 18.0})[0]
 
 
-def test_template_has_the_three_tabs_and_the_placeholders():
+def test_template_has_the_six_tabs_and_the_placeholders():
     tpl = TEMPLATE.read_text(encoding="utf-8")
-    for tab in ('data-pane="viewer"', 'data-pane="workflow"', 'data-pane="results"'):
-        assert tab in tpl
+    for tab in ('data-pane="bench"', 'data-pane="viewer"', 'data-pane="workflow"',
+                'data-pane="diary"', 'data-pane="build"', 'data-pane="sound"'):
+        assert tab in tpl, tab
+    assert 'data-pane="results"' not in tpl
     assert "__APP_VIEW__" in tpl
     assert '__GLB_B64__' in tpl and "__TITLE__" in tpl
     assert 'src="ui/app.js"' in tpl and 'href="ui/app.css"' in tpl
-    assert 'id="pane-viewer"' in tpl and 'id="pane-workflow"' in tpl
-    assert 'id="pane-results"' in tpl
+    for pane in ("bench", "viewer", "workflow", "diary", "build", "sound"):
+        assert 'id="pane-%s"' % pane in tpl, pane
+    assert 'id="run-picker"' in tpl
     assert 'id="btnDims"' in tpl and 'id="btnUnits"' in tpl
 
 
@@ -438,7 +441,7 @@ def test_existing_viewer_controls_are_untouched():
                    '<div id="panel">'):
         assert marker in tpl, marker
     # the viewer pane wraps the original markup, in order
-    assert tpl.index('<section class="pane" id="pane-viewer">') < tpl.index('<div id="wrap">')
+    assert tpl.index('<section class="pane" id="pane-viewer"') < tpl.index('<div id="wrap">')
 
 
 def test_write_viewer_without_app_view_keeps_only_the_viewer(tmp_path):
@@ -683,8 +686,10 @@ def test_view_tables_match_state():
     assert tables["decisive_winner"] == "folded_horn"
     assert [r["decisive"] for r in rows] == [True, False]
     sens = tables["sensitivity"][0]
-    assert set(sens) == {"limit", "unit", "stricter", "relaxed",
+    assert set(sens) == {"limit", "label", "unit", "stricter", "relaxed",
                          "delta_relaxed", "no_effect", "note"}
+    assert sens["label"] == "Lowest frequency"          # T1: no key on screen
+    assert "_" not in sens["label"]
     assert sens["stricter"] == 69.0 and sens["relaxed"] == 51.0
     assert sens["no_effect"] is False and sens["note"] is None
 
