@@ -161,6 +161,31 @@ def jira_env() -> dict:
 
 # ---------------------------------------------------------------- doctor
 
+def mcp_settings_path() -> Path:
+    """The Cline MCP settings file; one override, and the tool reads only names."""
+    return Path(os.environ.get(
+        "HORNFLOW_MCP_SETTINGS",
+        os.path.expanduser("~/.cline/data/settings/cline_mcp_settings.json")))
+
+
+def mcp_lines() -> list[tuple[str, str]]:
+    """One WARN per enabled server; its name only, never its env or command."""
+    try:
+        data = json.loads(mcp_settings_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [("OK", "mcp: no settings found")]
+    servers = data.get("mcpServers") if isinstance(data, dict) else None
+    if not isinstance(servers, dict):
+        return [("OK", "mcp: no settings found")]
+    lines = []
+    for name, config in servers.items():
+        if isinstance(config, dict) and config.get("disabled") is True:
+            continue
+        lines.append(("WARN", f"mcp: {name} is on (its tools load into every request; "
+                              "off unless needed)"))
+    return lines
+
+
 def worktrees() -> list[dict]:
     entries: list[dict] = []
     current: dict = {}
@@ -320,6 +345,10 @@ def report(here: Path) -> int:
     usable = _run([python, "-c", "import bempp_cl"]).returncode == 0
     line(usable, "bempp: bempp_cl imports" if usable else
          f"bempp: bempp_cl does not import under {python}")
+
+    # A warning, not a failure: an enabled server costs context, not correctness.
+    for kind, text in mcp_lines():
+        say(f"{kind:<4} {text}")
     return failures
 
 

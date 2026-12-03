@@ -3,6 +3,8 @@
 ## Where things are
 - Spec `docs/superpowers/specs/2026-11-26-hornflow-roadmap-design.md`, plans and roadmap
   `docs/superpowers/plans/`, audit (`S1`, `P3`, `B2`) `docs/audit/2026-11-26-hornflow-audit.md`.
+- Read plans, ledgers, ADRs and the spec by section: `grep -n` for the heading, then
+  that line range. Files under 100 lines may be read whole.
 - Status lives in Jira, project HORN, and nowhere else. `HANDOFF.md`, untracked, is at most
   30 lines: the next step and the open pull requests. `docs/archive/history.md` is history; do
   not add to it. A phase ledger is local while the phase is open and copied into
