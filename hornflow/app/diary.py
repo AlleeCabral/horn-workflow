@@ -170,7 +170,16 @@ def row(run_dir) -> dict:
         "headline": _headline(state),
         "badges": _badges(state),
         "note": _last_note(state),
+        "measurements": measurements(run_dir),
     }
+
+
+def measurements(run_dir) -> list:
+    """The measurement comparisons stored with this run, newest last."""
+    state = _state(run_dir)
+    if state is None:
+        return []
+    return list(state.get("measurements") or [])
 
 
 def timeline(run_root) -> list:
