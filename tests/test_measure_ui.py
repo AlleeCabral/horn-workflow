@@ -78,7 +78,7 @@ def test_overlay_is_labelled_measured(tmp_path, run_copy):
 
     assert 'data-measured="overlay"' in dom
     assert "MEASURED" in dom
-    assert 'data-import="panel"' in dom
+    assert 'data-import="dialog"' in dom
     for field in ("measurement_file", "measurement_distance",
                   "measurement_drive", "measurement_ground"):
         assert f'name="{field}"' in dom
@@ -95,3 +95,31 @@ def test_the_bench_shows_the_comparison_table(tmp_path, run_copy):
     assert "Third octave (Hz)" in dom
     assert "rule:" in dom
     assert "warning:" in dom
+
+
+def test_bench_offers_add_measurement_as_a_dialog(tmp_path, run_copy):
+    """Mockup 01-bench: a secondary button opens the platform's dialog (T4)."""
+    _skip_without_browser()
+    actions = _actions(run_copy)
+
+    dom = _dom(_render(tmp_path, actions.view()), tab="bench")
+
+    assert "Add a measurement" in dom
+    assert 'data-import="dialog"' in dom
+    assert "<dialog" in dom
+    for field in ("measurement_file", "measurement_distance",
+                  "measurement_drive", "measurement_ground"):
+        assert f'name="{field}"' in dom, field
+    assert "btn-secondary" in dom
+
+
+def test_the_measured_curve_is_labelled_on_the_level_chart(tmp_path, run_copy):
+    _skip_without_browser()
+    actions = _actions(run_copy)
+    _import(actions, run_copy)
+
+    dom = _dom(_render(tmp_path, actions.view()), tab="bench")
+
+    assert 'data-measured="overlay"' in dom
+    assert ">MEASURED<" in dom
+    assert "Measured against modelled" in dom
