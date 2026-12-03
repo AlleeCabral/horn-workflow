@@ -50,7 +50,7 @@ dB and phase. Keep the baffled piston in the ADR as a diagnostic. If every row
 passes, also run `tools/task remote jbl-stage`, record the badge and close HORN-142.
 Commit: HORN-155 docs(adr): the cap oracle measured, and the badge the record allows
 
-Task 3: the 3-D mouth check (new HORN issue)
+Task 3: the 3-D mouth check (HORN-180)
 Files: `tools/events/bem_job.py`, `.github/workflows/bem.yml`, `tools/task`,
 `hornflow/manufacturing/portable/mouth_ground.py`,
 `hornflow/manufacturing/portable/report.py`, `hornflow/viz/viewer/ui/results.js`,
@@ -60,7 +60,9 @@ Tests: `test_mouth_ground_without_validation_needs_diagnostic`,
 The case: the JBL brief at 1.60 and 0.90 m2, same length and throat, on the ground,
 16 frequencies log-spaced 50 to 200 Hz. The table and the block report, per size, the
 3-D mean level and ripple 60 to 200 Hz, and the difference 0.90 minus 1.60.
-Commit: HORN-<n> feat(bem): the 3-D mouth check as a labelled diagnostic
+Commit: HORN-180 feat(bem): the 3-D mouth check as a labelled diagnostic
+The ADR table is a second branch from main after the code lands, so the two never
+edit the same paragraph of ADR-0018.
 
 Task 4: END
 `tools/task doctor`; CI green on main with the run id; the final review prompt at

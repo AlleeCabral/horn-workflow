@@ -1094,3 +1094,28 @@ against free-standing **+4.04 dB mean, +8.94 dB worst** at the mic, and the 3-D 
 **+2.71 dB mean above the 1-D model, worst +15.21 dB at 60.0 Hz**. The 1-D model's first dip
 is HORN-153 and the Burton-Miller path is HORN-154.
 
+**The 3-D mouth check (HORN-180, diagnostic, not a gate).** The 1-D mouth table says what a
+smaller mouth costs by the model; this asks the 3-D solver the same question, on the ground,
+for the brief's 1.60 m2 mouth and the 0.90 m2 option: same length, same throat, the flare
+derived from the mouth, 16 log-spaced frequencies from 50 to 200 Hz. The case is
+`mouth-ground`. `tools/task remote mouth-ground` runs when the oracle record is
+`BEM_VALIDATED` or with `--diagnostic`, and refuses otherwise; the case is in
+`DIAGNOSTIC_CASES`, so every number and the Results tab's Portable build block carry
+**"3-D BEM, not validated, diagnostic"**. The solver's badge is "3-D BEM"; this table is not
+an oracle, so the number it states keeps the diagnostic label. No verdict and no tolerance
+is attached.
+
+Run 47119832378 on `e01b35f` (the branch commit it measured; 16 points, 14 inside the band,
+2 880 DP0 unknowns, dense LU, 1 176.8 s):
+
+| mouth | source | commit | 3-D mean 60-200 (dB) | 3-D ripple 60-200 (dB) | label |
+|---|---|---|---|---|---|
+| 1.60 m2 | run 47119832378 | e01b35f01 | 107.60 | 16.12 | 3-D BEM, not validated, diagnostic |
+| 0.90 m2 | run 47119832378 | e01b35f01 | 101.30 | 15.33 | 3-D BEM, not validated, diagnostic |
+| 0.90 minus 1.60 | run 47119832378 | e01b35f01 | -6.30 | -0.79 | 3-D BEM, not validated, diagnostic |
+
+The 0.90 m2 mouth reads 6.30 dB below the brief's 1.60 m2 on the band mean, and its ripple
+is 0.79 dB smaller. That is the measured number, not a verdict. The case is one job per
+frequency on its own branch ref, which is why the commit is a branch commit and the row says
+`run`: a diagnostic may be measured away from main, and it is not a record.
+

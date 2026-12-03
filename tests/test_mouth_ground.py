@@ -124,6 +124,23 @@ def test_the_case_is_sixteen_log_spaced_points_from_50_to_200():
     assert "mouth-ground" in bem_job.POINT_TABLE and "mouth-ground" in bem_job.JUDGE
 
 
+def test_the_adr_table_names_the_mouth_run_and_numbers():
+    """The module is the record: ADR-0018 carries the same run, commit and numbers."""
+    text = (ROOT / "docs" / "adr.md").read_text(encoding="utf-8")
+    start = text.index("## ADR-0018")
+    end = text.index("\n## ADR-", start + 1) if "\n## ADR-" in text[start + 1:] \
+        else len(text)
+    section = text[start:end]
+    assert str(mouth_ground.RUN) in section
+    assert mouth_ground.COMMIT[:9] in section
+    assert mouth_ground.LABEL in section
+    for mean, ripple in mouth_ground.NUMBERS.values():
+        assert f"{mean:.2f}" in section and f"{ripple:.2f}" in section
+    sizes = list(mouth_ground.NUMBERS.values())
+    assert f"{sizes[1][0] - sizes[0][0]:+.2f}" in section
+    assert f"{sizes[1][1] - sizes[0][1]:+.2f}" in section
+
+
 def test_the_portable_block_carries_the_three_d_mouth_table():
     from hornflow import config
     from hornflow.architecture.front_loaded import build_master
