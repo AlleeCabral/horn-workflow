@@ -501,11 +501,16 @@ PISTON_SEGMENTS = 48
 
 def piston_mesh(radius: float = PISTON_RADIUS, thickness: float = PISTON_THICKNESS,
                 segments: int = PISTON_SEGMENTS):
-    """A thin disk whose two faces radiate outward: a piston in a rigid baffle.
+    """A thin disk driven as one rigid plate: a piston in a rigid baffle.
 
-    The mid-plane between the faces carries no normal velocity by symmetry, so it
-    is the rigid infinite baffle; the two-sided body in free space is the same
-    problem as one face in the baffle. Both faces carry the ``throat`` tag.
+    The two faces carry opposite normal velocities (the plate moves in one
+    direction), so the mid-plane of the disk is a nodal surface for the normal
+    velocity and acts as the rigid infinite baffle.  Driving them outward like a
+    breathing lens instead would fill the 6 mm gap and measure the gap, not the
+    piston; that is what the first run of this oracle did (HORN-142, 2026-12-03).
+
+    Tag 1 is the driven face at z = t (outward +z), tag 3 the other face (outward
+    -z, velocity -v), tag 2 the rim (a translation leaves it tangential, so 0).
     """
     from .mesh import SurfaceMesh
 
@@ -515,17 +520,17 @@ def piston_mesh(radius: float = PISTON_RADIUS, thickness: float = PISTON_THICKNE
     nodes = [(float(x), float(y), 0.0) for x, y in ring]
     nodes += [(float(x), float(y), float(thickness)) for x, y in ring]
     nodes += [(0.0, 0.0, 0.0), (0.0, 0.0, float(thickness))]
-    front, back, low, high = 0, n, 2 * n, 2 * n + 1
+    low, high = 2 * n, 2 * n + 1
     tris = []
     for i in range(n):
         j = (i + 1) % n
-        tris.append((low, i, j, 1))                      # face at z = 0, outward -z
+        tris.append((low, i, j, 3))                      # face at z = 0, outward -z
         tris.append((high, n + j, n + i, 1))             # face at z = t, outward +z
         tris.append((i, n + i, n + j, 2))                # rim
         tris.append((i, n + j, j, 2))
     m = SurfaceMesh()
     m.nodes, m.tris = nodes, tris
-    m.physical = {1: "throat", 2: "wall"}
+    m.physical = {1: "throat", 2: "wall", 3: "back"}
     m.meta = {"kind": "piston-in-baffle", "radius_m": float(radius),
               "thickness_m": float(thickness), "segments": n}
     return m
@@ -545,15 +550,14 @@ def piston_impedance_analytic(frequency: float, *, radius: float = PISTON_RADIUS
 
 
 def piston_impedance(frequency: float, *, solve=None) -> complex:
-    """The baffled piston impedance from the two-sided disk (twice the per-face)."""
+    """The baffled piston impedance, one face of the translating plate."""
     from .physics.solvers import bempp as adapter
 
     if solve is not None:
         return complex(solve(float(frequency)))
-    built = piston_mesh()
-    per_face = adapter.exterior_throat_impedance(built, frequency=float(frequency),
-                                                 c=C_AIR, rho=RHO_AIR)
-    return 2.0 * complex(per_face)
+    return complex(adapter.exterior_translating_impedance(
+        piston_mesh(), frequency=float(frequency), c=C_AIR, rho=RHO_AIR,
+        plus="throat", minus="back"))
 
 
 def piston_check(frequencies=(84.0, 210.0, 420.0), *, solve=None) -> list:

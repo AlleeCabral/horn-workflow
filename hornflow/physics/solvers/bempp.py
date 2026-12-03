@@ -314,6 +314,39 @@ def exterior_throat_impedance(mesh, *, frequency: float, c: float, rho: float,
     return z
 
 
+def _plate_drive(mesh, frequency: float, rho: float, volume_velocity: float,
+                 plus: str, minus: str) -> tuple:
+    """Element values for one rigid plate: +v on ``plus``, -v on ``minus``."""
+    ids, area = _throat_patch(mesh, plus)
+    normal_velocity = float(volume_velocity) / area
+    driven = 1j * 2.0 * math.pi * frequency * rho * normal_velocity
+    values = {name: 0.0 for name in mesh.physical.values()}
+    values[plus] = driven
+    values[minus] = -driven
+    return _element_values(mesh, values), ids, area
+
+
+def exterior_translating_impedance(mesh, *, frequency: float, c: float, rho: float,
+                                   volume_velocity: float = 1.0, plus: str = THROAT,
+                                   minus: str = "back") -> complex:
+    """One face of a patch moving as a rigid plate: a piston in an infinite baffle.
+
+    ``plus`` carries +v and ``minus`` -v, both relative to their own outward
+    normals, so the plate moves in one direction and its mid-plane carries no
+    normal velocity.  That mid-plane is the rigid baffle: the two-sided disk in
+    free space is the same problem as one face in the baffle.  Driving the faces
+    outward instead (a breathing lens) fills the gap between them and measures the
+    gap.  The result is the mean pressure on ``plus`` over the plate's volume
+    velocity, in HornFlow's convention.
+    """
+    g, ids, _area = _plate_drive(mesh, frequency, rho, volume_velocity, plus, minus)
+    k = 2.0 * math.pi * float(frequency) / float(c)
+    _api_, space, sigma = _solve_single_layer(mesh, k, g, interior=False)
+    nodes = np.asarray(mesh.nodes, dtype=float)
+    p_face = _potential(space, sigma, nodes[ids], k)
+    return complex(np.conjugate(np.mean(p_face))) / float(volume_velocity)
+
+
 def exterior_field(mesh, *, frequency: float, c: float, rho: float,
                    volume_velocity: float = 1.0, points, throat: str = THROAT) -> np.ndarray:
     """Pressure per unit throat volume velocity at ``points`` (HornFlow)."""

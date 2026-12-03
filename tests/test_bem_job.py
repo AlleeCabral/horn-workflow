@@ -10,6 +10,7 @@ Run:  python3 -m pytest tests/test_bem_job.py -q
 from __future__ import annotations
 
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -486,3 +487,31 @@ def test_diagnostic_collect_never_writes_a_d1_verdict(tmp_path, capsys):
     markdown = (tmp_path / "summary.md").read_text(encoding="utf-8")
     assert "diagnostic: True" in markdown and "single layer" in markdown
     assert "pass" not in markdown.split("verdict:")[1].split("\n")[0]
+
+
+def test_the_piston_case_drives_one_plate_not_a_breathing_lens():
+    """A piston in a rigid baffle is the two-sided disk moving as one plate.
+
+    +v on one face and -v on the other leaves the mid-plane with no normal velocity,
+    which is the baffle.  Driven outward instead (a breathing lens) the 6 mm gap
+    between the faces fills, and the first run of this oracle measured the gap:
+    +66.97 dB against Rayleigh on run 47065447330.
+    """
+    import hornflow.bem_validate as bv
+    from hornflow.physics.solvers import bempp as adapter
+
+    built = bv.piston_mesh()
+    face = math.pi * built.meta["radius_m"] ** 2
+    values, ids, area = adapter._plate_drive(built, 84.0, bv.RHO_AIR, 1.0, "throat", "back")
+    assert area == pytest.approx(face, rel=0.005)        # the 48-gon, below pi a^2
+    assert len(ids) == built.meta["segments"] + 1        # the driven face: rim + centre
+    tags = [tri[3] for tri in built.tris]
+    throat = [value for tag, value in zip(tags, values) if tag == 1]
+    back = [value for tag, value in zip(tags, values) if tag == 3]
+    rim = [value for tag, value in zip(tags, values) if tag == 2]
+    assert throat and back and rim
+    assert all(value == pytest.approx(throat[0]) for value in throat)
+    assert all(value == pytest.approx(-throat[0]) for value in back)
+    assert all(value == 0.0 for value in rim)
+    want = 2.0 * math.pi * 84.0 * bv.RHO_AIR * (1.0 / area)
+    assert abs(throat[0]) == pytest.approx(want)
