@@ -249,16 +249,23 @@ def _names(view) -> list:
     return list(view["internal_names"])
 
 
-@pytest.fixture(scope="module")
+_PLAIN_DOM: dict = {}
+
+
+@pytest.fixture()
 def plain_page(shell_view):
-    """The page the six per-tab sweeps share, read once.
+    """The page the six per-tab sweeps share, rendered once.
 
     The sweeps stay one test per tab so a failure names its own screen, but six
     renders of the same page would cost more than the rest of this module put
-    together; every pane is on the page, so one read serves all six.
+    together; every pane is on the page, so one read serves all six.  It is a
+    function fixture (the browser holder is one) that caches, not a module fixture:
+    asking for a page before the holder exists skips the test instead of running it.
     """
     _skip_without_browser()
-    return _page(shell_view, "workflow")
+    if "dom" not in _PLAIN_DOM:
+        _PLAIN_DOM["dom"] = _page(shell_view, "workflow")
+    return _PLAIN_DOM["dom"]
 
 
 def _assert_tab_is_plain(dom, shell_view, tab):
