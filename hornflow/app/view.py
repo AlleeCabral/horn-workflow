@@ -989,21 +989,26 @@ def _winner_note(scored: list, winner: str | None) -> str:
             "preference only.")
 
 
-def _internal_names(stages, gates, questions, state) -> list:
-    """The words the model must never print, in one place (T1, T16 follow-up).
+def internal_names(view: dict) -> list:
+    """The words the model must never print, read off a built view (T1).
 
     A guard that keeps an address off the screen has to know every address: the
-    fixed enum words, each stage's id, each gate's stage and each question's id,
-    and the fold families the state carries.  Keeping the list here means a new
-    stage or question arrives with its own guard already in force, and a tab's
-    test reads the list instead of copying it.
+    fixed enum words, each stage's id, each gate's stage, each question's id and
+    the fold family the run chose.  The list is computed from the view, not stored
+    in it: a page carries the model's data, and the words this names are exactly
+    the ones that must not reach it.
     """
+    view = view or {}
     names = list(INTERNAL_WORDS)
-    names += [row.get("id") for row in (stages or []) if row.get("id")]
-    names += [row.get("stage") for row in (gates or []) if row.get("stage")]
-    names += [row.get("id") for row in (questions or []) if row.get("id")]
-    names += [row.get("family") for row in (state.get("fold_candidates") or [])
-              if row.get("family")]
+    names += [row.get("id") for row in view.get("workflow_stages") or []
+              if row.get("id")]
+    names += [row.get("stage") for row in view.get("gates") or []
+              if row.get("stage")]
+    names += [row.get("id") for row in view.get("questions") or []
+              if row.get("id")]
+    family = (view.get("bend") or {}).get("family")
+    if family:
+        names.append(family)
     return sorted({str(name) for name in names if name})
 
 
@@ -1572,8 +1577,6 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "questions": questions,
         "completion": completion,
         "workflow_stages": stages,
-        # the words the model must never print, so no tab carries its own copy
-        "internal_names": _internal_names(stages, gates, questions, s),
         "brief_actions": brief_actions,
         # the fixed reason list the UI offers when a result is accepted unvalidated
         "accept_reasons": list(ACCEPT_REASONS),

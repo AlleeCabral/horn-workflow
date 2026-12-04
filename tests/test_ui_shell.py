@@ -36,6 +36,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from hornflow.app import view as V                                          # noqa: E402
+from hornflow.app.view import internal_names as _internal_names             # noqa: E402
 from dom_support import (dom as _dom, render as _render,                    # noqa: E402
                          render_with as _render_with,
                          skip_unless_available as _skip_without_browser)
@@ -263,10 +264,11 @@ def _section(dom: str, name: str) -> str:
 
 
 # The list is the point: these words are the model's, not the reader's.  The model
-# publishes it (`view.internal_names`), so a tab's guard reads the addresses the run
-# actually carries and no test keeps a second copy that could drift (HORN-204).
+# computes it from the view it just built (`view.internal_names`), so a tab's guard
+# sweeps the addresses this run actually carries and no test keeps its own copy
+# (HORN-204).
 def _names(view) -> list:
-    return list(view["internal_names"])
+    return list(_internal_names(view))
 
 
 _PLAIN_DOM: dict = {}
