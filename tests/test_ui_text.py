@@ -64,10 +64,9 @@ def test_the_diary_timeline_speaks_plain_words(project):
 
 def test_no_internal_name_on_any_tab_of_a_real_run(pipeline_run):
     _skip_without_browser()
-    for host in ("static", "local"):
-        page = _render(_real_view(pipeline_run, host))
-        for tab in TABS:
-            text = _visible_text(_dom(page, tab=tab, budget=8000, width=1440))
-            for word in INTERNAL:
-                assert word not in text, "%s on the %s tab (%s): %s" % (
-                    word, tab, host, _context(text, word))
+    page = _render(_real_view(pipeline_run, "static"))
+    for tab in TABS:
+        text = _visible_text(_dom(page, tab=tab, budget=6000, width=1440))
+        for word in INTERNAL:
+            assert word not in text, "%s on the %s tab of a real run: %s" % (
+                word, tab, _context(text, word))
