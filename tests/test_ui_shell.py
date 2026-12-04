@@ -242,25 +242,11 @@ def _section(dom: str, name: str) -> str:
             depth, cursor = depth - 1, closed
 
 
-# The list is the point: these words are the model's, not the reader's.  It is
-# read on every tab, one test per tab, so a failure names the screen it is on and
-# no single test grows into the whole sweep (HORN-204).
-INTERNAL = (
-    "GUI_REQUIRED", "MANUAL_SOLVE_PENDING", "MANUAL_SOLVE_COMPLETED",
-    "VIPS_IMPORTED", "INPUTS_GENERATED", "BEM_VALIDATED",
-    "BEM_ACCEPTED_WITH_TOLERANCE", "BEM_REJECTED", "pending_external",
-    "needs_input", "in_progress", "closed_rejected", "first_run",
-    "state_error", "not_applicable", "n/a dB", "u_fold", "headless",
-)
-
-
-def _internal_names(view) -> list:
-    """The fixed words plus this run's own stage, gate and question ids."""
-    names = list(INTERNAL)
-    names += [s["id"] for s in view["workflow_stages"]]
-    names += [g["stage"] for g in view["gates"]]
-    names += [q["id"] for q in view["questions"]]
-    return names
+# The list is the point: these words are the model's, not the reader's.  The model
+# publishes it (`view.internal_names`), so a tab's guard reads the addresses the run
+# actually carries and no test keeps a second copy that could drift (HORN-204).
+def _names(view) -> list:
+    return list(view["internal_names"])
 
 
 @pytest.fixture(scope="module")
@@ -277,9 +263,11 @@ def plain_page(shell_view):
 
 def _assert_tab_is_plain(dom, shell_view, tab):
     """One tab of the shared page: its own text carries no model name."""
+    names = _names(shell_view)
+    assert len(names) > 10, names
     header = re.search(r'<header id="header".*?</header>', dom, re.S).group(0)
     text = _visible_text(header) + " " + _visible_text(_section(dom, tab))
-    for word in _internal_names(shell_view):
+    for word in names:
         assert word not in text, "internal name on the %s tab: %s" % (tab, word)
 
 

@@ -33,6 +33,18 @@ from .evidence import event_view, field_view, ground_view
 
 VIEW_SCHEMA = "1.3"
 
+# The words the model must never print: enum values, stage ids and question ids are
+# addresses, and the screen reads the model's plain words instead (T1).  The model
+# publishes the list (``internal_names``) so a tab's guard reads it from the view
+# rather than carrying its own copy, which could drift from the state's ids.
+INTERNAL_WORDS = (
+    "GUI_REQUIRED", "MANUAL_SOLVE_PENDING", "MANUAL_SOLVE_COMPLETED",
+    "VIPS_IMPORTED", "INPUTS_GENERATED", "BEM_VALIDATED",
+    "BEM_ACCEPTED_WITH_TOLERANCE", "BEM_REJECTED", "pending_external",
+    "needs_input", "in_progress", "closed_rejected", "first_run",
+    "state_error", "not_applicable", "n/a dB", "headless",
+)
+
 # The eight manual-solve states, in order (the authoritative definition lives in
 # hornflow.physics.solvers.manual; repeated here only as a display order).
 BEM_STATES = (
@@ -977,6 +989,24 @@ def _winner_note(scored: list, winner: str | None) -> str:
             "preference only.")
 
 
+def _internal_names(stages, gates, questions, state) -> list:
+    """The words the model must never print, in one place (T1, T16 follow-up).
+
+    A guard that keeps an address off the screen has to know every address: the
+    fixed enum words, each stage's id, each gate's stage and each question's id,
+    and the fold families the state carries.  Keeping the list here means a new
+    stage or question arrives with its own guard already in force, and a tab's
+    test reads the list instead of copying it.
+    """
+    names = list(INTERNAL_WORDS)
+    names += [row.get("id") for row in (stages or []) if row.get("id")]
+    names += [row.get("stage") for row in (gates or []) if row.get("stage")]
+    names += [row.get("id") for row in (questions or []) if row.get("id")]
+    names += [row.get("family") for row in (state.get("fold_candidates") or [])
+              if row.get("family")]
+    return sorted({str(name) for name in names if name})
+
+
 def _sensitivity_label(key) -> str:
     """What a sensitivity lever is called on screen (T1, HORN-182).
 
@@ -1542,6 +1572,8 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "questions": questions,
         "completion": completion,
         "workflow_stages": stages,
+        # the words the model must never print, so no tab carries its own copy
+        "internal_names": _internal_names(stages, gates, questions, s),
         "brief_actions": brief_actions,
         # the fixed reason list the UI offers when a result is accepted unvalidated
         "accept_reasons": list(ACCEPT_REASONS),
