@@ -22,7 +22,6 @@ from hornflow.io.state_store import load_state_file                  # noqa: E40
 from dom_support import (dom as _dom, render as _render,             # noqa: E402
                          skip_unless_available as _skip_without_browser)
 
-TABS = ("bench", "viewer", "workflow", "diary", "build", "sound")
 INTERNAL = ("GUI_REQUIRED", "u_fold", "headless", "pending_external", "n/a dB",
             "ONE_DIMENSIONAL_SIMULATION", "J_FOLD", "BEM_VALIDATED")
 
@@ -62,14 +61,18 @@ def test_the_diary_timeline_speaks_plain_words(project):
             assert word not in badge["text"], badge["text"]
 
 
-def test_no_internal_name_on_any_tab_of_a_real_run(pipeline_run):
+def test_no_internal_name_on_a_real_runs_diary_tab(pipeline_run):
+    """The tab the reviewer read, from a pipeline run: one page, at 1440.
+
+    The six-tab sweep over the trimmed fixture is test_ui_shell's; this one pays
+    for the page the reviewer actually looked at (T16).
+    """
     _skip_without_browser()
     page = _render(_real_view(pipeline_run, "static"))
-    for tab in TABS:
-        text = _visible_text(_dom(page, tab=tab, budget=6000, width=1440))
-        for word in INTERNAL:
-            assert word not in text, "%s on the %s tab of a real run: %s" % (
-                word, tab, _context(text, word))
+    text = _visible_text(_dom(page, tab="diary", budget=6000, width=1440))
+    for word in INTERNAL:
+        assert word not in text, "%s on the diary tab of a real run: %s" % (
+            word, _context(text, word))
 
 
 def test_build_says_the_rings_mass_the_material_and_the_l_size(pipeline_run):
