@@ -221,3 +221,22 @@ def test_a_tool_with_no_suffix_is_still_production(tmp_path):
 
     assert "tools/task" in names
 
+
+def test_a_hook_with_no_suffix_is_still_production(tmp_path):
+    """`.clinerules/hooks/PreToolUse` has no suffix, and its tests still have to fail.
+
+    The hook shipped with a green `test` check and a red `proof`: the four new
+    tests passed with the branch undone, because the revert skipped a file whose
+    name ends in no extension (HORN-205).
+    """
+    repo = _repo(tmp_path)
+    hooks = repo / ".clinerules" / "hooks"
+    hooks.mkdir(parents=True)
+    (hooks / "PreToolUse").write_text("#!/usr/bin/env python3\nprint('{}')\n",
+                                      encoding="utf-8")
+    _commit(repo, "HORN-2 chore: the hook")
+
+    names = _load_tool().production(repo, "main")
+
+    assert ".clinerules/hooks/PreToolUse" in names
+
