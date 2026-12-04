@@ -48,8 +48,8 @@ FIXED_NOW = "2026-10-03T00:00:00+00:00"
 TABS = ("Bench", "Viewer", "Workflow", "Diary", "Build", "Sound")
 PANE = {label: label.lower() for label in TABS}
 
-# The tabs this task owns.  Workflow keeps its wording until T7 (HORN-188).
-OWNED = ("bench", "viewer", "diary", "build", "sound")
+# The tabs this task owns.  Workflow joined them in T7 (HORN-188).
+OWNED = ("bench", "viewer", "diary", "build", "sound", "workflow")
 
 
 # ---------------------------------------------------------------------------
@@ -260,7 +260,7 @@ def test_no_internal_name_reaches_the_screen_on_the_tabs_this_task_owns(
     internal += [g["stage"] for g in shell_view["gates"]]
     internal += [q["id"] for q in shell_view["questions"]]
 
-    dom = _page(tmp_path, shell_view, "build")
+    dom = _page(tmp_path, shell_view, "workflow")
     header = re.search(r'<header id="header".*?</header>', dom, re.S).group(0)
     text = _visible_text(header) + " ".join(
         _visible_text(_section(dom, name)) for name in OWNED)
