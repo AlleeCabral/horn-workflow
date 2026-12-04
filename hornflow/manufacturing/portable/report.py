@@ -163,7 +163,8 @@ def _cut_sheets(master, split, thickness, material) -> list:
                           "mass_kg": round(float(part.area_m2) * float(thickness)
                                            * 1e-3 * 1200.0, 2)})
         out.append({"variant": variant, "label": label, "parts": parts,
-                    "sheet": "%g mm %s" % (float(thickness), material)})
+                    "sheet": "%g mm %s" % (float(thickness),
+                                           material_words(material))})
     return out
 
 def _build(master, split, params, thickness, material) -> dict:
@@ -177,13 +178,27 @@ def _build(master, split, params, thickness, material) -> dict:
                  default=0.0)
     parts = [
         {"name": "Throat rings", "count": len(side["rings"]),
-         "size": "up to %.0f x %.0f mm" % (widest, widest), "mass": "n/a",
+         "size": "up to %.0f x %.0f mm" % (widest, widest), "mass": "not weighed yet",
          "note": "printed plastic mass is not estimated"},
         {"name": ls["label"], "count": len(ls["parts"]),
          "size": "%g x %g mm" % tuple(ls["parts"][0]["bbox_mm"]) if ls["parts"] else "n/a",
          "mass": "%.1f kg" % sum(masses),
          "note": "estimate, %s" % item_material(ls)},
     ]
+    # One L is two flats joined at a corner.  The DXF stacks the two from the same
+    # corner, so the part's extents are the size pieces.csv names while a drawing
+    # of one flat reads smaller; Build says both numbers and why (T16).
+    l_size_note = None
+    if ls["parts"]:
+        piece = pieces.mouth_pieces(master, split, "ls")[0]
+        flats = [_flat_box(pattern) for pattern in piece.patterns]
+        named_w, named_h = ls["parts"][0]["bbox_mm"]
+        flat_text = " and ".join("%.0f x %.0f mm" % (w, h) for w, h in flats)
+        l_size_note = ("One L is two flats joined at a corner: %s.  The DXF stacks "
+                       "them from the same corner, so the part is %.0f x %.0f mm, "
+                       "the size pieces.csv gives, and a drawing of one flat reads "
+                       "smaller because it is one of the two."
+                       % (flat_text, named_w, named_h))
     limits = (getattr(params, "constraints", None) or {})
     def limit(name):
         value = limits.get(name) if isinstance(limits, dict) else None
@@ -214,9 +229,33 @@ def _build(master, split, params, thickness, material) -> dict:
                          "href": "/portable/throat/throat_%d.stl" % (index + 1)}
                         for index in range(len(side["rings"]))]}
     return {"side": side, "cut_sheets": sheets, "parts": parts, "checks": checks,
+            "l_size_note": l_size_note,
             "downloads": {"sheets": downloads, "throat": throat,
                           "note": "links work in the local host; a static page has "
                                   "no files beside it"}}
+
+
+MATERIAL_WORDS = {
+    "polycarbonate_uv": "UV-resistant polycarbonate",
+    "polycarbonate": "polycarbonate",
+    "plywood": "plywood",
+    "mdf": "MDF",
+}
+
+
+def material_words(name) -> str:
+    """A panel material as a reader's words: the enum's underscore never shows."""
+    text = str(name or "")
+    if text in MATERIAL_WORDS:
+        return MATERIAL_WORDS[text]
+    return text.replace("_", " ").strip()
+
+
+def _flat_box(pattern) -> tuple:
+    """The box one flat of a cut piece measures, before the DXF stacks them."""
+    xs = [float(point[0]) for point in pattern.outline_mm]
+    ys = [float(point[1]) for point in pattern.outline_mm]
+    return (max(xs) - min(xs), max(ys) - min(ys))
 
 
 def item_material(row) -> str:
@@ -253,7 +292,7 @@ def build_from_rows(portable, limits=None) -> dict:
     rows = [row for row in (portable.get("pieces") or [])
             if str(row.get("variant")) == "ls"] or (portable.get("pieces") or [])
     parts = [{"name": "Throat rings", "count": None, "size": "n/a",
-              "mass": "n/a",
+              "mass": "not weighed yet",
               "note": OLD_RUN_NOTE},
              {"name": "Ls", "count": len(rows),
               "size": ("%g x %g mm" % (rows[0]["bbox_width_mm"],
@@ -360,6 +399,8 @@ def _mouth_decision(options) -> dict:
     return {
         "title": "Mouth size",
         "band_hz": list(mouth_ground.BAND_HZ),
+        "has_three_d": any(summaries[float(o.area_m2)].get("mean_db") is not None
+                           for o in options),
         "columns": [{"area_m2": float(o.area_m2),
                      "label": "%.2f m2" % o.area_m2} for o in options],
         "rows": rows,

@@ -350,11 +350,27 @@
     rows.forEach(function (row) {
       var delta = (row.delta_relaxed || {}).spl_mean_db_delta;
       var digits = row.digits === undefined ? 2 : row.digits;
+      var follows = row.follows || null;
+      function followText(side) {
+        if (!follows || follows[side] === null || follows[side] === undefined) {
+          return '';
+        }
+        return follows.label + ' ' +
+               window.HornflowDom.fmt(follows[side], follows.digits) +
+               (follows.unit ? ' ' + follows.unit : '');
+      }
+      function numberCell(value, extra) {
+        var td = el('td', { class: 'num' }, [
+          el('span', { class: 'cell-value',
+                       text: window.HornflowDom.fmt(value, digits) })]);
+        if (extra) { td.appendChild(el('span', { class: 'cell-3d', text: extra })); }
+        return td;
+      }
       table.appendChild(el('tr', {}, [
         el('td', { text: (row.label || row.limit || '') +
                         (row.unit ? ' (' + row.unit + ')' : '') }),
-        el('td', { class: 'num', text: window.HornflowDom.fmt(row.stricter, digits) }),
-        el('td', { class: 'num', text: window.HornflowDom.fmt(row.relaxed, digits) }),
+        numberCell(row.stricter, followText('stricter')),
+        numberCell(row.relaxed, followText('relaxed')),
         el('td', { class: 'num', text: window.HornflowDom.fmt(delta, 2) }),
         el('td', { text: row.note || '' })]));
     });

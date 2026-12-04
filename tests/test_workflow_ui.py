@@ -591,7 +591,9 @@ def test_bench_resets_overrides_and_the_preview_on_a_run_change(tmp_path,
     # proves nothing here; the empty override list does.
     assert 'value="1800"' in pane
     assert "Nothing: every slider is where the run left it." in pane
-    assert "What changed against run_other" in pane
+    # The heading names the run in words, not by its id (T16).
+    assert "What changed against" in pane
+    assert "run_other" not in pane
 
 
 def _stale_script(older, newer):
