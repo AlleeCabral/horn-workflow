@@ -1695,3 +1695,14 @@ def test_the_bench_prints_the_bent_label_from_the_model(tmp_path, pipeline_run):
                          "evidence": "ANALYTICAL_ESTIMATE"}
     pane = _rendered_pane(_dom(_render(tmp_path, view), tab="bench"), "pane-bench")
     assert "unchanged by bending (1-D model)" in pane
+
+
+def test_the_diary_tab_leads_with_the_design_the_question_and_the_step(tmp_path):
+    """T5: the three lines on top of the Diary, from the view model."""
+    _skip_without_browser()
+    dom = _dom(_render(tmp_path, _run_view()), tab="diary")
+    assert 'data-diary="top"' in dom
+    for label in ("Current design", "Open question", "Next step"):
+        assert label in dom, label
+    assert "jbl_1200b_horn_60-200Hz" in dom
+    assert "What is this for, and where will it stand?" in dom

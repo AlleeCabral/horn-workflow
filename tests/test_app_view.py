@@ -891,8 +891,11 @@ def test_a_view_reads_the_run_on_screen_and_no_other(tmp_path, pipeline_run,
 
 
 def test_a_view_without_a_run_has_no_diary_rows():
-    assert V.build_view(_state(), now=FIXED_NOW)["diary"] == {"timeline": [],
-                                                              "current": None}
+    diary = V.build_view(_state(), now=FIXED_NOW)["diary"]
+    assert diary["timeline"] == [] and diary["current"] is None
+    # the three top lines describe the design and the questions, not a row (T5)
+    assert diary["top"]["current_design"]
+    assert diary["top"]["next_step"]
 
 
 # ---------------------------------------------------------------------------
@@ -1020,3 +1023,15 @@ def test_a_run_without_a_ground_comparison_says_nothing():
     assert g["available"] is False
     assert g["badge"] is None and g["verdict"] is None
     assert g["cases"] == []
+
+
+def test_the_diary_top_names_the_design_the_question_and_the_next_step():
+    """T5: the three lines the mockup puts on top come from the model."""
+    view = V.build_view(_state(), now=FIXED_NOW)
+
+    top = view["diary"]["top"]
+
+    assert top["current_design"].startswith("jbl_1200b_horn_60-200Hz")
+    assert "mouth" in top["current_design"] and "path" in top["current_design"]
+    assert top["open_question"] == "What is this for, and where will it stand?"
+    assert top["next_step"] == view["next_action"]["label"]

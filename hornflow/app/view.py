@@ -1223,6 +1223,33 @@ def _rerun(gates: list) -> dict:
 
 #  public API
 # ---------------------------------------------------------------------------
+def _diary_top(state, questions, next_action) -> dict:
+    """The Diary's top line: the design, the open question, the next step (T5).
+
+    Every word is the model's: the design from the run's own annotations, the
+    question from the first incomplete group, the step from next_action.
+    """
+    s = _as_dict(state)
+    note = annotations_for(s)
+    design = []
+    name = (s.get("project") or {}).get("name")
+    if name:
+        design.append(name)
+    if note.get("mouth_width_mm") and note.get("mouth_height_mm"):
+        design.append("mouth %.0f x %.0f mm" % (note["mouth_width_mm"],
+                                                note["mouth_height_mm"]))
+    if note.get("path_length_m"):
+        design.append("path %.0f mm" % (note["path_length_m"] * 1e3))
+    open_question = None
+    for group in questions or []:
+        if group.get("required_answered", 0) < group.get("required_total", 0):
+            open_question = group.get("prompt")
+            break
+    return {"current_design": ", ".join(design) or "this run",
+            "open_question": open_question or "No required answer is open.",
+            "next_step": (next_action or {}).get("label") or "nothing to do"}
+
+
 def _diary_block(run_dir, run_rec) -> dict:
     """The Diary tab's read-only form: the run on screen, and nothing else.
 
@@ -1232,7 +1259,7 @@ def _diary_block(run_dir, run_rec) -> dict:
     """
     from . import diary as _diary
 
-    empty = {"timeline": [], "current": None}
+    empty = {"timeline": [], "current": None, "top": None}
     if run_dir is None or not (run_rec or {}).get("run_id"):
         return empty
     root = Path(run_dir).parent
@@ -1308,6 +1335,8 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
     # host uses (the card is built without recursing back into this block).
     diary = (_diary_block(run_dir, run_rec) if include_diary
              else {"timeline": [], "current": None})
+    action = _next_action(mode, gates, questions, bem_state, outcome, import_panel)
+    diary["top"] = _diary_top(s, questions, action)
 
     return {
         "view_schema": VIEW_SCHEMA,
@@ -1328,8 +1357,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "unvalidated_accepted": accepted_unvalidated,
         "current_state": _current_state(s, bem_state, gates, questions, completion,
                                         stages),
-        "next_action": _next_action(mode, gates, questions, bem_state, outcome,
-                                    import_panel),
+        "next_action": action,
         "gates": gates,
         "questions": questions,
         "completion": completion,

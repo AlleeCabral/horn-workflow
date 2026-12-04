@@ -280,6 +280,8 @@
     }
     side.appendChild(list);
     box.appendChild(side);
+    var top = diaryTop(view);
+    if (top) { main.appendChild(top); }
     main.appendChild(architectureCard(view));
     main.appendChild(sensitivityCard(view));
     box.appendChild(main);
@@ -347,6 +349,22 @@
     return box;
   }
 
+  // The three lines the mockup puts on top: the design, the open question and the
+  // next step, all worded by the model (T5, HORN-186).
+  function diaryTop(view) {
+    var top = ((view || {}).diary || {}).top;
+    if (!top) { return null; }
+    var box = el('div', { class: 'diary-top', 'data-diary': 'top' }, []);
+    [["Current design", top.current_design],
+     ["Open question", top.open_question],
+     ["Next step", top.next_step]].forEach(function (row) {
+      box.appendChild(el('div', { class: 'diary-top-item' }, [
+        el('span', { class: 'sub muted', text: row[0] }),
+        el('span', { class: 'diary-top-value', text: row[1] })]));
+    });
+    return box;
+  }
+
   function render(view) {
     var host = pane();
     if (!host) { return; }
@@ -371,6 +389,8 @@
       list.appendChild(timelineRow(row));
     });
     side.appendChild(list);
+    var top = diaryTop(view);
+    if (top) { main.appendChild(top); }
     var diff = diffTable(state.diff);
     if (diff) { main.appendChild(diff); }
     main.appendChild(overlayChart(state.overlay));
