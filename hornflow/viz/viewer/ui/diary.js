@@ -46,12 +46,24 @@
 
   function pane() { return document.getElementById('pane-diary'); }
 
+  // A run's moment as a reader's date and time, in the browser's own zone: the
+  // stored value is UTC, and printing it raw showed an ISO timestamp instead of a
+  // date (T16, HORN-204).
+  function when(iso) {
+    if (!iso) { return ''; }
+    var moment = new Date(iso);
+    if (isNaN(moment.getTime())) { return String(iso); }
+    return moment.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) +
+           ', ' + moment.toLocaleTimeString('en-GB', { hour: '2-digit',
+                                                      minute: '2-digit' });
+  }
+
   function timelineRow(row, withActions) {
     var line = el('div', { class: 'diary-row', 'data-run': row.run_id });
     line.appendChild(el('div', { class: 'diary-head' }, [
       el('strong', { text: row.label || row.run_id }),
       el('span', { class: 'muted', text: ' ' + (row.status || '') }),
-      el('span', { class: 'muted', text: row.created_utc ? ' ' + row.created_utc : '' })
+      el('span', { class: 'muted', text: row.created_utc ? ' ' + when(row.created_utc) : '' })
     ]));
     var head = row.headline || {};
     line.appendChild(el('div', { class: 'muted',
@@ -267,7 +279,8 @@
         text: 'Comparing runs and adding a note need the local host: open this '
               + 'run with python3 -m hornflow.app.' })
     ]);
-    var card = currentCard(diary.current);
+    var top = diaryTop(view);
+    var card = top ? null : currentCard(diary.current);
     if (card) { side.appendChild(card); }
     side.appendChild(el('div', { class: 'chart-title', text: 'Timeline' }));
     var list = el('div', { class: 'diary-list' });
@@ -280,7 +293,6 @@
     }
     side.appendChild(list);
     box.appendChild(side);
-    var top = diaryTop(view);
     if (top) { main.appendChild(top); }
     main.appendChild(architectureCard(view));
     main.appendChild(sensitivityCard(view));
@@ -381,7 +393,10 @@
       main.appendChild(el('div', { class: 'bench-status bad', text: state.error }));
     }
     var data = state.data || {};
-    var card = currentCard(data.current);
+    // The three lines on top already carry the current design, so the side card
+    // that repeated it is shown only where those lines are absent (T16).
+    var top = diaryTop(view);
+    var card = top ? null : currentCard(data.current);
     if (card) { side.appendChild(card); }
     side.appendChild(el('div', { class: 'chart-title', text: 'Timeline' }));
     var list = el('div', { class: 'diary-list' });
@@ -389,7 +404,6 @@
       list.appendChild(timelineRow(row));
     });
     side.appendChild(list);
-    var top = diaryTop(view);
     if (top) { main.appendChild(top); }
     var diff = diffTable(state.diff);
     if (diff) { main.appendChild(diff); }
