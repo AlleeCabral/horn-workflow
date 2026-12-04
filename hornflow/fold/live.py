@@ -57,8 +57,20 @@ def report_from_candidate(candidate: FoldCandidate, limits: dict | None = None) 
     bends = _bend_entries(candidate)
     worst = max((entry["risk"] for entry in bends),
                 key=lambda name: RISK_ORDER.get(name, 2), default="low")
-    self_intersection = any(float(bend.inner_radius_m) < 0.0
-                            for bend in candidate.bends)
+    # A bend whose radius is smaller than half the duct's in-plane height inside
+    # it crosses its own inner wall.  The mean height kept this screen quiet, which
+    # is how a U fold whose duct is 0.77 m tall through a 0.33 m bend was called
+    # clear while the body pinches shut (HORN-188).
+    pinched = []
+    for index, bend in enumerate(candidate.bends, start=1):
+        window = [float(sec.height)
+                  for sec in candidate.sections[int(bend.i0):int(bend.i1) + 1]]
+        widest = max(window) if window else 0.0
+        margin = float(bend.radius_m) - 0.5 * widest
+        if margin < 0.0:
+            pinched.append((index, bend, widest, margin))
+    self_intersection = bool(pinched) or any(float(bend.inner_radius_m) < 0.0
+                                             for bend in candidate.bends)
     degenerate = any(float(sec.area) <= 0.0 for sec in candidate.sections)
     min_radius = float(limits.get("min_bend_radius_m", 0.0) or 0.0)
     min_radius_ok = all(float(bend.radius_m) >= min_radius - 1e-12
@@ -68,7 +80,13 @@ def report_from_candidate(candidate: FoldCandidate, limits: dict | None = None) 
                   else box[2] * 1e3 <= float(depth_limit) + 1e-9)
 
     reasons = []
-    if self_intersection:
+    if pinched:
+        index, bend, widest, margin = pinched[0]
+        reasons.append(
+            f"the duct is {widest:.2f} m tall inside bend {index} against a "
+            f"{float(bend.radius_m):.2f} m radius, so its inner wall closes by "
+            f"{-margin * 1e3:.0f} mm")
+    if any(float(bend.inner_radius_m) < 0.0 for bend in candidate.bends):
         worst_bend = min(candidate.bends, key=lambda b: float(b.inner_radius_m))
         reasons.append(f"the inner wall of the bend at s={worst_bend.s0:.2f} m "
                        f"crosses itself (inner radius "

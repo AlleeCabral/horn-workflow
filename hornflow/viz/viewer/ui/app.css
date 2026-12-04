@@ -39,6 +39,9 @@
   --overlay: rgba(20, 22, 26, .82);
   --hover-fill: rgba(255, 255, 255, .06);
   --band-fill: rgba(79, 195, 232, .07);
+  /* the duct's fill in the Viewer's side drawing (mockup 02): one flat colour,
+     because the channel is the union of overlapping cells (HORN-188) */
+  --channel: #172630;
   --accent-band: rgba(242, 163, 58, .18);
   --code-bg: #101216;
   --focus-border: #3F6F9B;
@@ -512,28 +515,50 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 }
 #panel button:hover { background: var(--hover-fill); }
 #panel hr { border: 0; border-top: 1px solid var(--border); margin: 8px 0; }
-#info { position: absolute; left: 10px; bottom: 10px; color: var(--muted); }
+#info { position: absolute; left: 12px; top: 10px; color: var(--muted);
+        font-size: 12px; }
 .swatch {
   display: inline-block; width: 11px; height: 11px; margin-right: 6px;
   border-radius: 2px; vertical-align: middle; background: var(--muted);
 }
 .dim { color: var(--muted); }
 .dim.intro { margin-top: 8px; }
-/* ---- the 2-D side view of the path (mockup 02, task 0.5) ----------------- */
-.bend-side-wrap { position: absolute; inset: 0; display: none; padding: 18px;
-                  pointer-events: none; }
+/* ---- the 2-D side view of the path (mockup 02, tasks 0.5 and HORN-188) --- */
+/* The 3-D canvas never leaves its column: capped at the view, it cannot cover the
+   bend panel beside it, whatever the renderer was sized to at boot. */
+#view canvas { display: block; max-width: 100%; max-height: 100%; }
+.bend-side-wrap { position: absolute; inset: 0; display: none;
+                  padding: 16px 18px 44px; pointer-events: none; }
 #view.bend-side-on .bend-side-wrap { display: block; }
 #view.bend-side-on canvas { visibility: hidden; }
+/* The drawing fills its column at every width: the viewBox scales and nothing
+   here is fixed in pixels, so 1280, 1440 and 1920 all fit (HORN-188). */
 .bend-side { width: 100%; height: 100%; }
-.bend-side-box { fill: none; stroke: var(--border); stroke-width: 0.006;
-                 stroke-dasharray: 0.04 0.03; }
-.bend-side-outline { fill: var(--panel-2); stroke: var(--muted);
-                     stroke-width: 0.008; }
-.bend-side-centre { fill: none; stroke: var(--model); stroke-width: 0.006; }
-.bend-side-handle { fill: var(--accent); stroke: var(--accent);
-                    stroke-width: 0.004; }
-.bend-side-label { fill: var(--muted); font-size: 0.05px; }
-.bend-side-dims { fill: var(--text); font-size: 0.055px; }
+.bend-side-frame { fill: none; stroke: var(--border); stroke-width: 1;
+                   stroke-dasharray: 6 6; vector-effect: non-scaling-stroke; }
+/* The channel is the union of the cells, so it is one flat fill and no stroke:
+   two overlapping fills of one colour still read as one duct. */
+.bend-channel { fill: var(--channel); stroke: none; }
+.bend-wall { fill: none; stroke: var(--model); stroke-width: 1.6;
+             vector-effect: non-scaling-stroke; }
+.bend-centre { fill: none; stroke: var(--text-soft); stroke-width: 1.4;
+               stroke-dasharray: 5 6; vector-effect: non-scaling-stroke; }
+.bend-arc { fill: none; stroke: var(--accent); stroke-width: 5;
+            stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.bend-handle { fill: var(--accent); stroke: var(--accent-ink); stroke-width: 2;
+               pointer-events: auto; cursor: ns-resize;
+               vector-effect: non-scaling-stroke; }
+.bend-driver { fill: var(--panel-2); stroke: var(--muted); stroke-width: 1.2;
+               vector-effect: non-scaling-stroke; }
+.bend-arc-label { fill: var(--accent); font-family: "Inter", sans-serif;
+                  font-weight: 600; }
+.bend-label { fill: var(--text-soft); font-family: "Inter", sans-serif; }
+.bend-dim-line { stroke: var(--muted); stroke-width: 1;
+                 vector-effect: non-scaling-stroke; }
+.bend-dim-label { fill: var(--muted); font-family: "Inter", sans-serif; }
+#view.bend-dims-off .bend-dim { display: none; }
+.bend-hint { position: absolute; left: 20px; bottom: 12px; margin: 0;
+             color: var(--muted); font-size: 12px; }
 
 /* ---- layers menu -------------------------------------------------------- */
 #layers { margin-top: 8px; }

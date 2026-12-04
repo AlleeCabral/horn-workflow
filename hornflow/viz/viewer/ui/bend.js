@@ -35,7 +35,8 @@
     timer: null,
     scene: null,     // the GLB mounted for the current preview
     handles: [],
-    side: true       // the 2-D side view is the main view; 3-D is one click away
+    side: true,      // the 2-D side view is the main view; 3-D is one click away
+    dims: true       // the dimension lines, until the owner hides them
   };
 
   // ---------------------------------------------------------------- the path
@@ -82,48 +83,159 @@
     return node;
   }
 
-  function sideView(model) {
-    if (!model || !model.outline || !model.outline.length) { return null; }
+  // ------------------------------------------------------------- the drawing
+  // One 2-D picture of the duct the model measured (mockup 02, HORN-188): the
+  // channel as the cells the body is swept through, the centre path dashed, the
+  // bend as an orange arc with its handle, the dimension lines and the outside
+  // size, the driver, and the mouth with its size.  Every number here is the
+  // model's; this file places points and formats labels, nothing more.
+  function scaleOf(model) {
     var box = model.box_m || [1, 1], origin = model.box_origin || [0, 0];
-    var pad = Math.max(box[0], box[1]) * 0.08;
-    var w = box[0] + 2 * pad, h = box[1] + 2 * pad;
-    var minX = origin[0] - pad, minY = origin[1] - pad;
-    function X(x) { return x - minX; }
-    function Y(y) { return h - (y - minY); }          // the drawing grows upward
-    function points(list) {
-      return list.map(function (p) { return X(p[0]) + ',' + Y(p[1]); }).join(' ');
-    }
+    var unit = Math.max(box[0], box[1]);
+    var pad = unit * 0.12;
+    var minX = origin[0] - pad, maxY = origin[1] + box[1] + pad;
+    return { box: box, origin: origin, unit: unit, pad: pad,
+             width: box[0] + 2 * pad, height: box[1] + 2 * pad,
+             X: function (x) { return x - minX; },
+             Y: function (y) { return maxY - y; } };
+  }
+
+  function pointsOf(scale, list) {
+    return (list || []).map(function (p) {
+      return scale.X(p[0]) + ',' + scale.Y(p[1]);
+    }).join(' ');
+  }
+
+  function caption(scale, x, y, body, cls, anchor) {
+    var node = svgEl('text', { class: cls, x: x, y: y,
+                               'font-size': (scale.unit * 0.05).toFixed(4) });
+    if (anchor) { node.setAttribute('text-anchor', anchor); }
+    node.appendChild(document.createTextNode(body));
+    return node;
+  }
+
+  // The three dimensions the tab draws.  The width and the height are lines on the
+  // drawing, from the box the model measured; the depth is across the bend plane,
+  // so it is the same number as a caption and no line.
+  function dimensions(scale, size) {
+    var origin = scale.origin, box = scale.box;
+    var off = scale.unit * 0.07, tick = scale.unit * 0.02;
+    var font = scale.unit * 0.05;
+    var out = [];
+    var width = svgEl('g', { class: 'bend-dim', 'data-dim': 'width' });
+    var y = scale.Y(origin[1]) + off;
+    width.appendChild(svgEl('line', { class: 'bend-dim-line',
+                                      x1: scale.X(origin[0]), y1: y,
+                                      x2: scale.X(origin[0] + box[0]), y2: y }));
+    [scale.X(origin[0]), scale.X(origin[0] + box[0])].forEach(function (x) {
+      width.appendChild(svgEl('line', { class: 'bend-dim-line',
+                                        x1: x, y1: y - tick, x2: x, y2: y + tick }));
+    });
+    width.appendChild(caption(scale, scale.X(origin[0] + box[0] / 2), y + font * 1.2,
+                              size.drawing[0].toFixed(2) + ' m wide',
+                              'bend-dim-label', 'middle'));
+    out.push(width);
+
+    var height = svgEl('g', { class: 'bend-dim', 'data-dim': 'height' });
+    var x = scale.X(origin[0] + box[0]) + off;
+    height.appendChild(svgEl('line', { class: 'bend-dim-line',
+                                       x1: x, y1: scale.Y(origin[1]),
+                                       x2: x, y2: scale.Y(origin[1] + box[1]) }));
+    [scale.Y(origin[1]), scale.Y(origin[1] + box[1])].forEach(function (lineY) {
+      height.appendChild(svgEl('line', { class: 'bend-dim-line',
+                                         x1: x - tick, y1: lineY,
+                                         x2: x + tick, y2: lineY }));
+    });
+    height.appendChild(caption(scale, x + font * 0.4,
+                               scale.Y(origin[1] + box[1] / 2),
+                               size.drawing[1].toFixed(2) + ' m tall',
+                               'bend-dim-label', 'start'));
+    out.push(height);
+
+    var depth = svgEl('g', { class: 'bend-dim', 'data-dim': 'depth' });
+    depth.appendChild(caption(scale, scale.X(origin[0]) + font * 0.4,
+                              scale.Y(origin[1] + box[1]) + font * 1.4,
+                              size.outside[2].toFixed(2) + ' m deep',
+                              'bend-dim-label', 'start'));
+    out.push(depth);
+    return out;
+  }
+
+  function sideView(model) {
+    if (!model || !model.centreline || !model.centreline.length) { return null; }
+    var scale = scaleOf(model);
     var svg = svgEl('svg', { class: 'bend-side', 'data-side-view': model.plane,
-                             viewBox: '0 0 ' + w + ' ' + h,
+                             viewBox: '0 0 ' + scale.width + ' ' + scale.height,
                              preserveAspectRatio: 'xMidYMid meet',
                              role: 'img',
-                             'aria-label': 'Side view of the path and its outside box' });
-    svg.appendChild(svgEl('rect', {
-      class: 'bend-side-box', x: X(origin[0]), y: Y(origin[1] + box[1]),
-      width: box[0], height: box[1]
-    }));
-    svg.appendChild(svgEl('polygon', { class: 'bend-side-outline',
-                                       points: points(model.outline) }));
-    svg.appendChild(svgEl('polyline', { class: 'bend-side-centre',
-                                        points: points(model.centreline) }));
-    if (model.handle) {
-      svg.appendChild(svgEl('circle', { class: 'bend-side-handle',
-                                        cx: X(model.handle[0]),
-                                        cy: Y(model.handle[1]), r: 0.035 }));
+                             'aria-label': 'Side view of the duct, its bend and its sizes' });
+    if (model.size) {
+      dimensions(scale, model.size).forEach(function (node) {
+        svg.appendChild(node);
+      });
     }
-    (model.labels || []).forEach(function (label) {
-      var text = svgEl('text', { class: 'bend-side-label', x: X(label.at[0]),
-                                 y: Y(label.at[1]),
-                                 dy: label.text === 'driver' ? '0.09' : '-0.02' });
-      text.textContent = label.text;
-      svg.appendChild(text);
+    svg.appendChild(svgEl('rect', {
+      class: 'bend-side-frame', x: scale.X(scale.origin[0]),
+      y: scale.Y(scale.origin[1] + scale.box[1]),
+      width: scale.box[0], height: scale.box[1]
+    }));
+    // The channel: every cell the body is swept through, in one colour, so the
+    // fill is their union.  One offset polygon folded back on itself and drew a
+    // hook the body does not have (HORN-188).
+    (model.channel || []).forEach(function (cell, index) {
+      svg.appendChild(svgEl('polygon', { class: 'bend-channel',
+                                         'data-channel': String(index),
+                                         points: pointsOf(scale, cell) }));
     });
-    var dims = svgEl('text', { class: 'bend-side-dims',
-                               x: X(origin[0]) + 0.02,
-                               y: Y(origin[1] + box[1]) - 0.035 });
-    dims.textContent = box[0].toFixed(2) + ' x ' + box[1].toFixed(2) +
-                       ' m outside';
-    svg.appendChild(dims);
+    if (!(model.channel || []).length) {
+      // a run stored before the cells travelled: the outline it did store
+      svg.appendChild(svgEl('polygon', { class: 'bend-channel',
+                                         points: pointsOf(scale, model.outline) }));
+    }
+    svg.appendChild(svgEl('polyline', { class: 'bend-wall', 'data-wall': 'outer',
+                                        points: pointsOf(scale, model.outer) }));
+    svg.appendChild(svgEl('polyline', { class: 'bend-centre',
+                                        'data-centre': 'path',
+                                        points: pointsOf(scale, model.centreline) }));
+    (model.bends || []).forEach(function (bend) {
+      svg.appendChild(svgEl('polyline', { class: 'bend-arc',
+                                          'data-bend': String(bend.index),
+                                          points: pointsOf(scale, bend.arc) }));
+      var handle = bend.handle;
+      if (!handle) { return; }
+      var node = svgEl('circle', { class: 'bend-handle',
+                                   'data-handle': String(bend.index),
+                                   cx: scale.X(handle[0]), cy: scale.Y(handle[1]),
+                                   r: (scale.unit * 0.035).toFixed(4) });
+      node.addEventListener('wheel', function (event) {
+        event.preventDefault();
+        var row = state.bends[bend.index - 1];
+        if (!row) { return; }
+        var step = event.deltaY > 0 ? 0.01 : -0.01;
+        row.radius = Math.min(1.0, Math.max(0.05, row.radius + step));
+        ask();
+      });
+      svg.appendChild(node);
+      svg.appendChild(caption(scale, scale.X(handle[0]) + scale.unit * 0.02,
+                              scale.Y(handle[1]) - scale.unit * 0.03,
+                              bend.label, 'bend-arc-label', 'start'));
+    });
+    if (model.driver) {
+      svg.appendChild(svgEl('polygon', { class: 'bend-driver',
+                                         'data-driver': 'box',
+                                         points: pointsOf(scale, model.driver.box) }));
+      var corner = model.driver.box[1];
+      svg.appendChild(caption(scale, scale.X(corner[0]),
+                              scale.Y(corner[1]) + scale.unit * 0.05,
+                              model.driver.label, 'bend-label', 'middle'));
+    }
+    if (model.mouth) {
+      svg.appendChild(caption(scale, scale.X(model.mouth.at[0]),
+                              scale.Y(model.mouth.at[1]) + scale.unit * 0.05,
+                              (model.mouth.label + ' ' +
+                               (model.mouth.size_text || '')).trim(),
+                              'bend-label', 'middle'));
+    }
     return svg;
   }
 
@@ -136,9 +248,13 @@
     var wrap = el('div', { class: 'bend-side-wrap' }, []);
     var svg = sideView(model);
     if (svg) { wrap.appendChild(svg); }
+    if (model && model.hint) {
+      wrap.appendChild(el('p', { class: 'bend-hint', 'data-hint': 'drawing',
+                                 text: model.hint }));
+    }
     host.appendChild(wrap);
-    host.classList.toggle('bend-side-on',
-                          state.side === true && svg !== null);
+    host.classList.toggle('bend-side-on', state.side === true && svg !== null);
+    host.classList.toggle('bend-dims-off', state.dims === false);
   }
 
   function toolbar() {
@@ -150,18 +266,31 @@
       edit.setAttribute('aria-pressed',
                         edit.getAttribute('aria-pressed') === 'true' ? 'false'
                                                                     : 'true');
+      fitViewport();
       paint();
     });
     bar.appendChild(edit);
-    var viewBtn = el('button', { class: 'btn', type: 'button', text: '3-D view',
-                                 'aria-pressed': 'false', id: 'bend-3d' });
-    viewBtn.addEventListener('click', function () {
+    // Orbit is the 3-D view (mockup 02): pressed means the model is drawn, and the
+    // side drawing is what the tab opens on.  There is no Cutaway for now.
+    var orbit = el('button', { class: 'btn', type: 'button', text: 'Orbit',
+                               'aria-pressed': state.side ? 'false' : 'true',
+                               id: 'bend-orbit' });
+    orbit.addEventListener('click', function () {
       state.side = !state.side;
-      viewBtn.setAttribute('aria-pressed', state.side ? 'false' : 'true');
-      viewBtn.textContent = state.side ? '3-D view' : 'Side view';
+      orbit.setAttribute('aria-pressed', state.side ? 'false' : 'true');
+      fitViewport();
       paint();
     });
-    bar.appendChild(viewBtn);
+    bar.appendChild(orbit);
+    var dims = el('button', { class: 'btn', type: 'button', text: 'Dimensions',
+                              'aria-pressed': state.dims ? 'true' : 'false',
+                              id: 'bend-dims' });
+    dims.addEventListener('click', function () {
+      state.dims = state.dims === false;
+      dims.setAttribute('aria-pressed', state.dims ? 'true' : 'false');
+      paint();
+    });
+    bar.appendChild(dims);
     bar.appendChild(el('span', { class: 'bend-sep' }));
     bar.appendChild(el('span', { class: 'muted', text: 'Start from' }));
     [['Straight', 'straight'], ['J', 'j'], ['U', 'u'], ['S', 's']].forEach(
@@ -209,7 +338,7 @@
       slider('Radius', bend.radius, 0.05, 1.0, 0.01, 'm', function (v) {
         bend.radius = v; ask();
       }),
-      slider('Leg before', bend.leg_before, 0,
+      slider('Position along path', bend.leg_before, 0,
              Math.max(0.1, state.length), 0.01, 'm', function (v) {
                bend.leg_before = v; ask();
              })
@@ -474,6 +603,14 @@
       applyRows(bend.bends, bend.tail_m, bend.length_m);
       state.report = null;
       state.error = null;
+    }
+    // The outside size is the model's, once, and the page prints it (HORN-188):
+    // the browser used to measure the scene it happened to have loaded, which is
+    // a different number from the run's own outside size.
+    var info = document.getElementById('info');
+    var picture = bend.side_view || {};
+    if (info && picture.size) {
+      info.textContent = picture.size.caption || picture.size.outside_text || '';
     }
     var host = pane();
     if (!host) { return; }

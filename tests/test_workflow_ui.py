@@ -1158,13 +1158,16 @@ def test_the_viewer_offers_the_bend_editor_and_draws_the_live_checks(
 
     assert 'class="bend-toolbar"' in pane
     bar = pane.split('class="bend-toolbar"', 1)[1].split("</div>", 1)[0]
-    for label in ("Edit bends", "Start from", "Straight", ">J<", ">U<", ">S<"):
-        assert label in bar, label
-    for gone in ("Orbit", "Cutaway", "Dimensions"):
-        assert gone not in bar, gone
+    # mockup 02: Orbit (the 3-D view), Dimensions, Edit bends, then the presets;
+    # there is no Cutaway for now (HORN-188)
+    for label in ("Orbit", "Dimensions", "Edit bends", "Start from", "Straight",
+                  ">J<", ">U<", ">S<", "Position along path"):
+        assert label in (pane if label == "Position along path" else bar), label
+    assert "Cutaway" not in pane
+    assert 'id="bend-orbit"' in bar and 'aria-pressed="true"' in bar
+    assert 'id="bend-dims"' in bar
     assert 'class="bend-panel"' in pane
     assert "Bend 1" in pane and "Angle" in pane and "Radius" in pane
-    assert "Leg before" in pane
     assert "Live checks" in pane
     assert "Area law along path" in pane and "within 0 %" in pane
     assert "Wall clearance" in pane and "Self-intersection" in pane
@@ -1250,3 +1253,172 @@ def test_the_diary_tab_leads_with_the_design_the_question_and_the_step(tmp_path)
         assert label in dom, label
     assert "jbl_1200b_horn_60-200Hz" in dom
     assert "What is this for, and where will it stand?" in dom
+
+
+# ---------------------------------------------------------------------------
+#  the Viewer as mockup 02 draws it (HORN-188)
+# ---------------------------------------------------------------------------
+# The owner cannot read a screenshot, so the layout is proved by measuring the
+# rendered page: label boxes against number boxes, the drawing against its
+# column, the canvas against the side panel, at every supported width.
+_DRAWING_PROBE = """(function () {
+  var root = document.documentElement;
+  function box(node) { return node.getBoundingClientRect(); }
+  function overlaps(a, b) {
+    return a.left < b.right - 0.5 && b.left < a.right - 0.5 &&
+           a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  }
+  function pairs(list) {
+    var nodes = [];
+    Array.prototype.forEach.call(list, function (node) { nodes.push(node); });
+    return nodes;
+  }
+  var labels = pairs(document.querySelectorAll(
+    '#pane-viewer .bend-label, #pane-viewer .bend-arc-label'));
+  var numbers = pairs(document.querySelectorAll('#pane-viewer .bend-dim-label'));
+  var collisions = 0, i, j;
+  for (i = 0; i < labels.length; i += 1) {
+    for (j = 0; j < numbers.length; j += 1) {
+      if (overlaps(box(labels[i]), box(numbers[j]))) { collisions += 1; }
+    }
+  }
+  var inside = 1, size = '', s = null, v = null;
+  var svg = document.querySelector('#pane-viewer .bend-side');
+  var view = document.getElementById('view');
+  if (svg && view) {
+    s = box(svg); v = box(view);
+    inside = (s.left >= v.left - 1 && s.right <= v.right + 1 &&
+              s.top >= v.top - 1 && s.bottom <= v.bottom + 1) ? 1 : 0;
+    size = Math.round(s.width) + 'x' + Math.round(s.height);
+  } else {
+    inside = 0;
+  }
+  var covered = 0;
+  var canvas = document.querySelector('#view canvas');
+  var panel = document.querySelector('#pane-viewer .bend-panel');
+  if (canvas && panel && box(canvas).width > 0) {
+    covered = box(canvas).right > box(panel).left + 1 ? 1 : 0;
+  }
+  root.setAttribute('data-view-probe', 'collisions=' + collisions +
+    ';inside=' + inside + ';size=' + size + ';covered=' + covered +
+    ';scroll=' + root.scrollWidth);
+}());"""
+
+
+def _drawing_page(pipeline_run, width=1440, action=""):
+    """The Viewer, rendered, with the drawing measured once it is on the page."""
+    view = _local_view(pipeline_run)
+    action = action or ("window.HornflowBend.render(window.HornflowView);"
+                        " window.HornflowBend.ask(true);")
+    script = _bend_script(action) + chr(10) + _DRAWING_PROBE
+    return view, _dom(_render_with(view, script, at_end=True), tab="viewer",
+                      budget=15000, width=width)
+
+
+def _probe(dom):
+    found = re.search(r'data-view-probe="([^"]*)"', dom)
+    assert found is not None, "the layout probe did not run"
+    return dict(part.split("=", 1) for part in found.group(1).split(";") if part)
+
+
+def test_the_viewer_draws_the_channel_the_centre_the_bend_and_its_sizes(
+        tmp_path, pipeline_run):
+    _skip_without_browser()
+    view, dom = _drawing_page(pipeline_run)
+    pane = _rendered_pane(dom, "pane-viewer")
+    picture = view["bend"]["side_view"]
+
+    # the channel is the cells the body is swept through, not one offset polygon
+    assert pane.count('class="bend-channel"') == len(picture["channel"])
+    assert picture["channel"] and len(picture["channel"]) > 10
+    # the centre path is dashed and the bend is an orange arc with a handle
+    assert 'data-centre="path"' in pane
+    centre = _rule("bend-centre")
+    assert "stroke-dasharray" in centre, centre
+    assert 'data-bend="1"' in pane and 'data-handle="1"' in pane
+    assert "stroke: var(--accent)" in _rule("bend-arc")
+    assert picture["bends"][0]["label"]
+    assert picture["bends"][0]["label"] in pane
+    # the driver is a box and the mouth carries its size
+    assert 'data-driver="box"' in pane and ">driver<" in pane
+    assert picture["mouth"]["size_text"] and picture["mouth"]["size_text"] in pane
+    # the dimension lines, named, with the numbers the model measured
+    for name in ("width", "height", "depth"):
+        assert 'data-dim="%s"' % name in pane, name
+    assert "%.2f m wide" % picture["size"]["drawing"][0] in pane
+    assert "%.2f m tall" % picture["size"]["drawing"][1] in pane
+    assert "%.2f m deep" % picture["size"]["outside"][2] in pane
+    # the hint line under the drawing is the model's, and it has the path length
+    assert 'data-hint="drawing"' in pane and picture["hint"] in pane
+
+
+def test_the_viewer_says_one_outside_size_and_the_smaller_drawing(
+        tmp_path, pipeline_run):
+    """One source for the outside size, and the drawing's own box labelled apart."""
+    _skip_without_browser()
+    view, dom = _drawing_page(pipeline_run)
+    size = view["bend"]["side_view"]["size"]
+
+    # the caption over the drawing carries both sizes, each labelled
+    assert dom.count(size["caption"]) == 1, size["caption"]
+    assert '<div id="info">%s</div>' % size["caption"] in dom
+    assert size["outside_text"] in size["caption"]
+    assert size["drawing_text"] in size["caption"]
+    # the check row names the same outside numbers, and the drawing labels its box
+    numbers = "%.2f x %.2f x %.2f m" % tuple(size["outside"])
+    assert numbers in _rendered_pane(dom, "pane-viewer")
+    assert size["drawing"][0] < size["outside"][0]
+    assert "m wide" in dom and "m tall" in dom and "m deep" in dom
+
+
+def test_the_viewer_keeps_labels_numbers_and_points_apart(tmp_path, pipeline_run):
+    """No label box overlaps a number box, and nothing leaves its column."""
+    _skip_without_browser()
+    _view, dom = _drawing_page(pipeline_run)
+    measured = _probe(dom)
+
+    assert measured["collisions"] == "0", measured
+    assert measured["inside"] == "1", measured
+    assert measured["covered"] == "0", measured
+    assert int(measured["scroll"]) <= 1440, measured
+
+
+def test_the_viewer_drawing_fits_at_1280_1440_and_1920(tmp_path, pipeline_run):
+    """The mockup is fixed at 1440; this drawing is not (HORN-188)."""
+    _skip_without_browser()
+    for width in (1280, 1440, 1920):
+        _view, dom = _drawing_page(pipeline_run, width=width)
+        measured = _probe(dom)
+        assert measured["inside"] == "1", (width, measured)
+        assert measured["collisions"] == "0", (width, measured)
+        assert int(measured["scroll"]) <= width, (width, measured)
+
+
+def test_the_drawn_channel_has_no_hook_where_the_body_pinches(tmp_path, pipeline_run):
+    """The hook was the drawing; the pinch is the body.
+
+    A single offset polygon folds back on itself where the in-plane half height
+    passes the bend radius, which drew a hook the duct does not have.  The cells
+    are the body's own sections, so consecutive cells share their edge and the
+    union shows the pinch; the model names the closing, and test_fold_live holds
+    that sentence (HORN-188).
+    """
+    _skip_without_browser()
+    view, dom = _drawing_page(pipeline_run)
+    picture = view["bend"]["side_view"]
+
+    for first, second in zip(picture["channel"], picture["channel"][1:]):
+        shared = [corner for corner in first if corner in second]
+        assert len(shared) == 2, (first, second)
+    assert picture["pinch"] is not None, "the model did not find the pinch"
+    assert picture["pinch"]["mm"] > 0, picture["pinch"]
+    # the drawing is the cells, not the one polygon that hooked
+    pane = _rendered_pane(dom, "pane-viewer")
+    assert pane.count('class="bend-channel"') == len(picture["channel"])
+
+
+def _rule(name):
+    """One rule out of app.css, for the static half of these checks."""
+    css = (UI / "app.css").read_text(encoding="utf-8")
+    at = css.index(".%s {" % name)
+    return css[at:css.index("}", at)]
