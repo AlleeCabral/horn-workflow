@@ -644,10 +644,17 @@ dialog::backdrop { background: var(--overlay); }
 /* 05b: a main column with the side view, the cut sheets and the mouth sizes,
    and one aside for the parts, the checks and the downloads. */
 .build-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-@media (min-width: 1280px) {
-  .build-layout { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
-}
 .build-main, .build-aside { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+/* the mouth table: a row name has a column of its own, and the 3-D label sits
+   inside its cell, under the number (T16) */
+.mouth-decision td:first-child, .mouth-decision th:first-child { width: 220px; }
+.mouth-decision td { vertical-align: top; }
+.cell-value { display: block; }
+.cell-3d { display: block; margin-top: 4px; font-size: 10px; white-space: normal;
+           color: var(--text-soft); }
+/* one outline per cut piece, side by side (T16) */
+.build-parts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+                    gap: 12px 16px; }
 .build-svg { width: 100%; height: auto; display: block; }
 .build-outline { fill: var(--panel-2); stroke: var(--print); stroke-width: 1.5; }
 .build-ring { fill: var(--band-fill); stroke: var(--print); stroke-width: 1; }

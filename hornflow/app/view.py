@@ -991,43 +991,61 @@ def _sensitivity_label(key) -> str:
 
 
 SENSITIVITY_DIGITS = {"m2": 2, "Hz": 0, "V": 2, "mm": 0, "cm^3": 0}
+OVERRIDE_LABELS = {"target.fc": "Flare cutoff", "target.f_low": "Lowest frequency",
+                   "path.length_m": "Path length", "target.drive_vrms": "Drive voltage"}
+
+
+def _digits_for(unit, values) -> int:
+    """As many decimals as the stored numbers carry, and no more."""
+    if unit == "Hz":
+        return 0 if all(float(v).is_integer() for v in values if v is not None) else 1
+    return SENSITIVITY_DIGITS.get(str(unit or ""), 2)
 
 
 def _sensitivity_values(run) -> dict:
-    """The lever's own two values, in its own unit.
+    """The numbers the row prints: the observed quantity, as stored.
 
-    A geometry lever answers in its own unit, so the mouth area reads in m2 and
-    not as the low limit in Hz that it produced (HORN-204).
+    The row is named by the quantity its numbers belong to (the override), and a
+    geometry lever carries the area that follows beside it, both read from the
+    stored run and never recomputed in the page (owner ruling, T16).
     """
-    limit = str(run.get("limit") or "")
-    if limit == "mouth_area":
-        base = (run.get("base") or {}).get("mouth_area_cm2")
+    override = run.get("override")
+    stricter = run.get("stricter") or {}
+    relaxed = run.get("relaxed") or {}
+    follows = None
+    if str(run.get("limit") or "") == "mouth_area":
+        base_cm2 = (run.get("base") or {}).get("mouth_area_cm2")
 
         def area(side):
             changed = ((run.get(side) or {}).get("geometry_changed") or {})
             delta = changed.get("mouth_area_cm2")
-            if base is None or delta is None:
+            if base_cm2 is None or delta is None:
                 return None
-            return (float(base) + float(delta)) / 1e4
-        return {"unit": "m2", "stricter": area("stricter"), "relaxed": area("relaxed")}
-    override = run.get("override")
-    return {"unit": run.get("unit"),
-            "stricter": (run.get("stricter") or {}).get(override),
-            "relaxed": (run.get("relaxed") or {}).get(override)}
+            return (float(base_cm2) + float(delta)) / 1e4
+
+        follows = {"label": "Mouth area", "unit": "m2", "digits": 2,
+                   "base": None if base_cm2 is None else float(base_cm2) / 1e4,
+                   "stricter": area("stricter"), "relaxed": area("relaxed")}
+    return {"label": OVERRIDE_LABELS.get(override) or _sensitivity_label(run.get("limit")),
+            "unit": run.get("unit"),
+            "stricter": stricter.get(override) if override else None,
+            "relaxed": relaxed.get(override) if override else None,
+            "follows": follows}
 
 
 def _sensitivity_row(run) -> dict:
     values = _sensitivity_values(run)
-    override = run.get("override")
     stricter = run.get("stricter") or {}
     relaxed = run.get("relaxed") or {}
     no_effect = bool(relaxed.get("no_effect") or stricter.get("no_effect"))
     return {"limit": run.get("limit"),
-            "label": _sensitivity_label(run.get("limit")),
+            "label": values["label"],
             "unit": values["unit"],
-            "digits": SENSITIVITY_DIGITS.get(str(values["unit"] or ""), 2),
+            "digits": _digits_for(values["unit"],
+                                  (values["stricter"], values["relaxed"])),
             "stricter": values["stricter"],
             "relaxed": values["relaxed"],
+            "follows": values["follows"],
             "delta_relaxed": run.get("delta_relaxed") or {},
             "no_effect": no_effect,
             "note": ("the lever had no effect" if no_effect else None)}
@@ -1381,7 +1399,17 @@ def _diary_block(run_dir, run_rec) -> dict:
             "current": card if (card or {}).get("run_id") == want else None}
 
 
-def sound_view(acoustics, ground, field, event) -> dict:
+def _mouth_3d(tables: dict) -> bool:
+    """True when the Build mouth card carries the three 3-D mouth records.
+
+    Sound's ground card asks the same question, so it reads the same flag rather
+    than deciding on its own (T16).
+    """
+    return bool(((tables.get("portable") or {}).get("mouth_decision") or {})
+                .get("has_three_d"))
+
+
+def sound_view(acoustics, ground, field, event, mouth_3d: bool = False) -> dict:
     """The Sound tab's cards, in the mockup's order, with the empty sentences (T6).
 
     A region the run does not carry is not a blank: it says what it is and what
@@ -1395,8 +1423,11 @@ def sound_view(acoustics, ground, field, event) -> dict:
                "Not run yet: the label comes from the 1-D model.",
                "Run the fold stage."),
         region("ground", "Ground against free-standing",
-               (ground or {}).get("available"),
-               "Not run yet: the 3-D ground comparison is written by the 3-D check.",
+               (ground or {}).get("available") or mouth_3d,
+               ("The three mouths have a 3-D ground record in Build, Mouth size; "
+                "this run has no ground case of its own."
+                if mouth_3d else
+                "Not run yet: the 3-D ground comparison is written by the 3-D check."),
                "Run the 3-D check (about 2 minutes)."),
         region("field", "The field from above", (field or {}).get("available"),
                "Not run yet: the field map is written by the 3-D stage.",
@@ -1472,6 +1503,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
              else {"timeline": [], "current": None})
     action = _next_action(mode, gates, questions, bem_state, outcome, import_panel)
     diary["top"] = _diary_top(s, questions, action)
+    tables = _tables(s)
 
     return {
         "view_schema": VIEW_SCHEMA,
@@ -1519,9 +1551,9 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "field": field_view(s),
         "event": event_view(s),
         "sound": sound_view(acoustics_view(s), ground_view(s), field_view(s),
-                            event_view(s)),
+                            event_view(s), mouth_3d=_mouth_3d(tables)),
         "diary": diary,
-        "tables": _tables(s),
+        "tables": tables,
         "artifacts": _artifacts(run_dir),
         "annotations": annotations_for(s),
         "viewer": {

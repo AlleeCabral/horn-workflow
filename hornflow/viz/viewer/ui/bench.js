@@ -376,7 +376,7 @@
     var view = state.view || {};
     var run = view.run || {};
     node.appendChild(el('div', { class: 'chart-title',
-      text: 'What changed against ' + (run.run_id || 'the saved run') }));
+      text: 'What changed against ' + (run.label || 'the run as saved') }));
     var applied = (state.result && state.result.overrides) || {};
     var keys = Object.keys(applied).sort();
     if (!keys.length) {

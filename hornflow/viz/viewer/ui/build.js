@@ -84,10 +84,9 @@
       row.cells.forEach(function (cell, index) {
         var td = el('td', { class: 'num',
                             'data-area': String(d.columns[index].area_m2) });
-        td.appendChild(document.createTextNode(cell.text));
+        td.appendChild(el('span', { class: 'cell-value', text: cell.text }));
         if (cell.label) {
-          td.appendChild(el('span', { class: 'chip optional badge-in-cell',
-                                      text: cell.label }));
+          td.appendChild(el('span', { class: 'cell-3d', text: cell.label }));
         }
         tr.appendChild(td);
       });
@@ -264,6 +263,9 @@
 
     var chosen = build.cut_sheets.filter(function (row) { return row.variant === variant; })[0]
                  || build.cut_sheets[0];
+    // One outline per piece, side by side in a grid: four full-size drawings made
+    // the card a page long and hid the comparison (T16).
+    var grid = el('div', { class: 'build-parts-grid' });
     chosen.parts.forEach(function (part) {
       var all = part.outlines;
       var maxX = Math.max.apply(null, all.map(function (line) {
@@ -285,8 +287,9 @@
       group.appendChild(el('p', { class: 'note muted',
         text: part.name + ', ' + part.bbox_mm[0] + ' x ' + part.bbox_mm[1] + ' mm, ' +
               part.mass_kg + ' kg' }));
-      box.appendChild(group);
+      grid.appendChild(group);
     });
+    box.appendChild(grid);
     box.appendChild(el('p', { class: 'note muted', 'data-cut-sheets': 'note',
       text: chosen.parts.length + ' pieces, ' + chosen.sheet +
             '. Corners sharp; each one is a flat sheet, so the walls stay flat.' }));
@@ -306,6 +309,10 @@
         el('td', { class: 'num', text: row.size }), el('td', { class: 'num', text: row.mass })]));
     });
     box.appendChild(table);
+    if (build.l_size_note) {
+      box.appendChild(el('p', { class: 'note muted', 'data-l-size': 'note',
+                                text: build.l_size_note }));
+    }
     var checks = el('div', { class: 'build-checks', 'data-checks': 'list' });
     build.checks.forEach(function (row) {
       checks.appendChild(el('div', { class: 'check', 'data-check': row.key }, [

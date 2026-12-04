@@ -70,3 +70,27 @@ def test_no_internal_name_on_any_tab_of_a_real_run(pipeline_run):
         for word in INTERNAL:
             assert word not in text, "%s on the %s tab of a real run: %s" % (
                 word, tab, _context(text, word))
+
+
+def test_build_says_the_rings_mass_the_material_and_the_l_size(pipeline_run):
+    """The Make region's words and the L explanation, from a real run (T16)."""
+    view = _real_view(pipeline_run, "static")
+    build = view["tables"]["portable"]["build"]
+
+    rings = build["parts"][0]
+    assert rings["mass"] == "not weighed yet"
+    l_part = build["parts"][1]
+    assert "polycarbonate" in l_part["note"] and "_" not in l_part["note"]
+    assert "910 x 1299" in build["l_size_note"]
+    assert "two flats" in build["l_size_note"]
+
+
+def test_sound_says_the_run_carries_its_3d_mouth_results(pipeline_run):
+    """A run with the mouth record does not pretend the 3-D check never ran (T16)."""
+    view = _real_view(pipeline_run, "static")
+
+    ground = next(region for region in view["sound"]["regions"]
+                  if region["key"] == "ground")
+
+    assert ground["available"] is True
+    assert "record in Build" in ground["empty"]
