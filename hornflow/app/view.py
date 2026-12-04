@@ -571,8 +571,28 @@ MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
 
 
 def run_date(run_id) -> str:
-    """The day a run id names, as "3 Dec"; empty when it cannot be read."""
-    match = re.match(r"run_(\d{4})(\d{2})(\d{2})T", str(run_id or ""))
+    """The day a run id names, as "4 Dec", in the reader's own zone.
+
+    The id carries a UTC stamp.  Printing its date alone showed the previous day
+    for a run made after midnight east of UTC (T16), so the stamp is converted.
+    """
+    match = re.match(r"run_(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})",
+                     str(run_id or ""))
+    if not match:
+        return run_date_only(run_id)
+    import datetime as _dt
+    year, month, day, hour, minute, second = (int(group) for group in match.groups())
+    try:
+        moment = _dt.datetime(year, month, day, hour, minute, second,
+                              tzinfo=_dt.timezone.utc).astimezone()
+    except ValueError:
+        return ""
+    return f"{moment.day} {MONTHS[moment.month - 1]}"
+
+
+def run_date_only(run_id) -> str:
+    """The date in an id that carries no time: nothing to convert."""
+    match = re.match(r"run_(\d{4})(\d{2})(\d{2})", str(run_id or ""))
     if not match:
         return ""
     month = int(match.group(2))
@@ -746,7 +766,7 @@ PROVENANCE_LABELS = {"USER_INPUT": "from you", "USER": "from you",
 
 def bem_label(state) -> str:
     """A BEM state as words: the enum is an address, not a sentence (T7)."""
-    return BEM_STATE_LABELS.get(str(state or ""), "not started")
+    return BEM_STATE_LABELS.get(str(state or ""), "not run yet")
 
 
 def plain_stage(name) -> str:
@@ -1336,13 +1356,13 @@ def sound_view(acoustics, ground, field, event) -> dict:
         region("ground", "Ground against free-standing",
                (ground or {}).get("available"),
                "Not run yet: the 3-D ground comparison is written by the 3-D check.",
-               "Run the headless 3-D check (about 2 minutes)."),
+               "Run the 3-D check (about 2 minutes)."),
         region("field", "The field from above", (field or {}).get("available"),
                "Not run yet: the field map is written by the 3-D stage.",
-               "Run the headless 3-D stage."),
+               "Run the 3-D stage."),
         region("event", "At the event", (event or {}).get("available"),
                "Not run yet: the event figures read the 3-D field map.",
-               "Run the headless 3-D stage."),
+               "Run the 3-D stage."),
     ]}
 
 

@@ -199,7 +199,8 @@ def headline(state: dict, analysis: dict | None = None) -> list[dict]:
             item["detail"] = "no corner is needed in the simulated band"
         items.append(item)
     worst = metrics.get("worst_diff_db")
-    detail = f"BEM state {validation.get('bem_status') or 'not started'}"
+    from .view import bem_label
+    detail = "3-D check: " + bem_label(validation.get("bem_status"))
     if worst is None:
         # A check that never ran is not evidence: no badge, and the page is told to
         # say so instead of printing "n/a" under a green 3-D BEM chip (item 5).

@@ -251,7 +251,7 @@ def test_no_internal_name_reaches_the_screen_on_the_tabs_this_task_owns(
         "VIPS_IMPORTED", "INPUTS_GENERATED", "BEM_VALIDATED",
         "BEM_ACCEPTED_WITH_TOLERANCE", "BEM_REJECTED", "pending_external",
         "needs_input", "in_progress", "closed_rejected", "first_run",
-        "state_error", "not_applicable", "n/a dB",
+        "state_error", "not_applicable", "n/a dB", "u_fold", "headless",
     ]
     internal += [s["id"] for s in shell_view["workflow_stages"]]
     internal += [g["stage"] for g in shell_view["gates"]]

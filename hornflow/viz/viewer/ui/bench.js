@@ -134,9 +134,10 @@
       if (spec.kind === 'enum') {
         // an enum reads as itself: Number('exponential') used to print NaN
         readout.textContent = (value === null || value === undefined)
-          ? 'n/a' : String(value);
+          ? 'not set' : String(value);
       } else {
-        readout.textContent = fmt(value, 2);
+        readout.textContent = (value === null || value === undefined)
+          ? 'not set' : fmt(value, 2);
       }
     }
 
@@ -555,7 +556,9 @@
     var list = el('div', { class: 'bench-amplifier', 'data-amplifier': 'values' }, []);
     function line(key) {
       var spec = sliders[key] || {};
-      if (!spec.label) { return; }
+      // A value that has a slider is edited there, not printed again here: the
+      // amplifier card repeated the amplifier slider (T16).
+      if (!spec.label || spec.kind) { return; }
       var value = values[key];
       list.appendChild(el('div', { class: 'bench-amp-row', 'data-amp': key }, [
         el('span', { text: spec.label }),
@@ -565,6 +568,7 @@
     line('simulation.amp_max_vrms');
     line('simulation.highpass.fc_hz');
     line('simulation.highpass.order');
+    if (!list.firstChild) { return null; }
     var box = el('div', { class: 'bench-amp' }, [head, list]);
     return box;
   }
@@ -604,6 +608,8 @@
     var box = el('div', { class: 'bench' }, []);
     var controls = el('div', { class: 'bench-controls' });
     var rows = {};
+    // A slider whose value the run does not carry is still a control: it says
+    // "not set" and stays usable (T16).
     Object.keys(bench.sliders || {}).forEach(function (key) {
       rows[key] = row(key, bench.sliders[key]);
       controls.appendChild(rows[key].node);
@@ -671,6 +677,11 @@
     main.appendChild(tiles);
     main.appendChild(status);
     main.appendChild(readout);
+    // The 1-D preview understates the mouth-size effect: the 3-D record is
+    // what the mouth decision rests on (HORN-180).
+    main.appendChild(el('p', { class: 'muted bench-mouth-note',
+      text: 'The 1-D preview underestimates how much the mouth size changes the ' +
+            'level. The 3-D run is what the mouth decision rests on.' }));
     main.appendChild(level);
     main.appendChild(oneD);
     main.appendChild(travel);

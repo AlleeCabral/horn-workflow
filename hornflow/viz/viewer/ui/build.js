@@ -330,10 +330,10 @@
     });
     links.appendChild(el('p', { class: 'note muted',
       text: 'Throat prints (' + build.downloads.throat.count + ' STL)' }));
-    links.appendChild(el('a', { class: 'btn-secondary',
-                                href: build.downloads.throat.files[0].href,
-                                download: build.downloads.throat.files[0].name,
-                                text: build.downloads.throat.files[0].name }));
+    build.downloads.throat.files.forEach(function (file) {
+      links.appendChild(el('a', { class: 'btn-secondary', href: file.href,
+                                  download: file.name, text: file.name }));
+    });
     links.appendChild(el('p', { class: 'note muted', text: build.downloads.note }));
     box.appendChild(links);
     return box;

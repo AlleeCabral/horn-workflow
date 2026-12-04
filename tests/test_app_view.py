@@ -1035,3 +1035,13 @@ def test_the_diary_top_names_the_design_the_question_and_the_next_step():
     assert "mouth" in top["current_design"] and "path" in top["current_design"]
     assert top["open_question"] == "What is this for, and where will it stand?"
     assert top["next_step"] == view["next_action"]["label"]
+
+
+def test_the_sound_empty_states_name_the_3d_check_in_plain_words():
+    """The sentence a reader is told to run: the build word is not in it (T16)."""
+    view = V.sound_view(None, None, None, None)
+
+    words = " ".join(region["produces"] for region in view["regions"])
+
+    assert "headless" not in words
+    assert "Run the 3-D check (about 2 minutes)." in words

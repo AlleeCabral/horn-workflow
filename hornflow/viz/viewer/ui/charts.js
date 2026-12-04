@@ -194,13 +194,19 @@
         // domain draws exactly 20, 50, 100, 200, 500; the adapter publishes the
         // labels the axis actually drew (below) rather than assuming them.
         { label: spec.xLabel || '', size: 46, splits: splits,
+          stroke: token('--text-soft'),
+          grid: { stroke: token('--axis') },
+          ticks: { stroke: token('--text-soft') },
           values: function (u, values) {
             return values.map(function (v) {
               return spec.xLog ? String(Math.round(Math.exp(v * Math.LN10)))
                               : String(v);
             });
           } },
-        { label: spec.yLabel || '', size: 78 }
+        { label: spec.yLabel || '', size: 78,
+          stroke: token('--text-soft'),
+          grid: { stroke: token('--axis') },
+          ticks: { stroke: token('--text-soft') } }
       ],
       series: rows,
       plugins: [bandPlugin(spec.band, limit), publishHook(box, values)]
