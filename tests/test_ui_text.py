@@ -8,7 +8,6 @@ text that was measured (T16 follow-up, HORN-204).
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 from html import unescape
