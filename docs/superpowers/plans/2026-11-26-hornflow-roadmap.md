@@ -257,24 +257,59 @@ All eight owner decisions were made on 2026-11-27; the answers are in the spec s
 - [ ] **Task 5.3 Compare.** Measured against 1-D and against BEM curves, with deviation bands. Labelled `MEASURED`. Stored per run in the diary.
 - [ ] **Task 5.4 UI.** An import panel in Results, and overlays in the bench.
 
-## Phase 6: Consolidation and docs (rolling, outline)
+## Phase UI: the app to the mockups (epic HORN-181)
 
-- [ ] **Task 6.1 One metrics module.** `hornflow/metrics.py` with `band_metrics(f, spl, f_lo, f_hi) -> BandMetrics`, used by `advise.py`, `sweep.py`, `webster.py`, `sensitivity.py` and `box_models.py` (audit P9, workflow 7).
-- [ ] **Task 6.2 One import path.** The legacy `run_workflow.py --bem-import` delegates to `workflow/bem_import.py`.
-- [ ] **Task 6.3 Commands.** Advise and sweep become pipeline commands (`hornflow.cli advise|sweep|build`). `run_workflow.py` becomes a thin compatibility front end; the baseline test still passes.
-- [ ] **Task 6.4 Docs.**
-  - A README "start here"; `docs/akabak.md` (the ground rules, cross-check only); `docs/schema.md`.
-  - Archive `history.md` (log), `handoff.md`, `docs/ui-two-tab-mvp.md` and `docs/jira-issue-flow.md`.
-  - Amend ADR-0001 and ADR-0005; add ADR-0016 (headless BEM) and ADR-0017 (evidence labels).
-- [ ] **Task 6.5 GitHub Issues.**
-  - Labels `bug`, `physics`, `bem`, `ux`, `docs`, `chore`, `needs-decision`, `S`, `M`, `L`.
-  - Milestones "Trustworthy outputs", "Headless BEM", "Usable app".
-  - Create the 20 backlog issues from audit section G, and a pinned "Current state" issue. Needs push access and the `gh` CLI.
-- [ ] **Task 6.6 Project skill.** Use `superpowers:writing-skills` to create `.cline/skills/hornflow-dev/SKILL.md`: test commands, units and conventions, evidence labels, where state lives, and the "model owns completion" rule.
-- [ ] **Task 6.7 Hook setup.** CONTRIBUTING gains `git config core.hooksPath .githooks`.
+T1 to T14 and T8 shipped in Batches A and B; T15 (land rebases a stacked PR after its
+base merges) and T13a (rendered-DOM tests share one Playwright browser per module,
+194.82 s before and 80.14 s after) are in. The epic keeps **T13a (HORN-200)** and
+**T16 UI polish (HORN-204)**, and closes with its own END, separately from Phase 6.
 
-## Phase 7: Nothing to install (outline, optional)
+## Phase 6: Consolidation and docs (epic HORN-10)
 
-- [ ] **Task 7.1** Check that `theory.py`, `response.py` and `config.py` import under Pyodide (numpy, scipy and PyYAML are available as Pyodide packages). List any blockers.
-- [ ] **Task 7.2** `tools/build_standalone.py` writes `hornflow-standalone.html`: the viewer, the Pyodide loader (vendored, pinned version), the Stage 1 sources, the example definitions, and the bench running in a web worker.
-- [ ] **Task 7.3** Offline test: the page loads with network disabled after the first open, using a vendored Pyodide distribution. Document the file size.
+The UI work moved where everything lives; this phase makes the code and the docs say so.
+Order is the order below.
+
+- [ ] **Task 6.1 One metrics module.** `hornflow/metrics.py` holds the band mean, the
+      ripple, the low limit and the deepest dip, and nothing else defines them: a test
+      fails if another module does. HORN-191 (T9, shipped as #163) and HORN-202 (the
+      low limit and dip follow-up).
+- [ ] **Task 6.2 One import path.** The `.vips` import is one path, shared by the app and
+      the headless run.
+- [ ] **Task 6.3 CLI.** `run`, `view`, `mouth-ground` and `import` as commands, sharing
+      the app's actions rather than re-implementing them (HORN-192).
+- [ ] **Task 6.4 Docs and the code shapes.**
+  - `view.py` split by tab, gated on `app_view.json` for the 3 Dec run and a fresh run
+    being byte-identical before and after (HORN-193).
+  - `bem_job.py` and `bem_validate.py` split per oracle, with a case descriptor, every
+    case rerun from main and recorded beside its old run in ADR-0018 within tolerance
+    (HORN-194).
+  - Shard rebalance from fresh `.test_durations` once 6.1 to 6.4 have landed
+    (HORN-195, HORN-201).
+  - README "Start here", `docs/akabak.md`, `docs/schema.md`, the archived history, and
+    the amended ADRs (HORN-196).
+- **Dropped by the owner:** 6.5 (GitHub Issues), 6.6 (project skill) and 6.7 (hook
+  setup). Recorded as dropped, so nobody plans them again.
+
+## Phase 7: Nothing to install (epic HORN-11, To Do)
+
+Deferred by the owner. Nothing starts here until the owner says so: the Pyodide
+standalone page and its offline test stay written down and unstarted.
+
+## Phase 8: Build and sound (epic HORN-203, To Do)
+
+The printed horn becomes a thing you can make, and the sound it makes can be compared.
+
+- [ ] **Task 8.1 Rings and sections.** The printed parts carry their ring numbers and
+      section labels onto the bench.
+- [ ] **Task 8.2 Corner rails and latches, with a test corner.** The joint is built and
+      measured before the horn is.
+- [ ] **Task 8.3 True to the music.** The DSP delay of the mouth and the path, so the 3-D
+      check answers a real signal and not a sweep.
+- [ ] **Task 8.4 Design comparison table.** Two designs, their numbers side by side, and
+      the difference named.
+- [ ] **Task 8.5 Two horns side by side.** A different fold and a different mouth,
+      compared as built.
+
+Links: HORN-153 (1-D model: curved wavefronts and a free-standing mouth load) is the
+model this phase builds on; HORN-166 (trailer packing and the transport report) carries
+the transport cart.
