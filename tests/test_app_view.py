@@ -853,8 +853,10 @@ def test_the_view_names_the_scene_and_its_run():
 def test_the_bench_offers_saving_a_variant():
     """Task 7 added POST /api/variant, so the model says the button works."""
     bench = _built()["bench"]
-    assert set(bench) == {"sliders", "values", "can_save_variant"}
+    assert set(bench) == {"sliders", "values", "recommended", "can_save_variant"}
     assert bench["can_save_variant"] is True
+    # the trimmed fixture carries no gate analysis, so nothing is recommended
+    assert bench["recommended"] == []
 
 
 def test_the_static_view_carries_the_current_runs_diary_row(pipeline_run):

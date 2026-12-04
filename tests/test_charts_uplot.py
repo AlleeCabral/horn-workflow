@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from html import unescape
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from hornflow.app import view as V                                          # noqa: E402
 from dom_support import (dom as _dom, render as _render,                    # noqa: E402
+                         render_with as _render_with,
                          skip_unless_available as _skip_without_browser)
 
 UI = ROOT / "hornflow" / "viz" / "viewer" / "ui"
@@ -75,6 +77,57 @@ def test_the_level_chart_puts_the_largest_value_above_the_smallest(
     top = int(re.search(r'data-y-max="(-?\d+)"', level).group(1))
     bottom = int(re.search(r'data-y-min="(-?\d+)"', level).group(1))
     assert top < bottom, (top, bottom)
+
+
+def test_every_legend_swatch_carries_its_lines_colour_and_dash(tmp_path, pipeline_run):
+    """Each entry is drawn like its line: same tone token, same dash (HORN-204).
+
+    The adapter publishes what it handed uPlot (``data-lines``: each line's name,
+    tone and whether it is dashed) and builds the swatch from the same entry, so
+    a legend that names a colour or a dash its line does not have is a mismatch
+    here; the probe then reads the painted colour back out of the page.
+    """
+    _skip_without_browser()
+    page = _render_with(_bench_view(pipeline_run), _LEGEND_PROBE, at_end=True)
+    dom = _dom(page, tab="bench", budget=8000, width=1280)
+
+    drawn = [entry for block in re.findall(r'data-lines="([^"]+)"', dom)
+             for entry in json.loads(unescape(block))]
+    painted = re.search(r'data-legend-probe="([^"]*)"', dom)
+    assert painted is not None, "the probe did not run"
+    swatches = [part.split("|") for part in painted.group(1).split(";") if part]
+    assert drawn and len(swatches) == len(drawn), (drawn, swatches)
+
+    for entry, (tone, wanted, colour, image, dashed) in zip(drawn, swatches):
+        assert tone == entry["tone"], (tone, entry)
+        assert (dashed == "1") is bool(entry["dash"]), (entry, dashed)
+        if entry["tone"] == "band":
+            continue          # a band is a fill, not a line
+        # a solid entry is painted in its tone; a dashed one repeats that tone as
+        # the gaps of its dash, so the colour has to come out of one or the other
+        ink = image if dashed == "1" else colour
+        assert wanted in ink, (entry, ink, wanted)
+
+
+_LEGEND_PROBE = """(function () {
+  var root = document.documentElement;
+  var probe = document.createElement('span');
+  probe.className = 'offscreen';
+  document.body.appendChild(probe);
+  var out = [];
+  var items = document.querySelectorAll('.chart-legend .legend-item');
+  Array.prototype.forEach.call(items, function (item) {
+    var sw = item.querySelector('.legend-swatch');
+    var tone = sw.getAttribute('data-tone');
+    // The token the line is stroked with, as the browser paints it.
+    probe.style.color = getComputedStyle(root).getPropertyValue('--' + tone).trim();
+    var wanted = getComputedStyle(probe).color;
+    var style = getComputedStyle(sw);
+    out.push([tone, wanted, style.backgroundColor, style.backgroundImage,
+              style.backgroundImage === 'none' ? '0' : '1'].join('|'));
+  });
+  root.setAttribute('data-legend-probe', out.join(';'));
+}());"""
 
 
 def test_the_log_axis_offers_the_five_ticks_and_y_has_its_unit(tmp_path, pipeline_run):

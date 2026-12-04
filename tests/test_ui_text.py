@@ -8,6 +8,7 @@ text that was measured (T16 follow-up, HORN-204).
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from html import unescape
@@ -97,3 +98,61 @@ def test_sound_says_the_run_carries_its_3d_mouth_results(pipeline_run):
 
     assert ground["available"] is True
     assert "record in Build" in ground["empty"]
+
+
+def test_the_bench_marks_the_gates_high_pass_recommendation(pipeline_run):
+    """A run with no high-pass block shows the gate's corner and order, marked.
+
+    The shipped definitions have no ``simulation.highpass``, so these two sliders
+    used to read "not set".  The recommendation is the model's, it is the curve the
+    travel chart already draws with, and the page says so beside the number
+    (T16 follow-up, HORN-204).
+    """
+    _skip_without_browser()
+    state = load_state_file(Path(pipeline_run) / "state.json").to_dict()
+    gate = next(row for row in state["validation"]["excursion"]["highpass_recommendation"]
+                if row.get("feasible"))
+
+    view = _real_view(pipeline_run, "local")
+    bench = view["bench"]
+    assert bench["values"]["simulation.highpass.fc_hz"] == gate["fc_hz"]
+    assert bench["values"]["simulation.highpass.order"] == gate["order"]
+    assert set(bench["recommended"]) == {"simulation.highpass.fc_hz",
+                                          "simulation.highpass.order"}
+
+    dom = _dom(_render(view), tab="bench", budget=8000, width=1440)
+    for key in ("simulation.highpass.fc_hz", "simulation.highpass.order"):
+        row = re.search(r'<label class="bench-row" data-key="%s".*?</label>'
+                        % re.escape(key), dom, re.S)
+        assert row is not None, key
+        block = row.group(0)
+        shown = re.search(r'<span class="bench-value">([^<]*)</span>', block).group(1)
+        assert shown.strip() not in ("", "not set"), (key, block)
+        mark = re.search(r'<span class="chip optional bench-recommended"[^>]*>', block)
+        assert mark is not None and "hidden" not in mark.group(0), (key, block)
+        assert "recommended" in block, key
+
+
+def test_the_bend_line_is_plain_words_and_one_wording_for_the_check(pipeline_run):
+    """Bend 1's risk without a bracket inside a bracket, and one label (HORN-204).
+
+    The old line read "high (phase skew 290 deg at 200 Hz is high (medium above 30
+    deg, high above 90))".  The reader gets the bend, its band, the number and what
+    only a 3-D check can add; the button that starts it is called the same thing
+    everywhere.
+    """
+    view = _real_view(pipeline_run, "static")
+
+    reason = view["acoustics"]["reason"]
+    assert reason.startswith("Bend 1: ")
+    assert "(" not in reason and ")" not in reason
+    assert "out of step across the bend at" in reason
+    assert "only the 3-D check can say what it costs" in reason
+
+    assert view["bend"]["run_3d"]["label"] == "Run the 3-D check"
+    everything = json.dumps(view)
+    assert "headless" not in everything
+    assert "Run 3-D" not in everything
+    assert "3-D stage" not in everything
+    for region in view["sound"]["regions"]:
+        assert "3-D stage" not in region["produces"]

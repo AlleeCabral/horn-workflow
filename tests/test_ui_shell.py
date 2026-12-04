@@ -177,13 +177,13 @@ def shell_view(pipeline_run):
                         runs_available=older + [run_id])
 
 
-def _page(tmp_path, view, tab, width=1280):
+def _page(view, tab, width=1280):
     return _dom(_render(view), tab=tab, budget=8000, width=width)
 
 
 def test_the_rendered_page_exposes_the_six_tabs_and_one_panel(tmp_path, shell_view):
     _skip_without_browser()
-    dom = _page(tmp_path, shell_view, "build")
+    dom = _page(shell_view, "build")
     for label in TABS:
         assert ">%s<" % label in dom, label
     selected = re.findall(r'<button[^>]*role="tab"[^>]*aria-selected="true"[^>]*>'
@@ -198,7 +198,7 @@ def test_the_rendered_page_exposes_the_six_tabs_and_one_panel(tmp_path, shell_vi
 def test_the_run_picker_renders_newest_first_with_the_run_on_screen_selected(
         tmp_path, shell_view):
     _skip_without_browser()
-    dom = _page(tmp_path, shell_view, "bench")
+    dom = _page(shell_view, "bench")
     select = re.search(r'<select[^>]*id="run-picker"[^>]*>(.*?)</select>', dom, re.S)
     assert select is not None, "no run picker on the page"
     options = re.findall(r'<option[^>]*value="([^"]+)"([^>]*)>', select.group(1))
@@ -211,7 +211,7 @@ def test_the_run_picker_renders_newest_first_with_the_run_on_screen_selected(
 def test_no_tab_scrolls_sideways_at_1280(tmp_path, shell_view):
     _skip_without_browser()
     for tab in PANE.values():
-        dom = _page(tmp_path, shell_view, tab)
+        dom = _page(shell_view, tab)
         found = re.search(r'<html[^>]*data-scroll-width="(\d+)"', dom)
         assert found is not None, "the shell records no layout width (%s)" % tab
         assert int(found.group(1)) <= 1280, (tab, found.group(1))
@@ -242,24 +242,56 @@ def _section(dom: str, name: str) -> str:
             depth, cursor = depth - 1, closed
 
 
-def test_no_internal_name_reaches_the_screen_on_the_tabs_this_task_owns(
-        tmp_path, shell_view):
-    """The list is the point: these words are the model's, not the reader's."""
-    _skip_without_browser()
-    internal = [
-        "GUI_REQUIRED", "MANUAL_SOLVE_PENDING", "MANUAL_SOLVE_COMPLETED",
-        "VIPS_IMPORTED", "INPUTS_GENERATED", "BEM_VALIDATED",
-        "BEM_ACCEPTED_WITH_TOLERANCE", "BEM_REJECTED", "pending_external",
-        "needs_input", "in_progress", "closed_rejected", "first_run",
-        "state_error", "not_applicable", "n/a dB", "u_fold", "headless",
-    ]
-    internal += [s["id"] for s in shell_view["workflow_stages"]]
-    internal += [g["stage"] for g in shell_view["gates"]]
-    internal += [q["id"] for q in shell_view["questions"]]
+# The list is the point: these words are the model's, not the reader's.  It is
+# read on every tab, one test per tab, so a failure names the screen it is on and
+# no single test grows into the whole sweep (HORN-204).
+INTERNAL = (
+    "GUI_REQUIRED", "MANUAL_SOLVE_PENDING", "MANUAL_SOLVE_COMPLETED",
+    "VIPS_IMPORTED", "INPUTS_GENERATED", "BEM_VALIDATED",
+    "BEM_ACCEPTED_WITH_TOLERANCE", "BEM_REJECTED", "pending_external",
+    "needs_input", "in_progress", "closed_rejected", "first_run",
+    "state_error", "not_applicable", "n/a dB", "u_fold", "headless",
+)
 
-    dom = _page(tmp_path, shell_view, "workflow")
+
+def _internal_names(view) -> list:
+    """The fixed words plus this run's own stage, gate and question ids."""
+    names = list(INTERNAL)
+    names += [s["id"] for s in view["workflow_stages"]]
+    names += [g["stage"] for g in view["gates"]]
+    names += [q["id"] for q in view["questions"]]
+    return names
+
+
+def _assert_tab_is_plain(shell_view, tab):
+    """One page on one tab: the header and that tab's own text carry no model name."""
+    _skip_without_browser()
+    dom = _page(shell_view, tab)
     header = re.search(r'<header id="header".*?</header>', dom, re.S).group(0)
-    text = _visible_text(header) + " ".join(
-        _visible_text(_section(dom, name)) for name in OWNED)
-    for word in internal:
-        assert word not in text, "internal name on screen: %s" % word
+    text = _visible_text(header) + " " + _visible_text(_section(dom, tab))
+    for word in _internal_names(shell_view):
+        assert word not in text, "internal name on the %s tab: %s" % (tab, word)
+
+
+def test_no_internal_name_on_the_bench_tab(shell_view):
+    _assert_tab_is_plain(shell_view, "bench")
+
+
+def test_no_internal_name_on_the_viewer_tab(shell_view):
+    _assert_tab_is_plain(shell_view, "viewer")
+
+
+def test_no_internal_name_on_the_workflow_tab(shell_view):
+    _assert_tab_is_plain(shell_view, "workflow")
+
+
+def test_no_internal_name_on_the_diary_tab(shell_view):
+    _assert_tab_is_plain(shell_view, "diary")
+
+
+def test_no_internal_name_on_the_build_tab(shell_view):
+    _assert_tab_is_plain(shell_view, "build")
+
+
+def test_no_internal_name_on_the_sound_tab(shell_view):
+    _assert_tab_is_plain(shell_view, "sound")
