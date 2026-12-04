@@ -45,18 +45,17 @@ class MouthOption:
 
 
 def ripple_db(freq_hz, spl_db, low: float = 60.0, high: float = 200.0) -> float:
-    """Peak-to-peak ripple of the full curve in a band, not at the spot points."""
-    frequencies = np.asarray(freq_hz, dtype=float)
-    spl = np.asarray(spl_db, dtype=float)
-    band = (frequencies >= low) & (frequencies <= high)
-    if not np.any(band):
-        return 0.0
-    values = spl[band]
-    return float(np.max(values) - np.min(values))
+    """Peak-to-peak ripple of the full curve in a band (T9: metrics.band_ripple)."""
+    from ...metrics import band_ripple
+
+    value = band_ripple(freq_hz, spl_db, low, high)
+    return 0.0 if value != value else value
 
 
 def _spl_at(result, frequency: float) -> float:
-    return float(np.interp(math.log10(frequency), np.log10(result.f), result.spl))
+    from ...metrics import spl_at
+
+    return spl_at(result.f, result.spl, frequency)
 
 
 def mouth_options(params, areas=(1.6, 1.2, 0.9), *, length_m=None) -> list:

@@ -100,3 +100,22 @@ def test_a_numeric_axis_is_sorted_by_value_not_as_text():
 if __name__ == "__main__":
     import pytest
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+def test_the_band_helpers_are_one_definition_everyone_calls():
+    """T9: the response class, the mouth options and the mouth check agree.
+
+    One mean, one ripple, one interpolation, in hornflow/metrics.py.
+    """
+    from hornflow import metrics
+    from hornflow.manufacturing.portable import mouth_size
+
+    f = [50.0, 60.0, 100.0, 200.0, 250.0]
+    spl = [80.0, 90.0, 100.0, 95.0, 70.0]
+
+    assert round(metrics.band_mean(f, spl, 60.0, 200.0), 6) == 95.0
+    assert round(metrics.band_ripple(f, spl, 60.0, 200.0), 6) == 10.0
+    assert metrics.band_mean(f, spl, 300.0, 400.0) != metrics.band_mean(f, spl, 60.0, 200.0)
+    assert round(metrics.spl_at(f, spl, 100.0), 6) == 100.0
+    # the class and the mouth module now answer with the same functions
+    assert round(mouth_size.ripple_db(f, spl, 60.0, 200.0), 6) == 10.0

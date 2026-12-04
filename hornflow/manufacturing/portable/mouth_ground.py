@@ -101,6 +101,14 @@ def table(numbers: dict) -> dict:
 
 
 
+def _band_ripple(pairs) -> float:
+    from ...metrics import band_ripple
+
+    points = [(f, v) for f, v in pairs if BAND_HZ[0] <= f <= BAND_HZ[1]]
+    return band_ripple([f for f, _v in points], [v for _f, v in points],
+                       BAND_HZ[0], BAND_HZ[1])
+
+
 def curve_summary(frequencies, levels, *, tolerance_db: float = 6.0) -> dict:
     """The low limit and the deepest dip of one 3-D curve, measured not modelled.
 
@@ -120,7 +128,7 @@ def curve_summary(frequencies, levels, *, tolerance_db: float = 6.0) -> dict:
     low = next((f for f, v in sorted(pairs) if v >= mean - tolerance_db), None)
     dip_f, dip_v = min(band, key=lambda pair: pair[1])
     return {"mean_db": round(mean, 2), "low_limit_hz": low,
-            "ripple_db": round(max(v for _f, v in band) - min(v for _f, v in band), 2),
+            "ripple_db": round(_band_ripple(pairs), 2),
             "dip_hz": dip_f, "dip_db": round(dip_v, 2),
             "dip_depth_db": round(mean - dip_v, 2)}
 
