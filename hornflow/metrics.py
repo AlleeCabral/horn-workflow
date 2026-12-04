@@ -8,6 +8,8 @@ once, here, and everything that names a cutoff calls it (audit P3).
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 
@@ -57,3 +59,35 @@ def minus3db_cutoff(f, spl, f_lo: float, f_hi: float) -> float | None:
     t = (level - s_lo) / (s_hi - s_lo)
     return float(np.exp(np.log(f_lo_grid)
                         + t * (np.log(f_hi_grid) - np.log(f_lo_grid))))
+
+
+def band_mean(f, spl, f_lo: float, f_hi: float) -> float:
+    """Mean level in a frequency band [dB]; NaN when the band holds no sample.
+
+    One definition for the response class, the portable report and the mouth
+    check, so two screens cannot average the same curve differently (T9).
+    """
+    f = np.asarray(f, float)
+    spl = np.asarray(spl, float)
+    inside = (f >= f_lo) & (f <= f_hi)
+    if not np.any(inside):
+        return float("nan")
+    return float(np.nanmean(spl[inside]))
+
+
+def band_ripple(f, spl, f_lo: float, f_hi: float) -> float:
+    """Peak-to-peak ripple in a frequency band [dB]; NaN when the band is empty."""
+    f = np.asarray(f, float)
+    spl = np.asarray(spl, float)
+    inside = (f >= f_lo) & (f <= f_hi)
+    if not np.any(inside):
+        return float("nan")
+    band = spl[inside]
+    return float(np.nanmax(band) - np.nanmin(band))
+
+
+def spl_at(f, spl, frequency: float) -> float:
+    """The level at one frequency, interpolated linearly in log f."""
+    f = np.asarray(f, float)
+    spl = np.asarray(spl, float)
+    return float(np.interp(math.log10(frequency), np.log10(f), spl))

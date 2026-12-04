@@ -91,17 +91,16 @@ class Result:
     notes: list = field(default_factory=list)
 
     def band_spl(self, f_lo: float, f_hi: float) -> float:
-        """Mean on-axis SPL in a frequency band [dB]."""
-        m = (self.f >= f_lo) & (self.f <= f_hi)
-        return float(np.mean(self.spl[m])) if np.any(m) else float("nan")
+        """Mean on-axis SPL in a frequency band [dB] (T9: one metrics module)."""
+        from .metrics import band_mean
+
+        return band_mean(self.f, self.spl, f_lo, f_hi)
 
     def variations_db(self, f_lo: float, f_hi: float) -> float:
         """Peak-to-peak variation of the on-axis SPL in a band [dB]."""
-        m = (self.f >= f_lo) & (self.f <= f_hi)
-        if not np.any(m):
-            return float("nan")
-        band = self.spl[m]
-        return float(np.max(band) - np.min(band))
+        from .metrics import band_ripple
+
+        return band_ripple(self.f, self.spl, f_lo, f_hi)
 
 
 def simulate(params: Params, *, throat_impedance=None, transfer=None) -> Result:
