@@ -19,6 +19,8 @@ paragraph in `.clinerules`, so it cannot be forgotten and it costs nothing to ru
   task      the task lifecycle is `tools/task`.  A copied `gh pr merge`, `git
             worktree` or `jira.py` in the rules or the Cline handoff skips the
             cap, the branch key and the board move.
+  shards    a test module that imports another test module.  CI splits the suite
+            into four groups by timing, so which modules meet is luck.
   context   a rule or a Cline note that plans around a context budget.  Cline
             compacts the context itself, so such a line only brings back a stop
             that costs a whole task.
@@ -50,6 +52,7 @@ SOURCE_SUFFIXES = (".py", ".js", ".css", ".html")
 PATH_TOKEN = re.compile(r"`([^`\s]+)`")
 THEORY_CLAIM = re.compile(r"(\d+)/(\d+) (?:checks|theory)")
 HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}\b")
+TEST_IMPORT = re.compile(r"^\s*(from\s+test_\w+\s+import|import\s+test_\w+)")
 ABS_PATH = re.compile(r"/home/|/Users/|[A-Z]:\\\\")  # preflight:ignore the rule's own pattern
 
 # Anything the pipeline or a test writes; a mention of it is not a broken path.
@@ -194,6 +197,22 @@ def rule_colours(files: list[str]) -> list[str]:
                  "a hex colour literal")
 
 
+def rule_shards(files: list[str]) -> list[str]:
+    """A test module that imports another passes only in the shard that holds both.
+
+    CI gives each of its four groups a slice of the suite chosen by timing, and the
+    slice moves as the durations move, so the import works by luck.  Five modules
+    read `tests/test_workflow_ui.py`'s helpers; when one helper was renamed, a
+    module that imported it broke collection in all four groups.  The shared
+    support module is `tests/dom_support.py`: a file there is not a test, so it
+    travels with the tests and is imported by all of them.
+    """
+    return _scan(files,
+                 lambda p: p.startswith("tests/") and p.endswith(".py"),
+                 lambda row: bool(TEST_IMPORT.search(row)),
+                 "a test module importing another test module")
+
+
 def _scan(files: list[str], wanted, hit, label: str) -> list[str]:
     bad = []
     for name in files:
@@ -213,7 +232,7 @@ def main() -> int:
               ("dashes", rule_dashes), ("absolute", rule_absolute),
               ("context", rule_context), ("history", rule_history),
               ("plotting", rule_plotting), ("colours", rule_colours),
-              ("task", rule_task_tool))
+              ("shards", rule_shards), ("task", rule_task_tool))
     failed = 0
     for name, check in checks:
         found = check(files)

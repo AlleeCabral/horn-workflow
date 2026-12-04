@@ -16,7 +16,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from hornflow.app.actions import ApiError, AppActions                       # noqa: E402
-from test_workflow_ui import _dom, _render, _skip_without_browser            # noqa: E402
+from dom_support import (dom as _dom, render as _render,                    # noqa: E402
+                         skip_unless_available as _skip_without_browser)
 
 REW_TEXT = (ROOT / "tests" / "fixtures" / "measure" / "rew_spl.txt").read_text(
     encoding="utf-8")
@@ -74,7 +75,7 @@ def test_overlay_is_labelled_measured(tmp_path, run_copy):
     actions = _actions(run_copy)
     _import(actions, run_copy)
 
-    dom = _dom(_render(tmp_path, actions.view()), tab="bench")
+    dom = _dom(_render(actions.view()), tab="bench")
 
     assert 'data-measured="overlay"' in dom
     assert "MEASURED" in dom
@@ -89,7 +90,7 @@ def test_the_bench_shows_the_comparison_table(tmp_path, run_copy):
     actions = _actions(run_copy)
     _import(actions, run_copy)
 
-    dom = _dom(_render(tmp_path, actions.view()), tab="bench")
+    dom = _dom(_render(actions.view()), tab="bench")
 
     assert "Measured against modelled" in dom
     assert "Third octave (Hz)" in dom
@@ -102,7 +103,7 @@ def test_bench_offers_add_measurement_as_a_dialog(tmp_path, run_copy):
     _skip_without_browser()
     actions = _actions(run_copy)
 
-    dom = _dom(_render(tmp_path, actions.view()), tab="bench")
+    dom = _dom(_render(actions.view()), tab="bench")
 
     assert "Add a measurement" in dom
     assert 'data-import="dialog"' in dom
@@ -118,7 +119,7 @@ def test_the_measured_curve_is_labelled_on_the_level_chart(tmp_path, run_copy):
     actions = _actions(run_copy)
     _import(actions, run_copy)
 
-    dom = _dom(_render(tmp_path, actions.view()), tab="bench")
+    dom = _dom(_render(actions.view()), tab="bench")
 
     assert 'data-measured="overlay"' in dom
     assert ">MEASURED<" in dom

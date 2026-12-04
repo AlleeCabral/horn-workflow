@@ -28,7 +28,6 @@ import re
 import sys
 from html import unescape
 from pathlib import Path
-from urllib.parse import quote
 
 import pytest
 
@@ -37,7 +36,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from hornflow.app import view as V                                          # noqa: E402
-from test_workflow_ui import _render, _skip_without_browser                # noqa: E402
+from dom_support import (dom as _dom, render as _render,                    # noqa: E402
+                         skip_unless_available as _skip_without_browser)
 
 UI = ROOT / "hornflow" / "viz" / "viewer" / "ui"
 SHELL = ROOT / "hornflow" / "viz" / "viewer" / "index.html"
@@ -178,10 +178,7 @@ def shell_view(pipeline_run):
 
 
 def _page(tmp_path, view, tab, width=1280):
-    from test_workflow_ui import _dump_dom
-
-    url = "file://" + quote(str(_render(tmp_path, view))) + "?tab=" + tab
-    return _dump_dom(url, budget=8000, width=width)
+    return _dom(_render(view), tab=tab, budget=8000, width=width)
 
 
 def test_the_rendered_page_exposes_the_six_tabs_and_one_panel(tmp_path, shell_view):

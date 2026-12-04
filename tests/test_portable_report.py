@@ -21,7 +21,8 @@ from hornflow import build, config                                            # 
 from hornflow.app import view as V                                            # noqa: E402
 from hornflow.architecture.front_loaded import build_master                   # noqa: E402
 from hornflow.manufacturing.portable import mouth_ground, report             # noqa: E402
-from test_workflow_ui import _dom, _render, _skip_without_browser              # noqa: E402
+from dom_support import (dom as _dom, render as _render,                    # noqa: E402
+                         skip_unless_available as _skip_without_browser)
 
 PARAMS = config.load(ROOT / "params" / "horn_jbl_1200b.yaml")
 _, MASTER = build_master(PARAMS, "folded_horn")
@@ -114,7 +115,7 @@ def test_build_tab_shows_the_portable_section(tmp_path):
     state["portable"] = block
     view = V.build_view(state, now=FIXED_NOW)
 
-    dom = _dom(_render(tmp_path, view), tab="build")
+    dom = _dom(_render(view), tab="build")
 
     assert 'data-portable="section"' in dom
     assert 'data-parts="Throat rings"' in dom
@@ -177,7 +178,7 @@ def test_the_build_tab_draws_the_mouth_card_with_labels_and_six_series(tmp_path)
     state["portable"] = block
     view = V.build_view(state, now=FIXED_NOW)
 
-    dom = _dom(_render(tmp_path, view), tab="build")
+    dom = _dom(_render(view), tab="build")
 
     # three size columns, each cell claiming its own size
     for area in ("1.6", "1.2", "0.9"):
@@ -237,7 +238,7 @@ def test_build_shows_the_side_view_the_sheets_the_parts_the_checks_and_the_downl
     state["portable"] = block
     view = V.build_view(state, now=FIXED_NOW)
 
-    dom = _dom(_render(tmp_path, view), tab="build")
+    dom = _dom(_render(view), tab="build")
 
     # the side view: rings, the joint, the mouth and the length
     assert "side view, to scale" in dom
@@ -291,7 +292,7 @@ def test_a_run_made_before_the_build_view_still_shows_what_it_has(tmp_path):
     assert "the cut outlines" in portable["build"]["missing_text"]
 
     _skip_without_browser()
-    dom = _dom(_render(tmp_path, view), tab="build")
+    dom = _dom(_render(view), tab="build")
     assert "Not built yet" not in dom
     assert 'data-older-run="note"' in dom
     assert "start a new run to see it" in dom

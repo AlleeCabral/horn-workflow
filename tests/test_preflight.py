@@ -71,6 +71,30 @@ def test_the_task_tool_rule_is_wired_into_main():
     assert '("task", rule_task_tool)' in text
 
 
+def test_a_test_module_that_imports_another_is_reported(tmp_path, monkeypatch):
+    """CI splits the suite into four groups by timing, so the pair may never meet."""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_pair.py").write_text(
+        "from test_other import helper\n"
+        "import test_other\n"
+        "import dom_support\n", encoding="utf-8")
+    (tmp_path / "tests" / "test_alone.py").write_text(
+        "from dom_support import dom\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(preflight, "ROOT", tmp_path)
+
+    found = preflight.rule_shards(["tests/test_pair.py", "tests/test_alone.py"])
+
+    assert len(found) == 2, found
+    assert found[0].startswith("tests/test_pair.py:1")
+    assert found[1].startswith("tests/test_pair.py:2")
+
+
+def test_the_shard_rule_is_wired_into_main():
+    text = (ROOT / "tools" / "preflight.py").read_text(encoding="utf-8")
+    assert '("shards", rule_shards)' in text
+
+
 def test_a_plan_around_the_context_size_is_reported(tmp_path, monkeypatch):
     """A session that stops to save context costs a whole task.
 
