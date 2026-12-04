@@ -56,19 +56,21 @@ Three layers, no duplicates:
   OPENBLAS_NUM_THREADS=2, one process at a time.
 - Never write green, pass or validated before the result line exists.
 - No ' - ' used as a dash either.
-- After ship, start the next task. Never wait for CI inside a batch: when the next
-  task builds on an open PR, branch from that PR's branch (stacked PR) and land in
-  order with `tools/task land --batch`. Read CI only with `tools/task status` at
-  land. The only stops are a batch STOP line and a failure you cannot fix.
+- After ship, start the next task that does not need the open PR. When nothing else
+  can be done, wait for CI in the same turn with `tools/task status` or
+  `gh pr checks <n> --watch`, then land. Ending your turn is never a way to wait.
 - The guard enforces what used to be prose (`tools/events/agent_guard.py`): the raw
   forms of the commands this tool owns, a full suite in the foreground and the third
   identical command in a row are blocked, each with the fix in the message.
   So: background a long command with `nohup ... > /tmp/x.log &`, poll it with
-  `timeout 28 bash -c 'until grep -q ...; do sleep 2; done'`, one numbered echo per
-  call, and never wait for CI.
-- A fresh Cline task starts each batch; `HANDOFF.md` and Jira carry the state.
-- Never stop because of context size: Cline compacts the context itself. `HANDOFF.md` is
-  written at part or phase boundaries only.
+  `timeout 28 bash -c 'until grep -q ...; do sleep 2; done'`, and one numbered echo
+  per call.
+- `HANDOFF.md` and Jira carry the state, and `HANDOFF.md` is written only at a phase end
+  or a STOP item.
+- Never stop because of context size: Cline compacts the context itself.
+- There is no turn budget. Every reply without a tool call ends the task, so write no
+  progress reports and no Next paragraphs: report only at a STOP item, a `BLOCKED:`
+  item, or the phase end.
 
 ## Logins
 Never guess or skip a credential: stop and ask the owner, then wait. Never write a token
