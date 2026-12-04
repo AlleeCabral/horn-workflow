@@ -61,16 +61,22 @@ def _transverse_risk(transverse_mode_hz: float, f_max: float) -> str:
 
 def _risk_reasons(ratio: float, radius_risk: str, phase_skew: float, skew_risk: str,
                   transverse: float, transverse_risk: str, f_max: float) -> list:
-    """Why a bend got its word: each driver, its number and its own band."""
+    """Why a bend got its word: each driver, its number and its own band.
+
+    ``f_max`` rides with each reason because it is the frequency the band was
+    judged at: the Viewer's plain sentence names it, and reading it back out of
+    the reason's own prose would be parsing our wording (T16 follow-up).
+    """
     return [
-        {"kind": "radius_ratio", "value": ratio, "band": radius_risk,
+        {"kind": "radius_ratio", "value": ratio, "band": radius_risk, "f_max": f_max,
          "text": (f"bend radius / hydraulic radius {ratio:.2f} is {radius_risk} "
                   f"(low from {RISK_GENTLE_RATIO:g}, medium from "
                   f"{RISK_TIGHT_RATIO:g})")},
-        {"kind": "phase_skew", "value": phase_skew, "band": skew_risk,
+        {"kind": "phase_skew", "value": phase_skew, "band": skew_risk, "f_max": f_max,
          "text": (f"phase skew {phase_skew:.0f} deg at {f_max:g} Hz is {skew_risk} "
                   "(medium above 30 deg, high above 90 deg)")},
         {"kind": "transverse_mode", "value": transverse, "band": transverse_risk,
+         "f_max": f_max,
          "text": (f"first transverse mode {transverse:.0f} Hz against the {f_max:g} Hz "
                   f"band top is {transverse_risk}")},
     ]

@@ -127,7 +127,18 @@
     // track (whole-phase review, item 6).
     label.appendChild(el('span', { class: 'bench-name', text: spec.label || key }));
     var readout = el('span', { class: 'bench-value' });
+    // A value the run does not carry arrives as the gate's recommendation.  It is
+    // marked as one, and moving the slider takes the mark off: what is on screen
+    // is then the owner's value, not the model's proposal (T16 follow-up).
+    var mark = el('span', { class: 'chip optional bench-recommended', text: 'recommended',
+                            'data-recommended-for': key });
     var input;
+
+    function isRecommended() {
+      var list = ((state.view || {}).bench || {}).recommended || [];
+      return list.indexOf(key) !== -1 &&
+        !Object.prototype.hasOwnProperty.call(state.overrides, key);
+    }
 
     function show() {
       var value = currentValue(key);
@@ -139,6 +150,7 @@
         readout.textContent = (value === null || value === undefined)
           ? 'not set' : fmt(value, 2);
       }
+      mark.hidden = !isRecommended();
     }
 
     if (spec.kind === 'enum') {
@@ -168,6 +180,7 @@
     }
     label.appendChild(readout);
     label.appendChild(el('span', { class: 'bench-unit', text: spec.unit || '' }));
+    label.appendChild(mark);
     label.appendChild(input);
     show();
     return {
@@ -203,7 +216,16 @@
       var value = show(values[key]);
       var unit = spec.unit && value !== 'n/a' ? ' ' + spec.unit : '';
       list.appendChild(el('dt', { text: spec.label || key }));
-      list.appendChild(el('dd', { text: value + unit }));
+      var dd = el('dd', { text: value + unit });
+      // A recommended value says so here too: the static page shows the same
+      // numbers as the live one, and neither may pass a proposal off as a
+      // setting the run was solved with (T16 follow-up).
+      if ((((view || {}).bench || {}).recommended || []).indexOf(key) !== -1) {
+        dd.appendChild(el('span', { class: 'chip optional bench-recommended',
+                                    text: 'recommended',
+                                    'data-recommended-for': key }));
+      }
+      list.appendChild(dd);
     });
     var tune = el('aside', { class: 'bench-tune', 'aria-label': 'Tune' }, [
       el('div', { class: 'bench-tune-head' }, [
@@ -356,9 +378,11 @@
                   style: 'ghost', tone: 'ghost' });
     var hLines = [];
     if (typeof source.xmax_one_way_peak_mm === 'number') {
+      // The limit is drawn and named in the failing colour, the same one the
+      // legend entry for it uses (T16 follow-up).
       hLines.push({ y: source.xmax_one_way_peak_mm,
                     label: 'Xmax ' + fmt(source.xmax_one_way_peak_mm, 2) + ' mm',
-                    tone: 'xmax' });
+                    tone: 'bad' });
     }
     if (window.HornflowCharts) {
       window.HornflowCharts.line(box, {

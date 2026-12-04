@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from hornflow.app import view as V                                            # 
 from hornflow.architecture.front_loaded import build_master                   # noqa: E402
 from hornflow.manufacturing.portable import mouth_ground, report             # noqa: E402
 from dom_support import (dom as _dom, render as _render,                    # noqa: E402
+                         render_with as _render_with,
                          skip_unless_available as _skip_without_browser)
 
 PARAMS = config.load(ROOT / "params" / "horn_jbl_1200b.yaml")
@@ -262,6 +264,9 @@ def test_build_shows_the_side_view_the_sheets_the_parts_the_checks_and_the_downl
     assert 'data-downloads="ls"' in dom
     assert "/portable/ls/ne.dxf" in dom
     assert "Throat prints (9 STL)" in dom
+    # the flat-sheet claim went with the side-by-side note (T16 follow-up)
+    assert "walls stay flat" not in dom
+    assert 'data-l-size="note"' in dom
 
 
 def _older_block():
@@ -299,3 +304,52 @@ def test_a_run_made_before_the_build_view_still_shows_what_it_has(tmp_path):
     assert 'data-parts="Ls"' in dom
     assert 'data-area="1.6"' in dom          # the mouth card's three columns
     assert "Use the selected size" in dom
+
+
+# ---------------------------------------------------------------------------
+#  the L note and the side view's height (T16 follow-up, HORN-204)
+# ---------------------------------------------------------------------------
+def test_the_l_note_says_the_two_flats_lie_side_by_side():
+    """The L is two flats unfolded at the bend, and the numbers add up.
+
+    The DXF lays the two flats side by side, so the piece's own height is their
+    sum; the note says that and stops claiming the walls stay flat.
+    """
+    note = report.portable_block(PARAMS, MASTER)["build"]["l_size_note"]
+
+    assert "793 x 800 mm" in note and "910 x 500 mm" in note
+    assert "lie side by side" in note and "unfolded at the bend" in note
+    assert "800 + 500 mm" in note and "1299 mm" in note
+    assert "cut flat and folded once" in note
+    assert "stacks" not in note and "stay flat" not in note
+
+
+_SIDE_PROBE = """(function () {
+  var svg = document.querySelector('.build-side .build-svg');
+  var box = svg ? svg.getBoundingClientRect() : null;
+  document.documentElement.setAttribute('data-side-view', box
+    ? Math.round(box.height) + 'x' + Math.round(box.width)
+    : 'none');
+}());"""
+
+
+def test_the_build_side_view_keeps_its_own_height_at_every_width():
+    """About 420 px tall at 1440 and at 1920: it does not scale with width."""
+    _skip_without_browser()
+    block = report.portable_block(PARAMS, MASTER)
+    state = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    state["portable"] = block
+    view = V.build_view(state, now=FIXED_NOW)
+
+    measured = {}
+    for width in (1440, 1920):
+        dom = _dom(_render_with(view, _SIDE_PROBE, at_end=True), tab="build",
+                   budget=6000, width=width)
+        found = re.search(r'data-side-view="(\d+)x(\d+)"', dom)
+        assert found is not None, "no side view at %d px" % width
+        measured[width] = (int(found.group(1)), int(found.group(2)))
+
+    for width, (height, _w) in measured.items():
+        assert abs(height - 420) <= 2, (width, measured[width])
+    # and the width is the card's: the drawing does not shrink with the window
+    assert measured[1920][1] > measured[1440][1], measured

@@ -190,7 +190,7 @@ def test_the_run_3d_check_button_is_the_models_and_names_its_price(tmp_path):
     state = json.loads(Path(summary["run_dir"], "state.json").read_text())
     live = V.build_view(state, now="2026-12-01T00:00:00+00:00", host="local")
     button = live["bend"]["run_3d"]
-    assert button["label"] == "Run 3-D check"
+    assert button["label"] == "Run the 3-D check"
     assert button["enabled"] is True and button["reason"] == ""
     assert "minutes" in button["expected"] and "48 solves" in button["expected"]
     assert "295.4 s" in button["why"]

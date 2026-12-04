@@ -151,6 +151,31 @@ def current_values(run_dir, state) -> dict:
     }
 
 
+HIGH_PASS_KEYS = ("simulation.highpass.fc_hz", "simulation.highpass.order")
+
+
+def recommended_values(state) -> dict:
+    """The high-pass the gate recommends when the run carries none (T16 follow-up).
+
+    The shipped definitions have no ``simulation.highpass`` block, so the two
+    high-pass sliders had no value to show.  The run's own excursion analysis
+    already holds the recommendation (the lowest corner that keeps travel inside
+    Xmax, at the gate voltage); the first feasible row is what the excursion curve
+    is drawn with, so the sliders and the curve agree.  Marked as a recommendation
+    by the caller: it is the model's proposal, not something the run was solved
+    with.
+    """
+    # ``state`` arrives as a DesignState in the app and as a dict in a test.
+    data = state.to_dict() if hasattr(state, "to_dict") else (state or {})
+    analysis = ((data.get("validation") or {}).get("excursion") or {})
+    for rec in analysis.get("highpass_recommendation") or []:
+        if not rec.get("feasible") or rec.get("fc_hz") is None:
+            continue
+        return {"simulation.highpass.fc_hz": float(rec["fc_hz"]),
+                "simulation.highpass.order": int(rec["order"])}
+    return {}
+
+
 def design_sizes(design) -> dict:
     """The sizes the model derives from the geometry it just solved.
 

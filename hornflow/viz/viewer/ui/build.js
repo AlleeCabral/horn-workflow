@@ -207,6 +207,9 @@
     var side = build.side;
     var box = card('Playing: on the ground',
                    'side view, to scale, ' + (side.length_mm / 1000).toFixed(2) + ' m');
+    // The picture keeps its own height (about 420 px at 1440) and the viewBox
+    // scales inside it: a wider window shows the duct longer, not taller.
+    box.classList.add('build-side');
     var kids = [];
     var half = Math.max.apply(null, side.outline.map(function (point) {
       return Math.abs(point[1]);
@@ -291,8 +294,7 @@
     });
     box.appendChild(grid);
     box.appendChild(el('p', { class: 'note muted', 'data-cut-sheets': 'note',
-      text: chosen.parts.length + ' pieces, ' + chosen.sheet +
-            '. Corners sharp; each one is a flat sheet, so the walls stay flat.' }));
+      text: chosen.parts.length + ' pieces, ' + chosen.sheet + '.' }));
     return box;
   }
 

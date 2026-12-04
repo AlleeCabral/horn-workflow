@@ -157,15 +157,20 @@
     }
     var legend = el('div', { class: 'chart-legend' });
     overlay.series.forEach(function (s, i) {
+      // The swatch is drawn like its line: the model's cyan solid for A, the
+      // grey ghost dashed for B, the same tone and dash the series carries below
+      // (T16 follow-up).
+      var tone = i === 0 ? 'model' : 'ghost';
       legend.appendChild(el('span', { class: 'legend-item' }, [
-        el('span', { class: 'legend-swatch ' + (i === 0 ? 'model' : 'ghost') }),
+        el('span', { class: 'legend-swatch ' + tone + (i === 0 ? '' : ' dashed'),
+                     'data-tone': tone, 'data-dash': i === 0 ? '0' : '1' }),
         el('span', { text: nameOf(s, i) + ' (' + driveOf(s) + ')' })
       ]));
     });
     box.appendChild(legend);
     var series = overlay.series.map(function (s, i) {
       return { name: nameOf(s, i), y: s.spl_db, style: i === 0 ? 'solid' : 'dashed',
-               tone: i === 0 ? 'model' : 'highpass' };
+               tone: i === 0 ? 'model' : 'ghost' };
     });
     if (window.HornflowCharts) {
       window.HornflowCharts.line(box, { x: overlay.series[0].f_hz, xLog: true,

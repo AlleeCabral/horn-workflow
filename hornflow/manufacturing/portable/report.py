@@ -185,20 +185,28 @@ def _build(master, split, params, thickness, material) -> dict:
          "mass": "%.1f kg" % sum(masses),
          "note": "estimate, %s" % item_material(ls)},
     ]
-    # One L is two flats joined at a corner.  The DXF stacks the two from the same
-    # corner, so the part's extents are the size pieces.csv names while a drawing
-    # of one flat reads smaller; Build says both numbers and why (T16).
+    # One L is two flats joined at a bend.  The DXF lays the two flats side by
+    # side, each measuring its own box, so the part's extents are the size
+    # pieces.csv names while a drawing of one flat reads smaller; Build says what
+    # the two flats are, how they add up, and that the L is folded once (T16).
     l_size_note = None
     if ls["parts"]:
         piece = pieces.mouth_pieces(master, split, "ls")[0]
         flats = [_flat_box(pattern) for pattern in piece.patterns]
         named_w, named_h = ls["parts"][0]["bbox_mm"]
         flat_text = " and ".join("%.0f x %.0f mm" % (w, h) for w, h in flats)
-        l_size_note = ("One L is two flats joined at a corner: %s.  The DXF stacks "
-                       "them from the same corner, so the part is %.0f x %.0f mm, "
-                       "the size pieces.csv gives, and a drawing of one flat reads "
-                       "smaller because it is one of the two."
-                       % (flat_text, named_w, named_h))
+        across = [h for _w, h in flats]
+        if len(flats) > 1 and abs(sum(across) - named_h) <= 1.5:
+            l_size_note = (
+                "The two flats, %s, lie side by side, unfolded at the bend: %s mm "
+                "gives the %.0f mm of the %.0f x %.0f mm piece.  The L is cut flat "
+                "and folded once."
+                % (flat_text, " + ".join("%.0f" % value for value in across),
+                   named_h, named_w, named_h))
+        elif len(flats) > 1:
+            l_size_note = (
+                "The piece is two flats, %s, cut flat and folded once at the bend."
+                % flat_text)
     limits = (getattr(params, "constraints", None) or {})
     def limit(name):
         value = limits.get(name) if isinstance(limits, dict) else None
@@ -252,7 +260,7 @@ def material_words(name) -> str:
 
 
 def _flat_box(pattern) -> tuple:
-    """The box one flat of a cut piece measures, before the DXF stacks them."""
+    """The box one flat of a cut piece measures, before the page lays them out."""
     xs = [float(point[0]) for point in pattern.outline_mm]
     ys = [float(point[1]) for point in pattern.outline_mm]
     return (max(xs) - min(xs), max(ys) - min(ys))

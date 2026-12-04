@@ -100,17 +100,60 @@ def acoustics_view(state: dict) -> dict:
     needs_3d = bool(bent and RISK_ORDER.get(worst, 2) >= 1 and measured is None)
     reason = None
     if needs_3d:
-        first = bends[0]
-        why = next((r.get("text") for r in (first.get("risk_reasons") or [])
-                    if r.get("band") == worst), None)
-        reason = (f"bend 1 is {worst} risk ({why}); only a 3-D check can say what "
-                  "it costs" if why else
-                  f"bend 1 is {worst} risk; only a 3-D check can say what it costs")
+        reason = _bend_sentence(bends[0], worst, _band_top(state))
     return {"bent": bent,
             "label": "unchanged by bending (1-D model)" if bent else None,
             "needs_3d": needs_3d,
             "reason": reason,
             "evidence": "ANALYTICAL_ESTIMATE"}
+
+
+# What each risk driver means, as a reader's sentence: the bend's own numbers,
+# its own band, and no bracket inside a bracket (T16 follow-up).
+_WHY_SENTENCES = {
+    "phase_skew": ("The sound arrives up to {value:.0f} deg out of step across the "
+                   "bend at {f_max:g} Hz"),
+    "radius_ratio": ("The bend radius is {value:.2f} times the duct's hydraulic "
+                     "radius"),
+    "transverse_mode": ("The duct's first transverse mode is at {value:.0f} Hz, "
+                        "against the {f_max:g} Hz band top"),
+}
+
+
+def _band_top(state: dict) -> float:
+    """The band top a bend was screened at, for runs stored before it travelled.
+
+    A reason written since the band's frequency rides with it (``f_max``); a run
+    stored without it still has the gate's band, and that is the same number.
+    """
+    analysis = (((state or {}).get("validation") or {}).get("excursion") or {})
+    band = analysis.get("band_hz") or []
+    if len(band) == 2:
+        return float(band[1])
+    limits = (((state or {}).get("run") or {}).get("inputs") or {}).get("limits") or {}
+    return float(limits.get("f_passband_max") or 0.0)
+
+
+def _bend_sentence(bend: dict, worst: str, fallback_f_max: float = 0.0) -> str:
+    """Bend 1's risk in plain words: the band, the number, and what is missing.
+
+    The old line nested the model's own band text in brackets inside brackets
+    ("high (phase skew 290 deg at 200 Hz is high (medium above 30 deg, high above
+    90))").  The reason's number and the band's own reference frequency are what a
+    reader needs; the band words stay on the checks row (T16 follow-up).
+    """
+    for reason in bend.get("risk_reasons") or []:
+        if reason.get("band") != worst:
+            continue
+        template = _WHY_SENTENCES.get(str(reason.get("kind")))
+        value = reason.get("value")
+        if template is None or value is None:
+            break
+        f_max = float(reason.get("f_max") or fallback_f_max)
+        return (f"Bend 1: {worst} risk. "
+                + template.format(value=float(value), f_max=f_max)
+                + "; only the 3-D check can say what it costs.")
+    return (f"Bend 1: {worst} risk; only the 3-D check can say what it costs.")
 
 
 def bend_view(state: dict, *, host: str = "static") -> dict:
@@ -158,18 +201,19 @@ THREE_D_CHECK_MINUTES = 5
 
 
 def _run_3d_action(state: dict, host: str) -> dict:
-    """The Viewer's Run 3-D check button: the model owns the words and the state.
+    """The Viewer's 3-D check button: the model owns the words and the state.
 
     It starts a run with ``limits.run_3d`` through the same route and the same
     run lock as every other run, so a second click while one is in flight is
-    refused by the lock rather than by the page.
+    refused by the lock rather than by the page.  The label is the one wording
+    the whole app uses for this action (T16 follow-up).
     """
     run_id = (state.get("run") or {}).get("run_id")
     live = host != "static"
     reason = ("" if run_id and live else
               "a 3-D check belongs to a run: open one first" if live
               else "this is a static copy: open it through the app to run one")
-    return {"label": "Run 3-D check",
+    return {"label": "Run the 3-D check",
             "action": "act.run3d",
             "expected": (f"about {THREE_D_CHECK_MINUTES} minutes: 48 solves at 24 "
                          "frequencies, ground and free-standing, and the field map "

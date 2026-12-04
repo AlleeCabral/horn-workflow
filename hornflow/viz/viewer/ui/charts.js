@@ -49,6 +49,10 @@
   function strokeFor(style, tone) {
     var spec = STROKE[style] || STROKE.solid;
     var name = tone || spec.tone;
+    // A tone has to name a colour token: a caller that passes a style word
+    // ("xmax") gets the style's own tone instead of an empty stroke and a
+    // legend swatch that names a colour no line has (T16 follow-up).
+    if (!token('--' + name)) { name = spec.tone; }
     return { stroke: token('--' + name), dash: spec.dash, tone: name };
   }
 
@@ -66,7 +70,14 @@
       var item = document.createElement('span');
       item.className = 'legend-item';
       var swatch = document.createElement('span');
-      swatch.className = 'legend-swatch ' + (entry.tone || 'model');
+      var dashed = !!(entry.dash && entry.dash.length);
+      // The swatch carries the line's own tone and dash: the class paints it in
+      // the token the stroke uses, and `data-dash` says whether it is dashed
+      // (T16 follow-up).  `data-tone` lets a test pair it with `data-lines`.
+      swatch.className = 'legend-swatch ' + (entry.tone || 'model') +
+                         (dashed ? ' dashed' : '');
+      swatch.setAttribute('data-tone', entry.tone || 'model');
+      swatch.setAttribute('data-dash', dashed ? '1' : '0');
       item.appendChild(swatch);
       item.appendChild(document.createTextNode(entry.name));
       row.appendChild(item);
@@ -140,7 +151,7 @@
       var stroke = strokeFor(s.style, s.tone);
       rows.push({ label: s.name, stroke: stroke.stroke, dash: stroke.dash,
                   width: 1.8, points: { show: false } });
-      entries.push({ name: s.name, tone: stroke.tone });
+      entries.push({ name: s.name, tone: stroke.tone, dash: stroke.dash });
     });
     var limit = null;
     limits.forEach(function (h) {
@@ -149,8 +160,10 @@
       data.push(xs.map(function () { return h.y; }));
       rows.push({ label: h.label, stroke: stroke.stroke, dash: stroke.dash,
                   width: 1.4, points: { show: false } });
-      entries.push({ name: h.label, tone: stroke.tone });
-      if (limit === null || h.tone === 'xmax') { limit = h.y; }
+      entries.push({ name: h.label, tone: stroke.tone, dash: stroke.dash });
+      // The first limit is the one the band above it is filled for; a second
+      // limit is a line, not another band.
+      if (limit === null) { limit = h.y; }
     });
 
     var box = document.createElement('div');
@@ -218,6 +231,13 @@
     // pixel of the largest value is the smaller number.  It is read after the
     // first draw, because before it the scales hold no range.
     box.setAttribute('data-ticks', ticks.join(','));
+    // The legend's contract, where a test can read it: every drawn line's name,
+    // tone and whether it is dashed.  The swatches above are built from these same
+    // entries, so a legend that names a colour or a dash its line does not have is
+    // a mismatch the test sees (T16 follow-up).
+    box.setAttribute('data-lines', JSON.stringify(entries.map(function (entry) {
+      return {name: entry.name, tone: entry.tone, dash: !!entry.dash};
+    })));
     if (typeof limit === 'number') { box.setAttribute('data-limit', String(limit)); }
 
     if (window.ResizeObserver) {
