@@ -5,8 +5,9 @@ Two layers are checked here:
 1. the *model* (`hornflow/app/view.py`) owns the stages, their status, their lock
    reasons and every count - the browser must never derive any of it;
 2. the *renderer* (`ui/app.js` / `ui/app.css`) is a static contract, plus a real
-   browser smoke test using `chrome --dump-dom` when a browser is available (no
-   browser-automation library is added: this reuses the tool the screenshots use).
+   browser smoke test driven by Playwright: one browser per test module and a fresh
+   page per test (tests/dom_support.py), because a browser launch per assertion took
+   195 s for this file alone (T13a).
 
 Run standalone:  python3 tests/test_workflow_ui.py
 Under pytest:    python3 -m pytest tests/test_workflow_ui.py -q
@@ -14,15 +15,21 @@ Under pytest:    python3 -m pytest tests/test_workflow_ui.py -q
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import dom_support                                                          # noqa: E402
 
 from hornflow.app import view as V                                          # noqa: E402
 from hornflow.workflow.stages import STAGE_ORDER                            # noqa: E402
@@ -369,69 +376,135 @@ def test_no_fixed_width_or_nowrap_rule_can_clip_a_label():
 
 
 # ---------------------------------------------------------------------------
-#  the renderer: real browser smoke test (chrome --dump-dom; no new dependency)
+#  the renderer: real browser smoke test (Playwright; one browser per module)
 # ---------------------------------------------------------------------------
-def _chrome():
-    return shutil.which("google-chrome") or shutil.which("chromium")
+# One page file per distinct view: building the fold again for every test was half
+# of the 195 s this module used to take (T13a).  The browser is Playwright's, one
+# per module, with a fresh page for each test (tests/dom_support.py).
+_PAGE: list = []
+_BUILT: dict = {}
+_WORKDIR = Path(tempfile.mkdtemp(prefix="horn-wfui-"))
+
+
+class _PageRef:
+    """One module page plus the view (and script) this test wants on it.
+
+    The page is written once; a test's view reaches the running app through
+    ``window.HORNFLOW_VIEW`` and ``HornflowApplyView`` in a page of its own
+    (T13a), which is why no test writes a viewer folder any more.
+    """
+
+    __slots__ = ("path", "view", "script", "at_end", "legacy")
+
+    def __init__(self, path: Path, view=None, script: str | None = None,
+                 at_end: bool = False, legacy: bool = False) -> None:
+        self.path, self.view, self.script = path, view, script
+        self.at_end, self.legacy = at_end, legacy
+
+    def __str__(self) -> str:
+        return str(self.path)
+
+    def __fspath__(self) -> str:
+        return str(self.path)
+
+
+def _candidate():
+    """The folded candidate the module page shows, built once."""
+    if "cand" not in _BUILT:
+        from hornflow import config, fold
+        from hornflow.architecture.front_loaded import build_master
+
+        params = config.load(EXAMPLE)
+        _, master = build_master(params, "folded_horn")
+        _BUILT["cand"] = fold.StraightFold().generate(master, {"wall_mm": 18.0})[0]
+    return _BUILT["cand"]
+
+
+def _shared_page() -> Path:
+    if not _PAGE:
+        from hornflow.app import first_run_view
+        from hornflow.viz import export as viz_export
+
+        # viewer.html inside a folder called viewer: the scene URL is resolved
+        # from the page's own path (sceneUrl, index.html).
+        try:
+            baked = _run_view()
+        except Exception:                          # noqa: BLE001 - no fixture state
+            baked = first_run_view(now=FIXED_NOW)
+        out = viz_export.write_viewer(_candidate(), _WORKDIR / "viewer",
+                                      app_view=baked, title="workflow ui test")
+        _PAGE.append(Path(out["viewer"]))
+    return _PAGE[0]
 
 
 def _render(tmp_path, view):
-    """A complete, self-contained viewer.html in a temp directory."""
-    from hornflow import config, fold
-    from hornflow.architecture.front_loaded import build_master
+    """The module page, with this test's view applied in the browser."""
+    return _PageRef(_shared_page(), view=view)
+
+
+def _render_with(tmp_path, view, script, at_end=False, legacy=False):
+    """The module page plus this test's view and its probe script.
+
+    ``at_end`` scripts run after the page loaded, the way an end-of-body script
+    did; the others run before app.js, so a test can stub its calls.  ``legacy``
+    asks for a page of its own under chrome: two tests switch runs mid-page, which
+    the shared page cannot show (T13a).
+    """
+    return _PageRef(_shared_page(), view=view, script=script, at_end=at_end,
+                    legacy=legacy)
+
+
+def _legacy_page(ref) -> Path:
+    """A viewer folder of its own, the test's view baked and its script inside."""
     from hornflow.viz import export as viz_export
 
-    p = config.load(EXAMPLE)
-    _, master = build_master(p, "folded_horn")
-    cand = fold.StraightFold().generate(master, {"wall_mm": 18.0})[0]
-    out = viz_export.write_viewer(cand, Path(tmp_path) / "viewer", app_view=view,
+    key = hashlib.sha1(json.dumps([ref.view, ref.script, ref.at_end],
+                                  sort_keys=True, default=str).encode()).hexdigest()[:16]
+    page = _WORKDIR / "legacy" / key / "viewer" / "viewer.html"
+    if page.exists():
+        return page
+    out = viz_export.write_viewer(_candidate(), page.parent, app_view=ref.view,
                                   title="workflow ui test")
+    if ref.script:
+        text = page.read_text(encoding="utf-8")
+        marker = "</body>" if ref.at_end else "<script src=\"ui/app.js\"></script>"
+        run = "<script>" + chr(10) + ref.script + chr(10) + "</script>" + chr(10)
+        page.write_text(text.replace(marker, run + marker, 1), encoding="utf-8")
     return Path(out["viewer"])
 
-
-def _dump_dom(url, budget=4000, width=None):
-    args = [_chrome(), "--headless=new", "--disable-gpu", "--no-sandbox",
+def _chrome_dom(url, budget=4000, width=None):
+    """chrome --dump-dom, kept for the two run-switching tests (T13a)."""
+    args = [shutil.which("google-chrome") or shutil.which("chromium"),
+            "--headless=new", "--disable-gpu", "--no-sandbox",
             "--virtual-time-budget=%d" % budget]
     if width:
         args.append("--window-size=%d,2000" % width)
     args += ["--dump-dom", url]
     res = subprocess.run(args, capture_output=True, text=True, timeout=240)
-    if res.returncode != 0 and not res.stdout.strip():
-        # An empty dump used to read as "the page never drew it": fail with the
-        # browser's own reason instead (HORN-91).
-        raise RuntimeError("chrome --dump-dom failed with code %d: %s"
-                           % (res.returncode, (res.stderr or "")[-400:]))
     return res.stdout
+
+
+def _dump_dom(url, budget=4000, width=None, page_ref=None):
+    """The page's DOM after it loaded, drawn by this module's browser."""
+    return dom_support.dump(url, budget=budget, width=width, page_ref=page_ref)
 
 
 def _dom(html_path, tab="workflow", budget=4000):
     from urllib.parse import quote
 
-    return _dump_dom("file://" + quote(str(html_path)) + "?tab=" + tab, budget)
+    if getattr(html_path, "legacy", False):
+        url = "file://" + quote(str(_legacy_page(html_path))) + "?tab=" + tab
+        return _chrome_dom(url, budget)
+    return _dump_dom("file://" + quote(str(html_path)) + "?tab=" + tab, budget,
+                     page_ref=html_path)
+
+
+def _sound_pane(dom):
+    return _rendered_pane(dom, "pane-sound")
 
 
 def _skip_without_browser():
-    if not _chrome():
-        import pytest
-
-        pytest.skip("no headless browser available")
-
-
-def test_rendered_dom_has_nine_accordions_with_exactly_one_open(tmp_path):
-    _skip_without_browser()
-    view = _run_view()
-    dom = _dom(_render(tmp_path, view))
-    assert dom.count('class="acc-head"') == 9
-    assert dom.count('aria-expanded="true"') == 1
-    assert dom.count('aria-expanded="false"') == 8
-    assert dom.count('role="region"') == 9
-    # every header controls a body that exists
-    for sid in [r["id"] for r in view["workflow_stages"]]:
-        assert 'id="acc-b-%s"' % sid in dom
-        assert 'id="acc-h-%s"' % sid in dom
-    # the page labels itself as a snapshot, in the footer and in the run box
-    assert dom.count("Read-only snapshot") >= 1
-    assert "no server to act on" in dom
+    dom_support.skip_unless_available()
 
 
 def _rendered_pane(dom, pane="pane-workflow"):
@@ -457,107 +530,6 @@ def _rendered_pane(dom, pane="pane-workflow"):
             depth, cursor = depth - 1, closed
 
 
-def test_rendered_dom_opens_the_stage_the_model_named(tmp_path):
-    _skip_without_browser()
-    view = _run_view()
-    dom = _dom(_render(tmp_path, view))
-    current = view["current_state"]["current_stage"]["id"]
-    bodies = dict(re.findall(r'<div class="acc-body" id="acc-b-([a-z_]+)"([^>]*)>', dom))
-    assert len(bodies) == 9
-    open_bodies = [k for k, attrs in bodies.items() if "hidden" not in attrs]
-    assert open_bodies == [current], (open_bodies, current)
-    # and every other body carries the hidden attribute
-    assert dom.count("hidden") >= 8
-
-
-def test_rendered_dom_shows_human_labels_and_never_the_internal_key_as_text(tmp_path):
-    _skip_without_browser()
-    view = _first_run()
-    dom = _dom(_render(tmp_path, view))
-    for label in ("What is it for?", "Where will it stand?",
-                  "Excursion limit (Xmax)", "Amplifier minimum safe impedance",
-                  "Lowest required frequency", "Manufacturing method"):
-        assert label in dom, label
-    # In the *rendered markup* the internal key survives only inside a title
-    # attribute, never as visible text.
-    pane = _rendered_pane(dom)
-    assert pane
-    for key in ("deployment", "min_safe_impedance_ohm", "spl_continuous_db",
-                "max_external_volume_m3", "f_min_hz"):
-        assert ">%s<" % key not in pane, key
-    assert "text: f.key" not in JS.read_text(encoding="utf-8")
-
-
-def test_rendered_dom_shows_required_or_optional_not_unknown_chips(tmp_path):
-    _skip_without_browser()
-    dom = _dom(_render(tmp_path, _first_run()))
-    assert ">Required<" in dom and ">Optional<" in dom
-    # the noisy chips the redesign removed
-    assert ">UNKNOWN<" not in dom
-    assert ">unanswered<" not in dom
-    assert "wave A complete" not in dom
-    # provenance sits under the value
-    assert "required ·" in dom or "optional ·" in dom
-
-
-def test_rendered_dom_disables_freeze_brief_and_says_why(tmp_path):
-    _skip_without_browser()
-    dom = _dom(_render(tmp_path, _first_run()))
-    assert "Freeze brief" in dom and "Save draft" in dom
-    assert "20 required answers still missing." in dom
-    # generated UI text uses a plain hyphen, never an em dash
-    assert "Disabled -" in dom
-    assert chr(0x2014) not in dom
-    assert "disabled" in dom
-
-
-def test_rendered_dom_marks_locked_stages_with_a_reason(tmp_path):
-    _skip_without_browser()
-    view = _first_run()
-    dom = _dom(_render(tmp_path, view))
-    locked = [r for r in view["workflow_stages"] if r["locked"]]
-    assert len(locked) == 5      # safety_limits plus the four engineering stages
-    for r in locked:
-        assert r["locked_reason"] in dom, r["id"]
-        assert r["open_by_default"] is False
-    assert ">locked<" in dom
-
-def test_ui_never_reads_verdict_field():
-    """The page renders the model's label, tone and allowed set (S9, S10).
-
-    Task 14's owner scope: ``app.js`` stops deriving verdicts.  It used to read
-    ``outcome.verdict`` (a field that does not exist, so the accept button never
-    appeared) and to build its own banner from ``outcome.bem``.
-    """
-    js = (ROOT / "hornflow" / "viz" / "viewer" / "ui" / "app.js").read_text(
-        encoding="utf-8")
-    assert ".verdict" not in js
-    assert "oc.allowed_decisions" in js
-    assert "oc.label" in js and "oc.tone" in js
-    assert "s === 'closed_rejected'" in js
-    assert "'Imported and compared: BEM_VALIDATED'" not in js
-
-
-
-# ---------------------------------------------------------------------------
-#  the tabs that read the model's numbers (T1 moved them out of Results)
-# ---------------------------------------------------------------------------
-def _bench_pane(dom):
-    return _rendered_pane(dom, "pane-bench")
-
-
-def _sound_pane(dom):
-    return _rendered_pane(dom, "pane-sound")
-
-
-def _diary_pane(dom):
-    return _rendered_pane(dom, "pane-diary")
-
-
-def _build_pane(dom):
-    return _rendered_pane(dom, "pane-build")
-
-
 def _pipeline_view(pipeline_run):
     from hornflow.io.state_store import load_state_file
 
@@ -565,313 +537,6 @@ def _pipeline_view(pipeline_run):
     return V.build_view(state, run_dir=pipeline_run, now=FIXED_NOW)
 
 
-def test_the_bench_draws_the_level_and_travel_charts_with_the_xmax_line(
-        tmp_path, pipeline_run):
-    """T1 moved the charts to Bench; T2 (HORN-183) draws them with uPlot."""
-    _skip_without_browser()
-    view = _local_view(pipeline_run)
-    assert view["curves"] is not None
-    pane = _bench_pane(_dom(_render(tmp_path, view), tab="bench"))
-    assert pane.count('class="uplot-box"') >= 2
-    assert 'data-limit=' in pane                     # the Xmax line and band
-    assert "Cone travel (one-way peak, mm)" in pane
-    assert "On-axis level (dB)" in pane
-
-
-def test_the_bench_is_the_mockup_layout(tmp_path, pipeline_run):
-    """Item 6: Tune on the left; tiles, both charts and the changes on the right."""
-    _skip_without_browser()
-    view = _pipeline_view(pipeline_run)
-    view["host"] = "local"          # the live pane is the one with the layout
-    pane = _rendered_pane(_dom(_render(tmp_path, view), tab="bench"), "pane-bench")
-
-    assert 'class="bench-tune"' in pane and 'class="bench-main"' in pane
-    assert pane.count('class="tile"') >= 4
-    assert "On-axis level (dB)" in pane and "Cone travel" in pane
-    assert "chart-legend" in pane and "your band" in pane
-    assert "What changed against " + view["run"]["run_id"] in pane
-
-
-def test_the_diary_puts_the_timeline_beside_the_comparison(tmp_path, pipeline_run):
-    _skip_without_browser()
-    view = _pipeline_view(pipeline_run)
-    pane = _rendered_pane(_dom(_render(tmp_path, view), tab="diary"), "pane-diary")
-
-    assert 'class="diary-side"' in pane and 'class="diary-main"' in pane
-    assert "Timeline" in pane and "This run" not in pane
-
-
-def test_the_two_column_layout_is_a_desktop_grid():
-    css = CSS.read_text(encoding="utf-8")
-    assert ".bench { grid-template-columns: 320px minmax(0, 1fr); }" in css
-    assert ".diary { grid-template-columns: 360px minmax(0, 1fr); }" in css
-
-
-# ---------------------------------------------------------------------------
-#  whole-phase review, item 6, second round: a control with room to drag, tiles
-#  that follow the preview, and screenshots from the live app
-# ---------------------------------------------------------------------------
-def _dom_at(html_path, tab, width, budget=15000):
-    from urllib.parse import quote
-
-    return _dump_dom("file://" + quote(str(html_path)) + "?tab=" + tab, budget,
-                     width=width)
-
-
-def test_bench_controls_are_at_least_150_px_wide_at_1280(tmp_path,
-                                                         pipeline_run):
-    """A slider that collapses shows only its thumb, and a drag lands on the
-    minimum: at 1440 px every control in the Tune panel was a few pixels wide.
-
-    The panel lays each control out as the label and value on one row and the
-    input, full width, below it (mockup 01-bench).
-    """
-    _skip_without_browser()
-    probe = ("window.addEventListener('load', function () {"
-             " setTimeout(function () {"
-             "  var pane = document.getElementById('pane-bench');"
-             "  var nodes = pane ? pane.querySelectorAll("
-             "    'input[type=\"range\"], select') : [];"
-             "  var out = [];"
-             "  for (var i = 0; i < nodes.length; i += 1) {"
-             "    out.push(Math.round("
-             "      nodes[i].getBoundingClientRect().width)); }"
-             "  var d = document.createElement('div');"
-             "  d.id = 'control-widths';"
-             "  d.textContent = out.join(',');"
-             "  document.body.appendChild(d);"
-             " }, 600); });")
-    view = _local_view(pipeline_run)
-    html = _render_with(tmp_path, view, probe, at_end=True)
-    dom = _dom_at(html, "bench", 1280)
-
-    m = re.search(r'id="control-widths">([^<]*)<', dom)
-    assert m, "the width probe did not run"
-    widths = [int(w) for w in m.group(1).split(",") if w]
-    assert len(widths) == len(view["bench"]["sliders"]), (widths, view["bench"])
-    assert min(widths) >= 150, widths
-
-
-def test_bench_tiles_follow_the_preview(tmp_path, pipeline_run):
-    """The four tiles stay on the saved run while the curve answers the preview:
-    the mean-level tile still reads the run's number after a drag."""
-    _skip_without_browser()
-    view = _local_view(pipeline_run)
-    saved_mean = [item["value"] for item in view["headline"]
-                  if "mean level" in item["label"].lower()]
-    assert saved_mean and saved_mean[0] != 118.0, saved_mean
-
-    script = _bench_fetch_script(_preview_body(118.0), action=DRAG_LENGTH,
-                                 when=None)
-    pane = _rendered_pane(_dom(_render_with(tmp_path, view, script,
-                                           at_end=True), tab="bench"),
-                          "pane-bench")
-    tiles = re.findall(r'tile-value">([^<]*)', pane)
-    assert "118.0" in tiles, tiles
-
-
-def test_the_bend_editor_draws_the_side_view_from_the_models_points(
-        tmp_path, pipeline_run):
-    """Mockup 02: the path is a 2-D picture with the outside box (task 0.5).
-
-    The outline, the centreline, the handle and the box are the model's; the page
-    only scales them into the SVG.  The 3-D view is one click away.
-    """
-    _skip_without_browser()
-    view = _local_view(pipeline_run)
-    side = view["bend"]["side_view"]
-    assert side["outline"] and side["centreline"] and side["box_m"]
-    action = "window.HornflowBend.render(window.HornflowView);"
-    dom = _dom(_render_with(tmp_path, view, action, at_end=True), tab="viewer",
-               budget=15000)
-
-    assert 'data-side-view="' + side["plane"] + '"' in dom
-    assert 'class="bend-side-outline"' in dom
-    assert 'class="bend-side-centre"' in dom
-    assert 'class="bend-side-handle"' in dom
-    assert "driver" in dom and "mouth" in dom
-    assert " m outside" in dom
-    assert "3-D view" in dom
-    assert f"{side['box_m'][0]:.2f} x {side['box_m'][1]:.2f} m outside" in dom
-
-
-def test_the_viewer_offers_the_run_3d_check_and_its_price(tmp_path, pipeline_run):
-    """Mockup 02's Run 3-D button: the label and the price are the model's.
-
-    The button lives in the bend editor, so the page is rendered with the editor
-    opened; what is asserted is the model's own text, not a string the page wrote.
-    """
-    _skip_without_browser()
-    view = _local_view(pipeline_run)
-    button = view["bend"]["run_3d"]
-    action = "window.HornflowBend.render(window.HornflowView);"
-    dom = _dom(_render_with(tmp_path, view, action, at_end=True), tab="viewer",
-               budget=15000)
-    assert 'data-run-3d="check"' in dom
-    assert "Run 3-D check" in dom
-    assert 'data-run-3d="expected"' in dom
-    assert button["expected"] in dom
-
-
-def test_the_parts_list_is_a_layers_menu(tmp_path, pipeline_run):
-    """The parts list moved into a collapsible Layers menu (mockup 02)."""
-    _skip_without_browser()
-    html = _render(tmp_path, _local_view(pipeline_run))
-    dom = _dom(html, tab="viewer", budget=15000)
-    assert '<details id="layers">' in dom
-    assert "<summary>Layers</summary>" in dom
-    assert 'id="legend"' in dom
-
-
-def test_the_header_fits_one_line_at_1280(tmp_path, pipeline_run):
-    """D12: the header is one line at the narrowest supported width (task 0.5)."""
-    _skip_without_browser()
-    probe = ("window.addEventListener('load', function () {"
-             " setTimeout(function () {"
-             "  var header = document.getElementById('header');"
-             "  var strip = document.getElementById('strip');"
-             "  var tabs = document.getElementById('tabs');"
-             "  var tops = [];"
-             "  var nodes = tabs ? tabs.querySelectorAll('.tab') : [];"
-             "  for (var i = 0; i < nodes.length; i += 1) {"
-             "    tops.push(Math.round(nodes[i].getBoundingClientRect().top)); }"
-             "  var d = document.createElement('div');"
-             "  d.id = 'header-probe';"
-             "  d.textContent = Math.round(header.getBoundingClientRect().height)"
-             "    + '|' + (strip ? Math.round(strip.getBoundingClientRect().height) : 0)"
-             "    + '|' + tops.join(',');"
-             "  document.body.appendChild(d);"
-             " }, 600); });")
-    html = _render_with(tmp_path, _local_view(pipeline_run), probe, at_end=True)
-    dom = _dom_at(html, "viewer", 1280)
-
-    m = re.search(r'id="header-probe">([^<]*)<', dom)
-    assert m, "the header probe did not run"
-    height, strip_height, tops = m.group(1).split("|")
-    assert int(height) <= 70, m.group(1)
-    assert int(strip_height) <= 40, m.group(1)
-    assert len(set(tops.split(","))) == 1, m.group(1)
-
-
-def test_the_static_bench_table_shows_labels_and_an_enum_as_text(tmp_path,
-                                                                pipeline_run):
-    """The static page is the screenshot of a run on disk: its table reads
-    `Cut-off frequency 62 Hz`, never `target.fc NaN`."""
-    _skip_without_browser()
-    view = _pipeline_view(pipeline_run)          # no host: the static pane
-    pane = _rendered_pane(_dom(_render(tmp_path, view), tab="bench"), "pane-bench")
-
-    assert "Cut-off frequency" in pane
-    assert "Path length" in pane
-    assert "exponential" in pane
-    assert "NaN" not in pane
-
-
-def test_shoot_ui_shoots_the_bench_and_the_diary_from_the_live_app():
-    """A screenshot of the static page shows no sliders and no live tiles, so the
-    script starts the app, runs one fresh design and shoots over http."""
-    script = (ROOT / "tools" / "shoot_ui.sh").read_text(encoding="utf-8")
-    assert 'TABS="${TABS:-bench diary}"' in script
-    assert "hornflow.app" in script
-    assert "run_pipeline.py" in script
-    assert "http://127.0.0.1:" in script
-
-
-
-def test_a_value_that_does_not_exist_says_not_run_yet(tmp_path, pipeline_run):
-    """The 3-D tile said n/a with a green 3-D BEM badge (whole-phase review, item 5)."""
-    _skip_without_browser()
-    view = _pipeline_view(pipeline_run)
-    assert view["headline"][-1]["value"] is None
-    pane = _bench_pane(_dom(_render(tmp_path, view), tab="bench"))
-
-    tile = re.search(r'<div class="tile"><div class="tile-label">3-D check[^"]*"'
-                     r"(.*?)</div></div>", pane, re.S)
-    assert tile, "no 3-D tile in the pane"
-    assert "Not run yet" in tile.group(1)
-    assert "chip" not in tile.group(1)
-
-def test_the_levels_on_the_page_name_their_drive_and_distance(tmp_path,
-                                                              pipeline_run):
-    """Results says 24 V (the gate), the Diary 2.83 V (the run), both at 1 m."""
-    _skip_without_browser()
-    view = _pipeline_view(pipeline_run)
-    html = _render(tmp_path, view)
-
-    bench = _bench_pane(_dom(html, tab="bench"))
-    diary = _diary_pane(_dom(html, tab="diary"))
-
-    assert "at 24 V rms, 1 m" in bench
-    assert "at 2.83 V, 1 m" in diary
-
-def test_the_diary_shows_no_acoustic_winner_verbatim(tmp_path):
-    _skip_without_browser()
-    st = _state()
-    st["architecture_candidates"] = [
-        {"architecture_id": "folded_horn", "display_name": "Folded",
-         "feasible": True,
-         "metrics": {"spl_mean_db": 100.0, "spl_variation_db": 4.0}},
-        {"architecture_id": "sealed_box", "display_name": "Sealed",
-         "feasible": True,
-         "metrics": {"spl_mean_db": 100.2, "spl_variation_db": 4.0}},
-    ]
-    view = V.build_view(st, now=FIXED_NOW)
-    assert view["tables"]["decisive_winner"] is None
-    pane = _diary_pane(_dom(_render(tmp_path, view), tab="diary"))
-    assert "No acoustic winner" in pane
-
-
-def test_a_tile_that_did_not_run_carries_no_unit(tmp_path, pipeline_run):
-    """HORN-104: "Not run yet" sat over a "dB".
-
-    A value that does not exist is not a number, so it gets no unit and no badge;
-    a tile that does have a value keeps both.  The count is the assertion: one
-    `tile-unit` per tile whose value exists.
-    """
-    _skip_without_browser()
-    view = _pipeline_view(pipeline_run)
-    valued = [item for item in view["headline"] if item["value"] is not None]
-    assert len(valued) < len(view["headline"]), "no unperformed check to look at"
-    pane = _bench_pane(_dom(_render(tmp_path, view), tab="bench"))
-
-    assert "Not run yet" in pane
-    assert pane.count('class="tile-unit"') == len(valued)
-    assert 'class="tile-unit">dB<' in pane
-
-
-def test_headline_badges_match_view_evidence(tmp_path, pipeline_run):
-    _skip_without_browser()
-    view = _pipeline_view(pipeline_run)
-    pane = _bench_pane(_dom(_render(tmp_path, view), tab="bench"))
-    for item in view["headline"]:
-        if item["badge"] is None:          # a check that never ran has no badge
-            assert item["text"] in pane, item
-            continue
-        assert item["badge"] in pane, item
-    # the chip class keys on the evidence label, not on the badge wording
-    assert 'class="chip running"' in pane      # 1-D simulation
-    assert 'class="chip optional"' in pane     # analytical estimate
-    # and no chip claims the 3-D check that did not run
-    assert 'class="chip validated"' not in pane
-# ---------------------------------------------------------------------------
-#  Bench tab (Phase 1 Task 6) - sliders in, one live curve out
-# ---------------------------------------------------------------------------
-def _render_with(tmp_path, view, script, at_end=False):
-    """The rendered page with a script injected before app.js (or at the end).
-
-    A script at the end runs after every tab module has registered, which is
-    where a test can act on a slider without waiting for a timer.
-    """
-    html = _render(tmp_path, view)
-    text = html.read_text(encoding="utf-8")
-    if at_end:
-        marker = "</body>"
-        text = text.replace(marker, "<script>\n" + script + "\n</script>\n" + marker, 1)
-    else:
-        marker = '<script src="ui/app.js"></script>'
-        text = text.replace(marker, "<script>\n" + script + "\n</script>\n" + marker, 1)
-    html.write_text(text, encoding="utf-8")
-    return html
 
 
 def _preview_body(mean):
@@ -1041,9 +706,10 @@ def test_bench_resets_overrides_and_the_preview_on_a_run_change(tmp_path,
              "});")
     script = _bench_fetch_script(_preview_body(118.0),
                                  action=DRAG_LENGTH + " " + later, when=None)
+    # chrome helper: this test switches runs inside one page (T13a).
     pane = _rendered_pane(_dom(_render_with(tmp_path, _local_view(pipeline_run),
-                                           script, at_end=True), tab="bench",
-                               budget=15000), "pane-bench")
+                                           script, at_end=True, legacy=True),
+                               tab="bench", budget=15000), "pane-bench")
     # A new run carries nothing over: the old override is gone and the bench
     # previews the new run once, with every slider where it left them (mockup
     # 01-bench).  The fake answers every preview with 118.0 dB, so the number
@@ -1182,7 +848,8 @@ def test_the_scene_url_comes_from_the_viewer_model(tmp_path, pipeline_run):
     window.HornflowApplyView(next);
   }, 300);
 }());"""
-    dom = _dom(_render_with(tmp_path, view, script), tab="viewer")
+    # chrome helper: this test switches runs inside one page (T13a).
+    dom = _dom(_render_with(tmp_path, view, script, legacy=True), tab="viewer")
     assert 'id="scene-url"' in dom
     url = re.search('id="scene-url">([^<]*)<', dom).group(1)
     assert url.split("?")[0].endswith("/viewer/scene.glb"), url

@@ -7,3 +7,9 @@ pytest>=8,<10
 pytest-xdist>=3
 pytest-split>=0.9
 hypothesis>=6
+# The rendered-DOM tests drive one Chromium per module through Playwright (T13a):
+# `python -m playwright install chromium` once per machine, and CI's install step
+# does the same with --with-deps.  Pinned together: the driver and the browser build
+# move in lockstep.
+playwright==1.65.3
+pytest-playwright==0.10.0

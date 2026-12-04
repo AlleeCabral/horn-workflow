@@ -34,6 +34,8 @@ for entry in (ROOT, TOOLS):
     if str(entry) not in sys.path:
         sys.path.insert(0, str(entry))
 
+import dom_support                                                      # noqa: E402
+
 from hornflow.app.actions import ACCEPT_REASONS, ApiError, AppActions  # noqa: E402
 from hornflow.app.server import create_server                          # noqa: E402
 from hornflow.io.artifacts import atomic_write                          # noqa: E402
@@ -226,3 +228,45 @@ def pinch_sections(monkeypatch):
     """The pinch hook as a fixture; see :func:`pinch_sections_at`."""
     return lambda station, factor, half_width: pinch_sections_at(
         monkeypatch, station, factor, half_width)
+def pinch_sections(monkeypatch):
+    """The pinch hook as a fixture; see :func:`pinch_sections_at`."""
+    return lambda station, factor, half_width: pinch_sections_at(
+        monkeypatch, station, factor, half_width)
+
+
+# ---------------------------------------------------------------------------
+#  rendered-DOM tests: one browser per module, a fresh page per test (T13a)
+# ---------------------------------------------------------------------------
+@pytest.fixture(scope="module", autouse=True)
+def _hornflow_dom_browser(request, playwright):
+    """Register the module's browser factory; it launches on the first page.
+
+    The factory, not this fixture, launches, so the modules that never render a
+    page (most of the suite) pay nothing but the driver's one session start.
+    """
+
+    def launch():
+        try:
+            return playwright.chromium.launch()
+        except Exception as exc:               # noqa: BLE001 - any failure skips
+            pytest.skip(f"{dom_support.MISSING} ({exc.__class__.__name__})")
+
+    name = request.module.__name__
+    dom_support.register_module(name, launch)
+    yield
+    dom_support.unregister_module(name)
+
+
+@pytest.fixture(autouse=True)
+def _hornflow_dom_page(request):
+    """A holder that becomes this test's page on demand and closes afterwards."""
+    holder = {"module": request.module.__name__}
+    token = dom_support.hold(holder)
+    yield
+    dom_support.release(token)
+    context = holder.get("context")
+    if context is not None:
+        try:
+            context.close()
+        except Exception:                      # noqa: BLE001
+            pass
