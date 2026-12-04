@@ -118,11 +118,16 @@ def new_tests(root: Path, base: str) -> tuple[list[str], list[str]]:
 
 
 def production(root: Path, base: str) -> list[str]:
-    """Everything the tests can observe: code, scripts, and the hooks."""
+    """Everything the tests can observe: code, scripts, and the hooks.
+
+    A hook and `tools/task` carry no suffix, so a rule keyed on the extension alone
+    leaves them at the branch's version and their tests pass with the change undone
+    (HORN-205).
+    """
     return [name for name in changed(root, base)
             if not name.startswith("tests/")
             and (name.endswith(CODE) or name.startswith(".githooks/")
-                 or name == "tools/task")]
+                 or name.startswith(".clinerules/hooks/") or name == "tools/task")]
 
 
 def revert(root: Path, base: str, files: list[str]) -> Path:
