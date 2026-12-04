@@ -21,6 +21,7 @@ import numpy as np
 from .base import FoldCandidate
 from .bends import RISK_GENTLE_RATIO, RISK_ORDER, RISK_TIGHT_RATIO, hydraulic_radius
 from .evaluate import build_fold_candidate
+from .side_view import outside_size_text
 
 EVALUATED = "ANALYTICAL_ESTIMATE"
 
@@ -121,7 +122,11 @@ def report_from_candidate(candidate: FoldCandidate, limits: dict | None = None) 
                   "band)"),
          "verdict": "ok" if worst == "low" else "warn"},
         {"key": "outside_size", "label": "Outside size",
-         "text": f"{box[0]:.2f} x {box[1]:.2f} x {box[2]:.2f} m", "verdict": "ok"},
+         # the same string the drawing's caption prints, from one formatter: the
+         # tab cannot show two outside sizes (HORN-188)
+         "text": (outside_size_text(box)
+                  or f"{box[0]:.2f} x {box[1]:.2f} x {box[2]:.2f} m"),
+         "verdict": "ok"},
         {"key": "panels", "label": "Plywood panels",
          "text": f"{panel_count} - about {mass_kg:.0f} kg", "verdict": "ok"},
     ]
