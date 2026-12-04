@@ -170,7 +170,7 @@ def page_url(ref, tab: str = "workflow") -> str:
 
 
 def dom(ref, tab: str = "workflow", budget: int = 4000,
-        width: int | None = None) -> str:
+        width: int | None = None, height: int | None = None) -> str:
     """The DOM of the page this test rendered, read on the tab it asks for.
 
     ``budget`` above the default says the page has longer to settle; see
@@ -178,7 +178,8 @@ def dom(ref, tab: str = "workflow", budget: int = 4000,
     """
     if getattr(ref, "legacy", False):
         return _chrome_dom(page_url(legacy_page(ref), tab), budget)
-    return dump(page_url(ref, tab), budget=budget, width=width, page_ref=ref)
+    return dump(page_url(ref, tab), budget=budget, width=width, height=height,
+                page_ref=ref)
 
 
 def _chrome_dom(url, budget=4000, width=None) -> str:
@@ -265,7 +266,7 @@ def _prepare(page, page_ref) -> None:
 
 
 def dump(url: str, budget: int = 4000, width: int | None = None,
-         page_ref=None) -> str:
+         height: int | None = None, page_ref=None) -> str:
     """The page's DOM after it loaded, from a page this test owns.
 
     ``budget`` used to be chrome's virtual-time allowance.  A probe script that
@@ -276,7 +277,10 @@ def dump(url: str, budget: int = 4000, width: int | None = None,
     if page_ref is not None:
         _prepare(page, page_ref)
     if width:
-        page.set_viewport_size({"width": int(width), "height": 2000})
+        # The window's width and height are the state a layout test reads; 2000 px is
+        # the tall default a DOM dump has always used, and a test that cares about a
+        # real window height (the Viewer at 900 px, HORN-188) passes its own.
+        page.set_viewport_size({"width": int(width), "height": int(height or 2000)})
     # domcontentloaded, not load: a page whose scene fetch is refused on file://
     # never finishes loading, and the DOM is what these tests read anyway.  The
     # ceiling is generous on purpose: the page is a local file and answers in well

@@ -25,6 +25,37 @@ DRIVER_DEPTH_M = 0.12
 DRIVER_FACE = 1.10
 
 
+def bend_label(index: int, angle_deg: float, radius_m: float) -> str:
+    """One bend's label, from the values the editor's sliders show (HORN-188).
+
+    The label and the slider are the same numbers by construction: the editor's own
+    row is what both read, formatted the same way, so a rounding or a sign cannot
+    disagree between the drawing and the panel.
+    """
+    return "Bend %d · %.0f deg · R %.2f m" % (int(index), float(angle_deg),
+                                              float(radius_m))
+
+
+def outside_size_text(outside) -> str:
+    """The run's outside size, one string for the drawing, the caption and the checks."""
+    values = [float(value) for value in (outside or ())]
+    if len(values) != 3 or not all(values):
+        return ""
+    return "%.2f x %.2f x %.2f m outside the walls" % tuple(values)
+
+
+def drawing_size_text(width_m: float, height_m: float) -> str:
+    """The box this drawing spans, named as inside the walls."""
+    return "%.2f x %.2f m inside the walls" % (float(width_m), float(height_m))
+
+
+def size_caption(outside, width_m: float, height_m: float) -> str:
+    """Both sizes on one line, each labelled: outside the walls, and the drawing's box."""
+    outer = outside_size_text(outside)
+    inner = drawing_size_text(width_m, height_m)
+    return "%s, %s" % (outer, inner) if outer else inner
+
+
 def _pairs(array) -> list:
     return [[round(float(p[0]), 6), round(float(p[1]), 6)] for p in array]
 
@@ -79,11 +110,12 @@ def _drawing(centre, tangents, heights, bends_in, packaging, mouth_size) -> dict
     low, high = all_points.min(axis=0), all_points.max(axis=0)
     s = _cumulative(centre)
 
-    # The channel: one cell per station pair.  Filled in one colour the page draws
-    # their union, which has no hook; where the half height passes the bend radius
-    # the cells overlap and the duct pinches, which is what the body does.
-    cells = [_pairs([left[i], left[i + 1], right[i + 1], right[i]])
-             for i in range(len(centre) - 1)]
+    # The channel is the band between the two walls, as the mockup draws it: one
+    # polygon that runs along the outer wall and back along the inner one, filled
+    # even-odd so the space the duct does not occupy stays open.  Where the inner
+    # wall passes the bend radius the band crosses itself and the fill closes at
+    # the pinch, which is what the body does (HORN-188).
+    band = _pairs(left + list(reversed(right)))
 
     # The bends: the arc the body turns through, the handle's point and the label's
     # own numbers, so the page formats nothing but what it is given.  The station
@@ -115,9 +147,9 @@ def _drawing(centre, tangents, heights, bends_in, packaging, mouth_size) -> dict
                       "radius_m": round(float(row["radius_m"]), 3),
                       "arc": arc,
                       "handle": arc[len(arc) // 2],
-                      "label": ("Bend %d · %.0f deg · R %.2f m"
-                                % (int(row["index"]), float(row["angle_deg"]),
-                                   float(row["radius_m"]))),
+                      "label": (bend_label(int(row["index"]),
+                                           float(row["angle_deg"]),
+                                           float(row["radius_m"]))),
                       # radius minus the widest in-plane half height inside the
                       # bend: negative means the walls cross and the duct pinches
                       "inner_margin_m": round(margin, 6)})
@@ -129,24 +161,19 @@ def _drawing(centre, tangents, heights, bends_in, packaging, mouth_size) -> dict
             pinch = {"bend": row["index"], "margin_m": row["inner_margin_m"],
                      "mm": round(-row["inner_margin_m"] * 1e3, 0)}
 
-    # The outside size and the box the drawing measures, labelled apart: they are
-    # not the same number (the wall thickness and the out-of-plane width are in one
-    # and not the other), and the tab says which is which.
+    # Two sizes, named by which side of the walls they measure: the run's outside
+    # size (what the checks judge) and the box this drawing spans.  Both strings
+    # come from the formatters below, and the checks row uses the same one, so the
+    # tab cannot print two different outside sizes (HORN-188).
     packing = packaging or {}
     outside = [float(packing.get(key, 0.0))
                for key in ("bbox_w_m", "bbox_h_m", "bbox_d_m")]
     drawing_w, drawing_h = float(high[0] - low[0]), float(high[1] - low[1])
     size = {"drawing": [round(drawing_w, 3), round(drawing_h, 3)],
             "outside": [round(value, 3) for value in outside],
-            "drawing_text": "%.2f x %.2f m in the drawing" % (drawing_w, drawing_h),
-            "outside_text": ("%.2f x %.2f x %.2f m overall" % tuple(outside)
-                             if all(outside) else ""),
-            # One line, both numbers, each labelled: the outside size the checks
-            # judge and the smaller box this drawing measures (HORN-188).
-            "caption": (("%.2f x %.2f x %.2f m overall, %.2f x %.2f m in the drawing"
-                         % (tuple(outside) + (drawing_w, drawing_h)))
-                        if all(outside) else
-                        "%.2f x %.2f m in the drawing" % (drawing_w, drawing_h))}
+            "drawing_text": drawing_size_text(drawing_w, drawing_h),
+            "outside_text": outside_size_text(outside),
+            "caption": size_caption(outside, drawing_w, drawing_h)}
 
     # The mouth carries its own size, from the last section the fold built.
     mouth = {"at": _pairs(centre[-1:] + tangents[-1:] * 0.04)[0],
@@ -160,7 +187,8 @@ def _drawing(centre, tangents, heights, bends_in, packaging, mouth_size) -> dict
 
     return {"centreline": _pairs(centre),
             "outline": _pairs(outline),
-            "channel": cells,
+            "channel": band,
+            "inner": _pairs(list(reversed(right))),
             "outer": _pairs(left),
             "bends": bends,
             "pinch": pinch,
