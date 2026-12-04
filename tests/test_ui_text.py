@@ -150,7 +150,13 @@ def test_the_bend_line_is_plain_words_and_one_wording_for_the_check(pipeline_run
     assert "only the 3-D check can say what it costs" in reason
 
     assert view["bend"]["run_3d"]["label"] == "Run the 3-D check"
-    everything = json.dumps(view)
+    # the wording, wherever the tab prints it (the model's own list of forbidden
+    # words is data, not screen text, so it is not what this reads)
+    printed = [view["acoustics"]["reason"], view["bend"]["run_3d"]["label"],
+               view["bend"]["run_3d"]["expected"], view["bend"]["run_3d"]["why"]]
+    printed += [region["produces"] for region in view["sound"]["regions"]]
+    printed += [region["empty"] for region in view["sound"]["regions"]]
+    everything = " ".join(printed)
     assert "headless" not in everything
     assert "Run 3-D" not in everything
     assert "3-D stage" not in everything
