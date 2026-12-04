@@ -680,16 +680,38 @@ def ensure_worktree(here: Path, branch: str) -> Path:
     return path
 
 
-def rebase_onto_main(here: Path, pr: dict) -> None:
+def conflicted_files(where: Path) -> list[str]:
+    """The files a stopped rebase could not merge, in the order git lists them."""
+    out = git("diff", "--name-only", "--diff-filter=U", cwd=where)
+    return [line.strip() for line in out.stdout.splitlines() if line.strip()]
+
+
+def rebase_onto_main(here: Path, pr: dict, base_tip: str | None = None) -> None:
+    """Move a stacked branch onto main, replaying only its own commits.
+
+    The cut is the base branch's tip as it was before that base merged.  The
+    branch may be gone by now (a squash merge with delete-on-merge removes it,
+    and `land` removes the local one), so the tip the pull request reported is
+    the fallback: without it the rebase would replay the base's commits again,
+    which is exactly the conflict a two-deep stack hits after the bottom lands.
+    """
     branch, base = pr["headRefName"], pr["baseRefName"]
     where = ensure_worktree(here, branch)
     upstream = f"origin/{base}"
     if git("rev-parse", "--verify", "--quiet", upstream, cwd=here).returncode != 0:
         upstream = base
+    if git("rev-parse", "--verify", "--quiet", upstream, cwd=here).returncode != 0:
+        if not base_tip:
+            refuse(f"land: {branch} is stacked on {base}, which no longer exists; "
+                   "rebase it by hand and re-run")
+        upstream = base_tip
     rebased = git("rebase", "--onto", "origin/main", upstream, branch, cwd=where)
     if rebased.returncode != 0:
+        files = conflicted_files(where)
         git("rebase", "--abort", cwd=where)
-        refuse(f"land: rebasing {branch} onto main failed: {rebased.stderr.strip()[:300]}")
+        names = ", ".join(files) if files else "(git named no file)"
+        refuse(f"land: rebasing {branch} onto main conflicts in: {names}. "
+               "Resolve it in its worktree and re-run the same command.")
     pushed = git("push", "--force-with-lease", "origin", branch, cwd=where)
     if pushed.returncode != 0:
         refuse(f"land: pushing {branch} failed: "
@@ -805,11 +827,16 @@ def cmd_land(args: list[str]) -> int:
                 refuse(f"land: PR #{pr['number']} has {', '.join(failed)} failed; "
                        "fix it before the batch lands")
         say("land: every pending PR has test and proof green in CI")
+    # Every branch's tip as the server reports it, taken before anything merges:
+    # after its pull request lands the branch can be gone, and a stacked rebase
+    # still needs the point where the stack forked (T15).
+    tips = {pr["headRefName"]: pr.get("headRefOid")
+            for pr in prs if pr.get("headRefOid")}
     for pr in bottom_up(prs):
         number = str(pr["number"])
         if pr.get("state") != "MERGED":
             if pr["baseRefName"] != "main":
-                rebase_onto_main(here, pr)
+                rebase_onto_main(here, pr, tips.get(pr["baseRefName"]))
             armed = gh("pr", "merge", number, "--auto", "--squash")
             if armed.returncode != 0:
                 detail = (armed.stderr or armed.stdout).strip()
