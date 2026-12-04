@@ -201,6 +201,47 @@
 
   // Every card is a region the model names; a region the run does not carry says
   // so, and says what produces it. The page writes no sentence of its own (T6).
+  // The 3-D check runs on GitHub with the owner's own gh login: the app holds no
+  // token, and a machine without that login is shown the exact command instead
+  // (owner decision, T16).
+  function checkCard() {
+    var box = el('section', { class: 'card', 'data-sound-check': 'true' }, [
+      el('div', { class: 'card-head' }, [
+        el('h2', { class: 'card-title', text: 'The 3-D check' })])
+    ]);
+    var button = el('button', { class: 'btn', type: 'button',
+                                text: 'Run the 3-D check' });
+    var out = el('p', { class: 'note muted', 'data-check3d': 'state',
+                        text: 'Nothing started yet.' });
+    function show(data) {
+      var run = (data || {}).run || null;
+      while (out.firstChild) { out.removeChild(out.firstChild); }
+      if (run && run.url) {
+        out.appendChild(document.createTextNode(
+          'Run ' + run.databaseId + ': ' + ((data || {}).state || run.status) + ' '));
+        out.appendChild(el('a', { href: run.url, text: 'open the run' }));
+        return;
+      }
+      out.textContent = ((data || {}).message || '') +
+                        ((data || {}).command ? ' ' + data.command : '');
+    }
+    button.addEventListener('click', function () {
+      if (!window.confirm('Start the 3-D check in CI?')) { return; }
+      out.textContent = 'Starting the 3-D check...';
+      fetch('/api/check3d', { method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ case: 'mouth-ground' }) })
+        .then(function (response) { return response.json(); })
+        .then(show)
+        .catch(function (err) {
+          out.textContent = 'The check did not start: ' + err.message;
+        });
+    });
+    box.appendChild(button);
+    box.appendChild(out);
+    return box;
+  }
+
   function render(pane, view) {
     if (!pane) { return; }
     while (pane.firstChild) { pane.removeChild(pane.firstChild); }
@@ -228,6 +269,7 @@
       grid.appendChild(el('section', { class: 'card' }, [
         el('p', { class: 'note muted', text: 'This page carries no Sound regions.' })]));
     }
+    if (view.host === 'local') { grid.appendChild(checkCard()); }
     pane.appendChild(grid);
   }
 

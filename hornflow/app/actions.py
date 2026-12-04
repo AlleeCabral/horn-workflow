@@ -19,6 +19,8 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import json
+import shutil
+import subprocess
 import threading
 from pathlib import Path
 
@@ -90,6 +92,11 @@ class _StateUnreadable(Exception):
     Absent means a first run; unreadable means a broken run.  Treating the two
     the same is how a corrupted run silently looked brand new (audit S2).
     """
+
+
+CHECK3D_CASE = "mouth-ground"
+CHECK3D_CASES = ("mouth-ground",)
+CHECK3D_WORKFLOW = "bem.yml"
 
 
 class AppActions:
@@ -929,6 +936,72 @@ class AppActions:
         entry = update_state(run_dir / "state.json", apply)
         self._refresh_outputs(run_dir)
         return {"ok": True, "decision": entry, "view": self.view()}
+
+    # --------------------------------------------------- the 3-D check on GitHub
+    def check3d_command(self, case: str = CHECK3D_CASE) -> str:
+        """The exact command a reader runs by hand when gh is not usable here."""
+        return "tools/task remote " + case
+
+    def _gh(self, *args: str):
+        return subprocess.run(["gh", *args], capture_output=True, text=True,
+                              timeout=120, check=False)
+
+    def _recent_check3d(self):
+        """The last 3-D check run, from gh itself: no state is kept here."""
+        done = self._gh("run", "list", "--workflow", CHECK3D_WORKFLOW, "--limit", "1",
+                        "--json", "databaseId,status,conclusion,url")
+        if done.returncode != 0:
+            return None
+        try:
+            rows = json.loads(done.stdout or "[]")
+        except ValueError:
+            return None
+        return rows[0] if rows else None
+
+    def check3d_state(self) -> dict:
+        """The last 3-D check: its link and its state, or the command to run."""
+        command = self.check3d_command()
+        if shutil.which("gh") is None:
+            return {"state": "unavailable", "run": None, "command": command}
+        run = self._recent_check3d()
+        if not run:
+            return {"state": "none", "run": None, "command": command}
+        return {"state": str(run.get("status") or "unknown"), "run": run,
+                "command": command}
+
+    def start_check3d(self, case=None) -> dict:
+        """Start the 3-D check on GitHub with the owner's own gh login.
+
+        The app holds no credential.  It uses the `gh` the owner is already
+        logged in with; when that is missing or logged out, it starts nothing and
+        returns the exact command instead (owner decision, T16).
+        """
+        case = str(case or CHECK3D_CASE)
+        if case not in CHECK3D_CASES:
+            raise ApiError("unknown_case", "no such 3-D case: " + case)
+        command = self.check3d_command(case)
+        if shutil.which("gh") is None:
+            return {"started": False, "state": "unavailable", "run": None,
+                    "command": command,
+                    "message": "gh is not installed here, so run this by hand:"}
+        if self._gh("auth", "status").returncode != 0:
+            return {"started": False, "state": "login_required", "run": None,
+                    "command": command,
+                    "message": "gh is not logged in here, so run this by hand:"}
+        busy = self._recent_check3d()
+        if busy and str(busy.get("status")) != "completed":
+            return {"started": False, "state": "busy", "run": busy,
+                    "command": command,
+                    "message": "another 3-D check is still running."}
+        done = self._gh("workflow", "run", CHECK3D_WORKFLOW, "-f", "case=" + case,
+                        "--ref", "main")
+        if done.returncode != 0:
+            raise ApiError("dispatch_failed",
+                           (done.stderr or done.stdout).strip()[:300], status=502)
+        run = self._recent_check3d()
+        return {"started": True, "state": str((run or {}).get("status") or "queued"),
+                "run": run, "command": command, "case": case,
+                "message": "the 3-D check is running in CI."}
 
     def _refresh_outputs(self, run_dir) -> dict:
         """Rebuild the view and the report after a write that changed state (S10, S12).

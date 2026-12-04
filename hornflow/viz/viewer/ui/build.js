@@ -371,15 +371,22 @@
       }
       main.appendChild(note);
     }
-    if (p.build.side) { main.appendChild(sideCard(p.build)); }
-    if (p.build.cut_sheets) { main.appendChild(cutSheetsCard(p.build, main)); }
-    var decision = mouthDecisionCard(view, pane);
-    if (decision) { main.appendChild(decision); }
-    var check = mouthCheckCard(p);
-    if (check) { main.appendChild(check); }
-    main.appendChild(notesCard(p));
-    var aside = el('aside', { class: 'build-aside' }, [asideCard(p.build)]);
-    pane.appendChild(el('div', { class: 'build-layout' }, [main, aside]));
+    // The 05b content keeps its order and its words, grouped under the three
+    // headings the owner named: Choose, then See, then Make (T16).
+    function group(title, cards) {
+      var kids = cards.filter(Boolean);
+      if (!kids.length) { return null; }
+      return el('section', { class: 'build-group' }, [
+        el('h2', { class: 'build-heading', text: title })].concat(kids));
+    }
+    var choose = group('Choose', [mouthDecisionCard(view, pane), mouthCheckCard(p)]);
+    var see = group('See', [p.build.side ? sideCard(p.build) : null,
+                            p.build.cut_sheets ? cutSheetsCard(p.build, main) : null]);
+    var make = group('Make', [asideCard(p.build), notesCard(p)]);
+    if (choose) { main.appendChild(choose); }
+    if (see) { main.appendChild(see); }
+    if (make) { main.appendChild(make); }
+    pane.appendChild(el('div', { class: 'build-layout' }, [main]));
   }
 
   window.HornflowBuild = { render: render };
