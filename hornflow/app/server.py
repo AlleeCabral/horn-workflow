@@ -186,6 +186,11 @@ class _Handler(BaseHTTPRequestHandler):
             "code": "internal",
             "message": "the server hit an internal error; see the server log"}}, 500)
 
+    def _is_loopback(self) -> bool:
+        """True when this request came from the machine serving the page."""
+        peer = getattr(self, "client_address", None) or ("", 0)
+        return str(peer[0] or "").split("%")[0] in ("127.0.0.1", "::1")
+
     def _handle_get(self, path: str, query: dict | None = None):
         query = query or {}
         if path == "/api/health":
@@ -205,6 +210,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(self.actions.progress())
         if path == "/api/definitions":
             return self._json({"definitions": self.actions.brief.definitions()})
+        if path == "/api/check3d":
+            return self._json(self.actions.check3d_state())
         if path == "/api/runs":
             return self._json({"runs": self.actions.runs(),
                                "current": (self.actions.run_dir.name
@@ -291,6 +298,14 @@ class _Handler(BaseHTTPRequestHandler):
                                         reason=body.get("reason"),
                                         note=body.get("note", ""),
                                         actor=body.get("actor"))
+        elif path == "/api/check3d":
+            # The 3-D check runs on GitHub with the owner's own gh login.  It
+            # starts only from this machine: a page reachable from anywhere must
+            # not be able to spend the owner's CI minutes (owner decision, T16).
+            if not self._is_loopback():
+                raise ApiError("local_only",
+                               "the 3-D check starts only on 127.0.0.1", status=403)
+            out = self.actions.start_check3d(case=body.get("case"))
         elif path == "/api/select":
             out = dict(self.actions.select_run(body.get("run_id")))
             out["view"] = self.actions.view()
