@@ -34,7 +34,14 @@ fi
 export PATH
 
 has_browser() {
-    command -v google-chrome >/dev/null 2>&1 || command -v chromium >/dev/null 2>&1
+    # The rendered-DOM tests drive Playwright's chromium (T13a).  Ask Playwright
+    # itself: the browser it launches is the one the tests get, wherever it lives.
+    "$PY" - <<'PY' >/dev/null 2>&1
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as p:
+    p.chromium.launch().close()
+PY
 }
 
 if [ ! -x .venv/bin/python3 ] && [ -z "${HORNFLOW_PYTHON:-}" ]; then
@@ -58,12 +65,13 @@ esac
 
 if [ "$mode" = full ] && ! has_browser; then
     if [ "${HORNFLOW_ALLOW_NO_BROWSER:-}" = "1" ]; then
-        echo "check: no google-chrome or chromium; the DOM tests will skip " \
+        echo "check: playwright's chromium does not launch; the DOM tests will skip " \
              "(HORNFLOW_ALLOW_NO_BROWSER=1)" >&2
     else
-        echo "check: google-chrome and chromium are both missing from PATH, so the" >&2
-        echo "check: 47 rendered-DOM tests would skip and a green run would not be" >&2
-        echo "check: green. Install one, or accept the skip with:" >&2
+        echo "check: playwright's chromium does not launch, so the rendered-DOM" >&2
+        echo "check: tests would skip and a green run would not be green. Install it:" >&2
+        echo "check:     .venv/bin/python3 -m playwright install chromium" >&2
+        echo "check: or accept the skip with:" >&2
         echo "check:     HORNFLOW_ALLOW_NO_BROWSER=1 tools/check.sh" >&2
         exit 1
     fi

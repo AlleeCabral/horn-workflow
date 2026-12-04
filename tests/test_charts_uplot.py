@@ -16,7 +16,6 @@ import json
 import re
 import sys
 from pathlib import Path
-from urllib.parse import quote
 
 import pytest
 
@@ -25,7 +24,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from hornflow.app import view as V                                          # noqa: E402
-from test_workflow_ui import _dump_dom, _render, _skip_without_browser      # noqa: E402
+from dom_support import (dom as _dom, render as _render,                    # noqa: E402
+                         skip_unless_available as _skip_without_browser)
 
 UI = ROOT / "hornflow" / "viz" / "viewer" / "ui"
 SHELL = ROOT / "hornflow" / "viz" / "viewer" / "index.html"
@@ -57,8 +57,7 @@ def _bench_view(pipeline_run):
 
 
 def _page(tmp_path, view, tab="bench"):
-    return _dump_dom("file://" + quote(str(_render(tmp_path, view))) + "?tab=" + tab,
-                     budget=8000, width=1280)
+    return _dom(_render(view), tab=tab, budget=8000, width=1280)
 
 
 def test_the_level_chart_puts_the_largest_value_above_the_smallest(

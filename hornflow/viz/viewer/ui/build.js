@@ -339,6 +339,21 @@
     return box;
   }
 
+  function notesCard(p) {
+    // The two notes the model owns: the corner rule the sheets keep and what is
+    // estimated rather than measured.  Both used to be data with no reader.
+    var box = el('div', { class: 'build-notes', 'data-portable-notes': 'true' }, []);
+    if (p.corners_note) {
+      box.appendChild(el('p', { class: 'note muted', 'data-corners-note': 'true',
+                                text: p.corners_note }));
+    }
+    if (p.evidence_note) {
+      box.appendChild(el('p', { class: 'note muted', 'data-evidence-note': 'true',
+                                text: p.evidence_note }));
+    }
+    return box;
+  }
+
   function render(pane, view) {
     if (!pane) { return; }
     while (pane.firstChild) { pane.removeChild(pane.firstChild); }
@@ -362,6 +377,7 @@
     if (decision) { main.appendChild(decision); }
     var check = mouthCheckCard(p);
     if (check) { main.appendChild(check); }
+    main.appendChild(notesCard(p));
     var aside = el('aside', { class: 'build-aside' }, [asideCard(p.build)]);
     pane.appendChild(el('div', { class: 'build-layout' }, [main, aside]));
   }

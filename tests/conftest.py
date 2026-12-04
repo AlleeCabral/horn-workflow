@@ -228,10 +228,6 @@ def pinch_sections(monkeypatch):
     """The pinch hook as a fixture; see :func:`pinch_sections_at`."""
     return lambda station, factor, half_width: pinch_sections_at(
         monkeypatch, station, factor, half_width)
-def pinch_sections(monkeypatch):
-    """The pinch hook as a fixture; see :func:`pinch_sections_at`."""
-    return lambda station, factor, half_width: pinch_sections_at(
-        monkeypatch, station, factor, half_width)
 
 
 # ---------------------------------------------------------------------------

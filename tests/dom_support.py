@@ -6,22 +6,113 @@ more than the 300 s ``tools/task ship`` allows, so UI tasks had to be pushed by
 hand.  A real browser, driven by Playwright, keeps one browser process for the
 whole module and gives each test its own context and page.
 
-``tests/conftest.py`` owns the two autouse fixtures that wire this up; nothing
-else has to declare a fixture, so the call sites keep asking for a page's DOM the
-way they always did through ``tests/test_workflow_ui.py``'s helpers.
+This module is the one place those tests read: it is a support module, not a test
+module, so no test module imports another test module and a shard cannot take one
+without the other.  A test asks for a page with :func:`render` and then for its
+DOM with :func:`dom`; a page that is not this module's own (a live server, or the
+two run-switching pages chrome still draws) is read with :func:`dump`.
+
+``tests/conftest.py`` owns the two autouse fixtures that wire the browser up, so a
+test declares no fixture of its own.
 """
 
 from __future__ import annotations
 
 import contextvars
+import hashlib
 import json
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from urllib.parse import quote
 
 MISSING = ("the rendered-DOM tests need playwright's chromium: run "
            "`python -m playwright install chromium`")
+CHROME_MISSING = ("the two run-switching tests need chrome: install google-chrome "
+                  "or chromium")
+FIXED_NOW = "2026-10-03T00:00:00+00:00"
+EXAMPLE = Path(__file__).resolve().parents[1] / "params" / "horn_jbl_1200b.yaml"
 
 _CURRENT: contextvars.ContextVar = contextvars.ContextVar("hornflow_dom_page")
 _BROWSERS: dict = {}
 _LAUNCHERS: dict = {}
+
+
+# One page file per distinct view: building the fold again for every test was half
+# of the 195 s this harness used to take, and the browser reads one page per module.
+_PAGE: list = []
+_BUILT: dict = {}
+_WORKDIR = Path(tempfile.mkdtemp(prefix="horn-wfui-"))
+
+
+class PageRef:
+    """One module page plus the view (and script) this test wants on it.
+
+    The page is written once; a test's view reaches the running app through
+    ``window.HORNFLOW_VIEW`` and ``HornflowApplyView`` in a page of its own
+    (T13a), which is why no test writes a viewer folder any more.
+    """
+
+    __slots__ = ("path", "view", "script", "at_end", "legacy")
+
+    def __init__(self, path: Path, view=None, script: str | None = None,
+                 at_end: bool = False, legacy: bool = False) -> None:
+        self.path, self.view, self.script = path, view, script
+        self.at_end, self.legacy = at_end, legacy
+
+    def __str__(self) -> str:
+        return str(self.path)
+
+    def __fspath__(self) -> str:
+        return str(self.path)
+
+
+def candidate():
+    """The folded candidate the module page shows, built once."""
+    if "cand" not in _BUILT:
+        from hornflow import config, fold
+        from hornflow.architecture.front_loaded import build_master
+
+        params = config.load(EXAMPLE)
+        _, master = build_master(params, "folded_horn")
+        _BUILT["cand"] = fold.StraightFold().generate(master, {"wall_mm": 18.0})[0]
+    return _BUILT["cand"]
+
+
+def shared_page() -> Path:
+    """The module page every test renders in, written once.
+
+    viewer.html inside a folder called viewer: the scene URL is resolved from the
+    page's own path (sceneUrl, index.html).  The view baked in is the first run's;
+    a test that renders a view of its own puts that one on the page instead.
+    """
+    if not _PAGE:
+        from hornflow.app import first_run_view
+        from hornflow.viz import export as viz_export
+
+        out = viz_export.write_viewer(candidate(), _WORKDIR / "viewer",
+                                      app_view=first_run_view(now=FIXED_NOW),
+                                      title="workflow ui test")
+        _PAGE.append(Path(out["viewer"]))
+    return _PAGE[0]
+
+
+def render(view) -> PageRef:
+    """The module page, with this test's view applied in the browser."""
+    return PageRef(shared_page(), view=view)
+
+
+def render_with(view, script, at_end=False, legacy=False) -> PageRef:
+    """The module page plus this test's view and its probe script.
+
+    ``at_end`` scripts run after the page loaded, the way an end-of-body script
+    did; the others run before app.js, so a test can stub its calls.  ``legacy``
+    asks for a page of its own under chrome: two tests switch runs mid-page, which
+    the shared page cannot show (T13a).
+    """
+    return PageRef(shared_page(), view=view, script=script, at_end=at_end,
+                   legacy=legacy)
 
 
 def register_module(name: str, launcher) -> None:
@@ -37,6 +128,58 @@ def unregister_module(name: str) -> None:
             browser.close()
         except Exception:                      # a broken browser is not a test failure
             pass
+
+
+def legacy_page(ref) -> Path:
+    """A viewer folder of its own, the test's view baked and its script inside."""
+    from hornflow.viz import export as viz_export
+
+    key = hashlib.sha1(json.dumps([ref.view, ref.script, ref.at_end],
+                                  sort_keys=True, default=str).encode()).hexdigest()[:16]
+    page = _WORKDIR / "legacy" / key / "viewer" / "viewer.html"
+    if page.exists():
+        return page
+    out = viz_export.write_viewer(candidate(), page.parent, app_view=ref.view,
+                                  title="workflow ui test")
+    if ref.script:
+        text = page.read_text(encoding="utf-8")
+        marker = "</body>" if ref.at_end else "<script src=\"ui/app.js\"></script>"
+        run = "<script>" + chr(10) + ref.script + chr(10) + "</script>" + chr(10)
+        page.write_text(text.replace(marker, run + marker, 1), encoding="utf-8")
+    return Path(out["viewer"])
+
+
+def page_url(ref, tab: str = "workflow") -> str:
+    """The file URL a page reference is read at, on the tab the test asks for."""
+    return "file://" + quote(str(ref)) + "?tab=" + tab
+
+
+def dom(ref, tab: str = "workflow", budget: int = 4000,
+        width: int | None = None) -> str:
+    """The DOM of the page this test rendered, read on the tab it asks for.
+
+    ``budget`` above the default says the page has longer to settle; see
+    :func:`dump`.
+    """
+    if getattr(ref, "legacy", False):
+        return _chrome_dom(page_url(legacy_page(ref), tab), budget)
+    return dump(page_url(ref, tab), budget=budget, width=width, page_ref=ref)
+
+
+def _chrome_dom(url, budget=4000, width=None) -> str:
+    """chrome --dump-dom, kept for the two run-switching tests (T13a)."""
+    import pytest
+
+    chrome = shutil.which("google-chrome") or shutil.which("chromium")
+    if chrome is None:
+        pytest.skip(CHROME_MISSING)
+    args = [chrome, "--headless=new", "--disable-gpu", "--no-sandbox",
+            "--virtual-time-budget=%d" % budget]
+    if width:
+        args.append("--window-size=%d,2000" % width)
+    args += ["--dump-dom", url]
+    res = subprocess.run(args, capture_output=True, text=True, timeout=240)
+    return res.stdout
 
 
 def hold(holder: dict):
@@ -120,8 +263,11 @@ def dump(url: str, budget: int = 4000, width: int | None = None,
     if width:
         page.set_viewport_size({"width": int(width), "height": 2000})
     # domcontentloaded, not load: a page whose scene fetch is refused on file://
-    # never finishes loading, and the DOM is what these tests read anyway.
-    page.goto(url, wait_until="domcontentloaded", timeout=15000)
+    # never finishes loading, and the DOM is what these tests read anyway.  The
+    # ceiling is generous on purpose: the page is a local file and answers in well
+    # under a second, so 30 s is only reached by a machine that is swapping, where a
+    # laptop needed more than 15 s for the same static load (seen 2026-12-04).
+    page.goto(url, wait_until="domcontentloaded", timeout=30000)
     # Let the page settle.  A probe script or a preview fetch finishes after the
     # document is ready, and chrome's virtual time used to advance those timers for
     # us; a real page needs the wall clock.  ``budget`` above the default is how a

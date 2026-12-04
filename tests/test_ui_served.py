@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from test_workflow_ui import _chrome, _dump_dom, _skip_without_browser       # noqa: E402
+from dom_support import (dump, skip_unless_available as _skip_without_browser)  # noqa: E402
 
 PACKAGE = ROOT / "hornflow" / "viz" / "viewer"
 
@@ -150,7 +150,8 @@ def test_the_served_picker_shows_the_label_and_keeps_the_id_as_the_value(
     actions = _actions(project)
     server = live_server_factory(actions)
 
-    dom = _dump_dom(server.base + "/viewer/viewer.html?tab=bench", 8000, width=1280)
+    dom = dump(server.base + "/viewer/viewer.html?tab=bench", budget=8000,
+               width=1280)
 
     select = re.search(r'<select[^>]*id="run-picker"[^>]*>(.*?)</select>', dom, re.S)
     assert select is not None, "no run picker on the page"

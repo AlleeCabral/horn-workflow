@@ -3,9 +3,9 @@
 T1 (HORN-182) moved these blocks off the Results tab, which is gone: the ground,
 field and event regions are the Sound tab now.
 
-The browser smoke test reuses `tests/test_workflow_ui.py`'s `chrome --dump-dom`
-harness: no browser-automation library is added for one assertion about text
-that the view model already owns.
+The browser smoke test uses the shared harness in `tests/dom_support.py`: one
+browser per test module and a fresh page per test, the same way every other
+rendered-DOM test reads a page.
 
 Run:  python3 -m pytest tests/test_sound_ui.py -q
 """
@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from test_workflow_ui import _dom, _render, _skip_without_browser            # noqa: E402
+from dom_support import (dom as _dom, render as _render,                    # noqa: E402
+                         skip_unless_available as _skip_without_browser)
 
 from hornflow.app import view as V                                          # noqa: E402
 
@@ -91,7 +92,7 @@ def _view():
 def test_the_sound_tab_prints_the_ground_comparison_and_its_badge(tmp_path):
     """The section the page shows: both cases, the difference, the verdict."""
     _skip_without_browser()
-    dom = _dom(_render(tmp_path, _view()), tab="sound")
+    dom = _dom(_render(_view()), tab="sound")
     assert 'data-ground="comparison"' in dom
     assert "3-D BEM, not validated" in dom
     assert "Ground against free-standing (3-D BEM)" in dom
@@ -104,7 +105,7 @@ def test_the_sound_tab_prints_the_ground_comparison_and_its_badge(tmp_path):
 
 def test_a_run_without_the_comparison_draws_no_block(tmp_path):
     _skip_without_browser()
-    dom = _dom(_render(tmp_path, V.first_run_view(now=FIXED_NOW)), tab="sound")
+    dom = _dom(_render(V.first_run_view(now=FIXED_NOW)), tab="sound")
     assert 'data-ground="comparison"' not in dom
 
 
@@ -115,7 +116,7 @@ def test_every_3d_block_prints_its_drive_distance_and_placement(tmp_path):
     the distance chart's y label comes from the model too, not from the page.
     """
     _skip_without_browser()
-    dom = _dom(_render(tmp_path, _view()), tab="sound")
+    dom = _dom(_render(_view()), tab="sound")
     assert 'data-ground="conditions"' in dom
     assert "2.83 V drive" in dom and "1.00 m on the mouth axis" in dom
     assert 'data-field="conditions"' in dom
@@ -129,7 +130,7 @@ def test_every_3d_block_prints_its_drive_distance_and_placement(tmp_path):
 def test_the_sound_tab_prints_the_field_key_and_both_polars(tmp_path):
     """3.10: the key, the badge and two polar plots, all from `view.field`."""
     _skip_without_browser()
-    dom = _dom(_render(tmp_path, _view()), tab="sound")
+    dom = _dom(_render(_view()), tab="sound")
     assert 'data-field="map"' in dom
     assert 'data-field="legend"' in dom
     assert dom.count('class="heat-swatch ') >= 5
@@ -143,7 +144,7 @@ def test_the_sound_tab_prints_the_field_key_and_both_polars(tmp_path):
 def test_the_sound_tab_prints_the_sound_at_the_event(tmp_path):
     """3.11: the map from above, its floor, the two distance curves and the figures."""
     _skip_without_browser()
-    dom = _dom(_render(tmp_path, _view()), tab="sound")
+    dom = _dom(_render(_view()), tab="sound")
     assert 'data-event="sound"' in dom
     assert 'data-event="legend"' in dom
     assert 'data-event="map"' in dom
@@ -159,7 +160,7 @@ def test_the_sound_tab_prints_the_sound_at_the_event(tmp_path):
 def test_the_bench_prints_the_one_d_note(tmp_path):
     """The 1-D model check is printed beside the 1-D curves, never as a solver verdict."""
     _skip_without_browser()
-    dom = _dom(_render(tmp_path, _view()), tab="bench")
+    dom = _dom(_render(_view()), tab="bench")
     assert 'data-one-d="note"' in dom
     assert ("1-D model: within 3 dB of 3-D on the JBL example except 86 to 118 Hz, "
             "where it places the first dip about 5 to 7 percent high.") in dom
@@ -169,7 +170,7 @@ def test_a_region_without_data_says_not_run_yet_and_what_produces_it(tmp_path):
     """T6: the Sound tab's four regions, each with its empty state or its block."""
     _skip_without_browser()
     view = V.first_run_view(now="2026-10-03T00:00:00+00:00")
-    dom = _dom(_render(tmp_path, view), tab="sound")
+    dom = _dom(_render(view), tab="sound")
 
     for key in ("acoustics", "ground", "field", "event"):
         assert 'data-sound-region="%s"' % key in dom, key
