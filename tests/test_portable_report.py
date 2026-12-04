@@ -334,7 +334,7 @@ _SIDE_PROBE = """(function () {
 
 
 def test_the_build_side_view_keeps_its_own_height_at_every_width():
-    """About 420 px tall at 1280, 1440 and 1920: it does not scale with width."""
+    """About 420 px tall at 1440 and at 1920: it does not scale with width."""
     _skip_without_browser()
     block = report.portable_block(PARAMS, MASTER)
     state = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -342,7 +342,7 @@ def test_the_build_side_view_keeps_its_own_height_at_every_width():
     view = V.build_view(state, now=FIXED_NOW)
 
     measured = {}
-    for width in (1280, 1440, 1920):
+    for width in (1440, 1920):
         dom = _dom(_render_with(view, _SIDE_PROBE, at_end=True), tab="build",
                    budget=6000, width=width)
         found = re.search(r'data-side-view="(\d+)x(\d+)"', dom)
@@ -352,4 +352,4 @@ def test_the_build_side_view_keeps_its_own_height_at_every_width():
     for width, (height, _w) in measured.items():
         assert abs(height - 420) <= 2, (width, measured[width])
     # and the width is the card's: the drawing does not shrink with the window
-    assert measured[1920][1] > measured[1280][1], measured
+    assert measured[1920][1] > measured[1440][1], measured

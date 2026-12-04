@@ -263,35 +263,45 @@ def _internal_names(view) -> list:
     return names
 
 
-def _assert_tab_is_plain(shell_view, tab):
-    """One page on one tab: the header and that tab's own text carry no model name."""
+@pytest.fixture(scope="module")
+def plain_page(shell_view):
+    """The page the six per-tab sweeps share, read once.
+
+    The sweeps stay one test per tab so a failure names its own screen, but six
+    renders of the same page would cost more than the rest of this module put
+    together; every pane is on the page, so one read serves all six.
+    """
     _skip_without_browser()
-    dom = _page(shell_view, tab)
+    return _page(shell_view, "workflow")
+
+
+def _assert_tab_is_plain(dom, shell_view, tab):
+    """One tab of the shared page: its own text carries no model name."""
     header = re.search(r'<header id="header".*?</header>', dom, re.S).group(0)
     text = _visible_text(header) + " " + _visible_text(_section(dom, tab))
     for word in _internal_names(shell_view):
         assert word not in text, "internal name on the %s tab: %s" % (tab, word)
 
 
-def test_no_internal_name_on_the_bench_tab(shell_view):
-    _assert_tab_is_plain(shell_view, "bench")
+def test_no_internal_name_on_the_bench_tab(plain_page, shell_view):
+    _assert_tab_is_plain(plain_page, shell_view, "bench")
 
 
-def test_no_internal_name_on_the_viewer_tab(shell_view):
-    _assert_tab_is_plain(shell_view, "viewer")
+def test_no_internal_name_on_the_viewer_tab(plain_page, shell_view):
+    _assert_tab_is_plain(plain_page, shell_view, "viewer")
 
 
-def test_no_internal_name_on_the_workflow_tab(shell_view):
-    _assert_tab_is_plain(shell_view, "workflow")
+def test_no_internal_name_on_the_workflow_tab(plain_page, shell_view):
+    _assert_tab_is_plain(plain_page, shell_view, "workflow")
 
 
-def test_no_internal_name_on_the_diary_tab(shell_view):
-    _assert_tab_is_plain(shell_view, "diary")
+def test_no_internal_name_on_the_diary_tab(plain_page, shell_view):
+    _assert_tab_is_plain(plain_page, shell_view, "diary")
 
 
-def test_no_internal_name_on_the_build_tab(shell_view):
-    _assert_tab_is_plain(shell_view, "build")
+def test_no_internal_name_on_the_build_tab(plain_page, shell_view):
+    _assert_tab_is_plain(plain_page, shell_view, "build")
 
 
-def test_no_internal_name_on_the_sound_tab(shell_view):
-    _assert_tab_is_plain(shell_view, "sound")
+def test_no_internal_name_on_the_sound_tab(plain_page, shell_view):
+    _assert_tab_is_plain(plain_page, shell_view, "sound")
