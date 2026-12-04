@@ -347,18 +347,24 @@
   // a reader sees (T1b, HORN-190).
   function runChoices() {
     var run = view.run || {};
+    var choices = [];
     if ((view.runs || []).length) {
-      return view.runs.map(function (row) {
+      choices = view.runs.map(function (row) {
         return { id: row.run_id, label: row.label || row.run_id };
       });
+    } else {
+      var ids = (run.runs_available || []).slice();
+      ids.reverse();
+      choices = ids.map(function (id) {
+        return { id: id, label: (id === run.run_id && run.label) ? run.label : id };
+      });
     }
-    var ids = (run.runs_available || []).slice();
-    if (run.run_id && ids.indexOf(run.run_id) < 0) { ids.push(run.run_id); }
-    ids.reverse();
-    return ids.map(function (id) {
-      var label = (id === run.run_id && run.label) ? run.label : id;
-      return { id: id, label: label };
-    });
+    // The run on screen is always in the list, also when the host was started with
+    // --run-dir and the project's own runs do not include it (T16).
+    if (run.run_id && !choices.some(function (c) { return c.id === run.run_id; })) {
+      choices.unshift({ id: run.run_id, label: run.label || run.run_id });
+    }
+    return choices;
   }
 
   function buildRunPicker() {

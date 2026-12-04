@@ -1,0 +1,72 @@
+"""Every screen-text claim runs on a real run, not on a trimmed fixture.
+
+The reviewer's 1440 run on main showed GUI_REQUIRED and "u_fold fold" on Diary,
+which the trimmed fixture the shell tests carry never had.  This test builds the
+view from a pipeline run of the shipped example, so the text a person sees is the
+text that was measured (T16 follow-up, HORN-204).
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from html import unescape
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from hornflow.app import view as V                                   # noqa: E402
+from hornflow.io.state_store import load_state_file                  # noqa: E402
+from dom_support import (dom as _dom, render as _render,             # noqa: E402
+                         skip_unless_available as _skip_without_browser)
+
+TABS = ("bench", "viewer", "workflow", "diary", "build", "sound")
+INTERNAL = ("GUI_REQUIRED", "u_fold", "headless", "pending_external", "n/a dB",
+            "ONE_DIMENSIONAL_SIMULATION", "J_FOLD", "BEM_VALIDATED")
+
+
+def _real_view(run_dir, host="local"):
+    """The view a person would open: the run's own artifacts, no trimmed copy."""
+    state = load_state_file(Path(run_dir) / "state.json")
+    return V.build_view(state, run_dir=Path(run_dir), host=host,
+                        runs_available=[Path(run_dir).name])
+
+
+def _context(dom: str, word: str) -> str:
+    """The text around the first occurrence, so a failure names the spot."""
+    at = dom.find(word)
+    return "" if at < 0 else dom[max(0, at - 160):at + 80]
+
+
+def _visible_text(dom: str) -> str:
+    """What a reader reads: no scripts, no styles, no attributes."""
+    stripped = re.sub(r"<(script|style)\b.*?</\1>", " ", dom, flags=re.S | re.I)
+    return unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", stripped)))
+
+
+def test_the_diary_timeline_speaks_plain_words(project):
+    """The line the reviewer read on Diary: a plain design name, a plain badge."""
+    from hornflow.app.actions import AppActions
+
+    proj, run_id = project
+    app = AppActions(proj, base_definition=proj / "params" / "horn_jbl_1200b.yaml",
+                     run_dir=proj / "runs" / run_id)
+
+    row = app.diary()["timeline"][0]
+
+    assert "u_fold" not in row["label"] and "fold fold" not in row["label"]
+    for badge in row["badges"]:
+        for word in ("GUI_REQUIRED", "u_fold", "pending_external"):
+            assert word not in badge["text"], badge["text"]
+
+
+def test_no_internal_name_on_any_tab_of_a_real_run(pipeline_run):
+    _skip_without_browser()
+    page = _render(_real_view(pipeline_run, "static"))
+    for tab in TABS:
+        text = _visible_text(_dom(page, tab=tab, budget=6000, width=1440))
+        for word in INTERNAL:
+            assert word not in text, "%s on the %s tab of a real run: %s" % (
+                word, tab, _context(text, word))

@@ -686,12 +686,32 @@ def test_view_tables_match_state():
     assert tables["decisive_winner"] == "folded_horn"
     assert [r["decisive"] for r in rows] == [True, False]
     sens = tables["sensitivity"][0]
-    assert set(sens) == {"limit", "label", "unit", "stricter", "relaxed",
+    assert set(sens) == {"limit", "label", "unit", "digits", "stricter", "relaxed",
                          "delta_relaxed", "no_effect", "note"}
     assert sens["label"] == "Lowest frequency"          # T1: no key on screen
     assert "_" not in sens["label"]
     assert sens["stricter"] == 69.0 and sens["relaxed"] == 51.0
+    assert sens["unit"] == "Hz" and sens["digits"] == 0
     assert sens["no_effect"] is False and sens["note"] is None
+
+
+def test_the_mouth_area_lever_is_shown_in_m2():
+    """The lever that moved the mouth area prints areas, not the limit in Hz (T16)."""
+    st = _state()
+    st["sensitivity_runs"] = [{
+        "limit": "mouth_area", "unit": "Hz", "override": "target.fc",
+        "base": {"mouth_area_cm2": 15987.5},
+        "stricter": {"geometry_changed": {"mouth_area_cm2": 10656.1}},
+        "relaxed": {"geometry_changed": {"mouth_area_cm2": -6394.2}},
+        "delta_relaxed": {"spl_mean_db_delta": -0.2},
+    }]
+
+    row = V.build_view(st, now=FIXED_NOW)["tables"]["sensitivity"][0]
+
+    assert row["label"] == "Mouth area"
+    assert row["unit"] == "m2" and row["digits"] == 2
+    assert round(row["stricter"], 2) == 2.66
+    assert round(row["relaxed"], 2) == 0.96
 
 
 def test_the_tables_use_the_stored_decisive_winner():
