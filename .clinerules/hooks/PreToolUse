@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-import json, sys, pathlib
+import json, sys, pathlib, time
 d = json.load(sys.stdin)
+open("/tmp/hfl_hook.log", "a").write(time.strftime("%Y-%m-%d %H:%M:%S ") + str(d.get("preToolUse", {}).get("toolName")) + "\n")
 out = {"cancel": False}
 if d.get("hookName") == "PreToolUse" and (d.get("preToolUse") or {}).get("toolName") == "attempt_completion":
     root = pathlib.Path((d.get("workspaceRoots") or ["."])[0])
