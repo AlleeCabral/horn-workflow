@@ -119,3 +119,64 @@ def test_the_band_helpers_are_one_definition_everyone_calls():
     assert round(metrics.spl_at(f, spl, 100.0), 6) == 100.0
     # the class and the mouth module now answer with the same functions
     assert round(mouth_size.ripple_db(f, spl, 60.0, 200.0), 6) == 10.0
+
+
+def test_low_limit_is_the_lowest_frequency_within_the_tolerance():
+    """6.1: the card's "Low limit" is the band mean minus the tolerance."""
+    from hornflow.metrics import low_limit
+
+    f = [40.0, 50.0, 60.0, 100.0, 200.0]
+    spl = [70.0, 85.0, 95.0, 100.0, 95.0]
+
+    assert low_limit(f, spl, 60.0, 200.0) == 60.0
+    assert low_limit(f, spl, 60.0, 200.0, tolerance_db=1.0) == 100.0
+    assert low_limit([10.0, 20.0], [90.0], 60.0, 200.0) is None
+
+
+def test_band_dip_names_the_deepest_point_in_the_band():
+    """6.1: one notch, its level and its depth below the band mean."""
+    from hornflow.metrics import band_dip
+
+    f = [50.0, 60.0, 100.0, 200.0, 250.0]
+    spl = [80.0, 90.0, 78.0, 82.0, 70.0]
+
+    dip = band_dip(f, spl, 60.0, 200.0)
+
+    assert dip["dip_hz"] == 100.0
+    assert dip["dip_db"] == 78.0
+    assert round(dip["dip_depth_db"], 6) == round((90.0 + 78.0 + 82.0) / 3 - 78.0, 6)
+    assert band_dip(f, spl, 300.0, 400.0) == {"dip_hz": None, "dip_db": None,
+                                              "dip_depth_db": None}
+
+
+def test_the_mouth_card_reads_the_metrics_module():
+    """The summary the card prints is the metrics' own numbers, not a copy."""
+    from hornflow import metrics
+    from hornflow.manufacturing.portable import mouth_ground
+
+    f = [50.0, 60.0, 100.0, 200.0, 250.0]
+    spl = [80.0, 90.0, 78.0, 82.0, 70.0]
+
+    summary = mouth_ground.curve_summary(f, spl)
+
+    assert summary["mean_db"] == round(metrics.band_mean(f, spl, *mouth_ground.BAND_HZ), 2)
+    assert summary["ripple_db"] == round(metrics.band_ripple(f, spl, *mouth_ground.BAND_HZ), 2)
+    assert summary["low_limit_hz"] == metrics.low_limit(f, spl, *mouth_ground.BAND_HZ)
+    assert summary["dip_depth_db"] == round(
+        metrics.band_dip(f, spl, *mouth_ground.BAND_HZ)["dip_depth_db"], 2)
+
+
+def test_no_other_module_defines_a_band_metric():
+    """6.1: a second definition is how two screens drift apart."""
+    import re
+
+    names = ("band_mean", "band_ripple", "minus3db_cutoff", "spl_at",
+             "low_limit", "band_dip")
+    offenders = []
+    for path in (ROOT / "hornflow").rglob("*.py"):
+        if path.name == "metrics.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        offenders += ["%s: %s" % (path.relative_to(ROOT), name) for name in names
+                      if re.search(r"^def %s\b" % name, text, re.M)]
+    assert offenders == []
