@@ -163,3 +163,18 @@ def test_the_bench_prints_the_one_d_note(tmp_path):
     assert 'data-one-d="note"' in dom
     assert ("1-D model: within 3 dB of 3-D on the JBL example except 86 to 118 Hz, "
             "where it places the first dip about 5 to 7 percent high.") in dom
+
+
+def test_a_region_without_data_says_not_run_yet_and_what_produces_it(tmp_path):
+    """T6: the Sound tab's four regions, each with its empty state or its block."""
+    _skip_without_browser()
+    view = V.first_run_view(now="2026-10-03T00:00:00+00:00")
+    dom = _dom(_render(tmp_path, view), tab="sound")
+
+    for key in ("acoustics", "ground", "field", "event"):
+        assert 'data-sound-region="%s"' % key in dom, key
+    # this run carries no 3-D block: every one of them says so and what produces it
+    assert 'data-sound-empty="ground"' in dom
+    assert "Not run yet" in dom
+    assert "Run the headless 3-D" in dom
+    assert "The field from above" in dom

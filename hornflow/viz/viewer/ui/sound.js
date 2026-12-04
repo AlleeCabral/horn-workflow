@@ -199,22 +199,34 @@
     return el('p', { class: 'note muted', text: text || '' });
   }
 
+  // Every card is a region the model names; a region the run does not carry says
+  // so, and says what produces it. The page writes no sentence of its own (T6).
   function render(pane, view) {
     if (!pane) { return; }
     while (pane.firstChild) { pane.removeChild(pane.firstChild); }
     view = view || {};
+    var regions = (view.sound || {}).regions || [];
+    var makers = { acoustics: acousticsNote, ground: groundNote,
+                   field: fieldNote, event: eventNote };
     var grid = el('div', { class: 'card-grid', 'data-sound': 'regions' }, []);
-    var acoustics = acousticsNote(view);
-    if (acoustics) { grid.appendChild(el('section', { class: 'card' }, [acoustics])); }
-    var ground = groundNote(view);
-    if (ground) { grid.appendChild(el('section', { class: 'card' }, [ground])); }
-    var field = fieldNote(view);
-    if (field) { grid.appendChild(el('section', { class: 'card' }, [field])); }
-    var event = eventNote(view);
-    if (event) { grid.appendChild(el('section', { class: 'card' }, [event])); }
-    if (!grid.firstChild) {
-      grid.appendChild(el('section', { class: 'card' }, [note(
-        'Not run yet: a 3-D check writes the ground, field and event blocks here.')]));
+    regions.forEach(function (region) {
+      var box = el('section', { class: 'card', 'data-sound-region': region.key }, [
+        el('div', { class: 'card-head' }, [
+          el('h2', { class: 'card-title', text: region.title })])]);
+      var block = region.available ? makers[region.key](view) : null;
+      if (block) {
+        box.appendChild(block);
+      } else {
+        box.appendChild(el('p', { class: 'note muted',
+                                  'data-sound-empty': region.key,
+                                  text: region.empty }));
+        box.appendChild(el('p', { class: 'note muted', text: region.produces }));
+      }
+      grid.appendChild(box);
+    });
+    if (!regions.length) {
+      grid.appendChild(el('section', { class: 'card' }, [
+        el('p', { class: 'note muted', text: 'This page carries no Sound regions.' })]));
     }
     pane.appendChild(grid);
   }
