@@ -58,8 +58,18 @@ def _bench_view(pipeline_run):
     return V.build_view(state, run_dir=pipeline_run, host="local", now=FIXED_NOW)
 
 
+_PAGES: dict = {}
+
+
 def _page(tmp_path, view, tab="bench"):
-    return _dom(_render(view), tab=tab, budget=8000, width=1280)
+    """One rendered page per tab, shared by this module's tests.
+
+    A page costs seconds (the GLB parse and the layout), and these tests read the
+    same run's charts: the first render answers all of them.
+    """
+    if tab not in _PAGES:
+        _PAGES[tab] = _dom(_render(view), tab=tab, budget=8000, width=1280)
+    return _PAGES[tab]
 
 
 def test_the_level_chart_puts_the_largest_value_above_the_smallest(

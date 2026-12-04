@@ -37,6 +37,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from hornflow.app import view as V                                          # noqa: E402
 from dom_support import (dom as _dom, render as _render,                    # noqa: E402
+                         render_with as _render_with,
                          skip_unless_available as _skip_without_browser)
 
 UI = ROOT / "hornflow" / "viz" / "viewer" / "ui"
@@ -208,13 +209,32 @@ def test_the_run_picker_renders_newest_first_with_the_run_on_screen_selected(
     assert chosen == [shell_view["run"]["run_id"]]
 
 
-def test_no_tab_scrolls_sideways_at_1280(tmp_path, shell_view):
+_SWEEP_PROBE = """(function () {
+  var root = document.documentElement, out = [];
+  ['bench', 'viewer', 'workflow', 'diary', 'build', 'sound'].forEach(function (name) {
+    window.HornflowTabs.activate(name);
+    out.push(name + '=' + root.scrollWidth);
+  });
+  root.setAttribute('data-scroll-sweep', out.join(';'));
+}());"""
+
+
+def test_no_tab_scrolls_sideways_at_1280(shell_view):
+    """Six tabs, one page: each is activated in turn and the layout measured.
+
+    A page per tab cost six renders for the same answer; activating a tab is what
+    the reader does, and the width is read straight after it with no animation in
+    the way.
+    """
     _skip_without_browser()
-    for tab in PANE.values():
-        dom = _page(shell_view, tab)
-        found = re.search(r'<html[^>]*data-scroll-width="(\d+)"', dom)
-        assert found is not None, "the shell records no layout width (%s)" % tab
-        assert int(found.group(1)) <= 1280, (tab, found.group(1))
+    dom = _dom(_render_with(shell_view, _SWEEP_PROBE, at_end=True), tab="workflow",
+               budget=8000, width=1280)
+    found = re.search(r'data-scroll-sweep="([^"]*)"', dom)
+    assert found is not None, "the layout sweep did not run"
+    measured = dict(part.split("=", 1) for part in found.group(1).split(";") if part)
+    assert sorted(measured) == sorted(PANE.values()), measured
+    for tab, width in measured.items():
+        assert int(width) <= 1280, (tab, width)
 
 
 def _visible_text(dom: str) -> str:
