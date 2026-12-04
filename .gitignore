@@ -63,3 +63,6 @@ scratch/
 
 # the local app state (draft brief, frozen brief, generated definitions)
 .hornflow/
+
+# the queue runner's own log (tools/run_queue.sh)
+.superpowers/run_queue.log
