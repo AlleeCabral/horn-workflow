@@ -242,7 +242,8 @@ def _section(dom: str, name: str) -> str:
             depth, cursor = depth - 1, closed
 
 
-def test_no_tab_shows_an_internal_name(tmp_path, shell_view):
+def test_no_internal_name_reaches_the_screen_on_the_tabs_this_task_owns(
+        tmp_path, shell_view):
     """The list is the point: these words are the model's, not the reader's."""
     _skip_without_browser()
     internal = [
