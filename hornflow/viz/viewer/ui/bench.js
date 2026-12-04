@@ -134,9 +134,10 @@
       if (spec.kind === 'enum') {
         // an enum reads as itself: Number('exponential') used to print NaN
         readout.textContent = (value === null || value === undefined)
-          ? 'n/a' : String(value);
+          ? 'not set' : String(value);
       } else {
-        readout.textContent = fmt(value, 2);
+        readout.textContent = (value === null || value === undefined)
+          ? 'not set' : fmt(value, 2);
       }
     }
 
@@ -607,10 +608,9 @@
     var box = el('div', { class: 'bench' }, []);
     var controls = el('div', { class: 'bench-controls' });
     var rows = {};
+    // A slider whose value the run does not carry is still a control: it says
+    // "not set" and stays usable (T16).
     Object.keys(bench.sliders || {}).forEach(function (key) {
-      // A slider the run carries no value for is not drawn: an empty control
-      // that reads "n/a" is not a control (T16).
-      if (currentValue(key) === null || currentValue(key) === undefined) { return; }
       rows[key] = row(key, bench.sliders[key]);
       controls.appendChild(rows[key].node);
     });
