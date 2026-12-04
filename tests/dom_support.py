@@ -265,9 +265,11 @@ def dump(url: str, budget: int = 4000, width: int | None = None,
     # domcontentloaded, not load: a page whose scene fetch is refused on file://
     # never finishes loading, and the DOM is what these tests read anyway.  The
     # ceiling is generous on purpose: the page is a local file and answers in well
-    # under a second, so 30 s is only reached by a machine that is swapping, where a
-    # laptop needed more than 15 s for the same static load (seen 2026-12-04).
-    page.goto(url, wait_until="domcontentloaded", timeout=30000)
+    # under a second, so the wait is only reached by a machine that is swapping.  A
+    # CI shard that parses the embedded GLB on four browsers at once did reach 30 s
+    # twice on the Bench tab (2026-12-04), and a slow answer is worth more than a
+    # red check that only says "Page.goto".
+    page.goto(url, wait_until="domcontentloaded", timeout=60000)
     # Let the page settle.  A probe script or a preview fetch finishes after the
     # document is ready, and chrome's virtual time used to advance those timers for
     # us; a real page needs the wall clock.  ``budget`` above the default is how a
