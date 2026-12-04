@@ -769,6 +769,17 @@ def bem_label(state) -> str:
     return BEM_STATE_LABELS.get(str(state or ""), "not run yet")
 
 
+FOLD_WORDS = {"u_fold": "U-fold", "j_fold": "J-fold", "straight": "straight path"}
+
+
+def fold_words(name) -> str:
+    """A fold family as a reader's words: the enum's underscore never shows."""
+    text = str(name or "")
+    if text in FOLD_WORDS:
+        return FOLD_WORDS[text]
+    return text.replace("_", " ").strip().capitalize()
+
+
 def plain_stage(name) -> str:
     """A pipeline stage id as words."""
     return str(name or "").replace("_", " ").strip().capitalize()
@@ -979,6 +990,49 @@ def _sensitivity_label(key) -> str:
     return text.replace("_", " ").strip().capitalize()
 
 
+SENSITIVITY_DIGITS = {"m2": 2, "Hz": 0, "V": 2, "mm": 0, "cm^3": 0}
+
+
+def _sensitivity_values(run) -> dict:
+    """The lever's own two values, in its own unit.
+
+    A geometry lever answers in its own unit, so the mouth area reads in m2 and
+    not as the low limit in Hz that it produced (HORN-204).
+    """
+    limit = str(run.get("limit") or "")
+    if limit == "mouth_area":
+        base = (run.get("base") or {}).get("mouth_area_cm2")
+
+        def area(side):
+            changed = ((run.get(side) or {}).get("geometry_changed") or {})
+            delta = changed.get("mouth_area_cm2")
+            if base is None or delta is None:
+                return None
+            return (float(base) + float(delta)) / 1e4
+        return {"unit": "m2", "stricter": area("stricter"), "relaxed": area("relaxed")}
+    override = run.get("override")
+    return {"unit": run.get("unit"),
+            "stricter": (run.get("stricter") or {}).get(override),
+            "relaxed": (run.get("relaxed") or {}).get(override)}
+
+
+def _sensitivity_row(run) -> dict:
+    values = _sensitivity_values(run)
+    override = run.get("override")
+    stricter = run.get("stricter") or {}
+    relaxed = run.get("relaxed") or {}
+    no_effect = bool(relaxed.get("no_effect") or stricter.get("no_effect"))
+    return {"limit": run.get("limit"),
+            "label": _sensitivity_label(run.get("limit")),
+            "unit": values["unit"],
+            "digits": SENSITIVITY_DIGITS.get(str(values["unit"] or ""), 2),
+            "stricter": values["stricter"],
+            "relaxed": values["relaxed"],
+            "delta_relaxed": run.get("delta_relaxed") or {},
+            "no_effect": no_effect,
+            "note": ("the lever had no effect" if no_effect else None)}
+
+
 def _tables(state: dict) -> dict:
     """The tables the Diary and Build tabs render, computed by the model (Task 5).
 
@@ -1005,20 +1059,7 @@ def _tables(state: dict) -> dict:
 
     sensitivity = []
     for run in state.get("sensitivity_runs") or []:
-        relaxed = run.get("relaxed") or {}
-        stricter = run.get("stricter") or {}
-        override = run.get("override")
-        no_effect = bool(relaxed.get("no_effect") or stricter.get("no_effect"))
-        sensitivity.append({
-            "limit": run.get("limit"),
-            "label": _sensitivity_label(run.get("limit")),
-            "unit": run.get("unit"),
-            "stricter": stricter.get(override) if override else None,
-            "relaxed": relaxed.get(override) if override else None,
-            "delta_relaxed": run.get("delta_relaxed") or {},
-            "no_effect": no_effect,
-            "note": ("the lever had no effect" if no_effect else None),
-        })
+        sensitivity.append(_sensitivity_row(run))
     tables = {"architecture": rows, "decisive_winner": winner,
               "winner_note": _winner_note(scored, winner),
               "sensitivity": sensitivity}
@@ -1484,7 +1525,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "artifacts": _artifacts(run_dir),
         "annotations": annotations_for(s),
         "viewer": {
-            "title": (f"{project.get('name', '')} - {family}" if family
+            "title": (f"{project.get('name', '')}, {fold_words(family)}" if family
                       else project.get("name", "")),
             "html": "viewer/viewer.html",
             # The scene is per run: the page reloads it when the run changes, so

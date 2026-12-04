@@ -694,6 +694,11 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 /* A copy fallback's textarea: focusable by the copy call, never on screen. */
 .offscreen { position: fixed; top: -1000px; }
 
+/* the Diary's three lines on top: a label and its value, apart (T16) */
+.diary-top { display: grid; gap: 6px; margin-bottom: 10px; }
+.diary-top-item { display: flex; gap: 10px; align-items: baseline; }
+.diary-top-value { color: var(--text); }
+
 /* Build's three groups: Choose, See, Make (T16) */
 .build-group { display: grid; gap: 8px; }
 .build-heading { margin: 6px 0 0; font-size: 12px; letter-spacing: .04em;

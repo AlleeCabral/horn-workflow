@@ -349,11 +349,12 @@
                     el('th', { text: 'Note' })])]);
     rows.forEach(function (row) {
       var delta = (row.delta_relaxed || {}).spl_mean_db_delta;
+      var digits = row.digits === undefined ? 2 : row.digits;
       table.appendChild(el('tr', {}, [
         el('td', { text: (row.label || row.limit || '') +
                         (row.unit ? ' (' + row.unit + ')' : '') }),
-        el('td', { class: 'num', text: window.HornflowDom.fmt(row.stricter, 2) }),
-        el('td', { class: 'num', text: window.HornflowDom.fmt(row.relaxed, 2) }),
+        el('td', { class: 'num', text: window.HornflowDom.fmt(row.stricter, digits) }),
+        el('td', { class: 'num', text: window.HornflowDom.fmt(row.relaxed, digits) }),
         el('td', { class: 'num', text: window.HornflowDom.fmt(delta, 2) }),
         el('td', { text: row.note || '' })]));
     });

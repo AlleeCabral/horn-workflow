@@ -48,15 +48,22 @@ def _state(run_dir):
         return None
 
 
+def _family_words(name) -> str:
+    """A fold family as a reader's words: the enum's underscore never shows."""
+    from .view import fold_words
+
+    return fold_words(name)
+
+
 def _label(state: dict) -> str:
     """The design in one line: fold family and the band it was built for."""
     best = (state.get("final_recommendations") or {}).get("best_folded_horn") or {}
     family = best.get("family")
     band = ((state.get("validation") or {}).get("excursion") or {}).get("band_hz")
     if family and band:
-        return f"{family} fold, {float(band[0]):g}-{float(band[1]):g} Hz"
+        return f"{_family_words(family)}, {float(band[0]):g}-{float(band[1]):g} Hz"
     if family:
-        return f"{family} fold"
+        return _family_words(family)
     band = (state.get("validation") or {}).get("excursion") or {}
     if band.get("band_hz"):
         return f"unfolded run, {float(band['band_hz'][0]):g}-{float(band['band_hz'][1]):g} Hz"
@@ -113,7 +120,9 @@ def _badges(state: dict) -> list:
     bem_state = str(((state.get("validation") or {}).get("bem_manual") or {})
                     .get("state") or "")
     if bem_state:
-        out.append({"kind": "bem", "text": bem_state, "state": bem_state})
+        from .view import bem_label
+        out.append({"kind": "bem", "text": "3-D check: " + bem_label(bem_state),
+                    "state": bem_state})
     decision = decisions.last_decision(state)
     if decision:
         out.append({"kind": "decision", "text": str(decision.get("kind") or "decision"),
