@@ -91,3 +91,44 @@ def spl_at(f, spl, frequency: float) -> float:
     f = np.asarray(f, float)
     spl = np.asarray(spl, float)
     return float(np.interp(math.log10(frequency), np.log10(f), spl))
+
+
+def low_limit(f, spl, f_lo: float, f_hi: float, tolerance_db: float = 6.0):
+    """The lowest frequency within ``tolerance_db`` of the band mean, or None.
+
+    The mouth card reads this as "Low limit, 3-D (within 6 dB of the mean)".  The
+    reference is the band mean, and the whole curve is scanned from the lowest
+    point up, so a curve that never comes within the tolerance has no limit to
+    report (6.1, HORN-202).
+    """
+    f = np.asarray(f, float)
+    spl = np.asarray(spl, float)
+    if f.size == 0 or spl.size != f.size:
+        return None
+    reference = band_mean(f, spl, f_lo, f_hi)
+    if math.isnan(reference):
+        return None
+    level = reference - tolerance_db
+    for frequency, value in sorted(zip(f.tolist(), spl.tolist())):
+        if value is not None and not math.isnan(value) and value >= level:
+            return float(frequency)
+    return None
+
+
+def band_dip(f, spl, f_lo: float, f_hi: float) -> dict:
+    """The deepest dip in a band: its frequency, its level and its depth.
+
+    The depth is measured from the band mean, which is what tells one
+    ground-reflection notch apart from ripple across the band (HORN-184, and 6.1
+    with HORN-202: the card reads these three numbers from here).
+    """
+    f = np.asarray(f, float)
+    spl = np.asarray(spl, float)
+    inside = (f >= f_lo) & (f <= f_hi) & ~np.isnan(spl)
+    if not np.any(inside):
+        return {"dip_hz": None, "dip_db": None, "dip_depth_db": None}
+    band_f, band_s = f[inside], spl[inside]
+    at = int(np.argmin(band_s))
+    dip_db = float(band_s[at])
+    return {"dip_hz": float(band_f[at]), "dip_db": dip_db,
+            "dip_depth_db": float(np.nanmean(band_s)) - dip_db}

@@ -101,14 +101,6 @@ def table(numbers: dict) -> dict:
 
 
 
-def _band_ripple(pairs) -> float:
-    from ...metrics import band_ripple
-
-    points = [(f, v) for f, v in pairs if BAND_HZ[0] <= f <= BAND_HZ[1]]
-    return band_ripple([f for f, _v in points], [v for _f, v in points],
-                       BAND_HZ[0], BAND_HZ[1])
-
-
 def curve_summary(frequencies, levels, *, tolerance_db: float = 6.0) -> dict:
     """The low limit and the deepest dip of one 3-D curve, measured not modelled.
 
@@ -116,21 +108,28 @@ def curve_summary(frequencies, levels, *, tolerance_db: float = 6.0) -> dict:
     of the band mean (None when the curve never reaches it).  The deepest dip is
     the lowest level in the whole curve and how far it sits below the band mean,
     which is what tells one ground-reflection notch apart from ripple across the
-    band (HORN-184).
+    band (HORN-184).  The maths is `hornflow/metrics.py`'s, so the card and the
+    page cannot disagree (6.1, HORN-202).
     """
+    from ...metrics import band_dip, band_mean, band_ripple, low_limit
+
     pairs = [(float(f), float(v)) for f, v in zip(frequencies, levels)
              if v is not None]
-    band = [(f, v) for f, v in pairs if BAND_HZ[0] <= f <= BAND_HZ[1]]
-    if not band:
+    f = [pair[0] for pair in pairs]
+    spl = [pair[1] for pair in pairs]
+    mean = band_mean(f, spl, BAND_HZ[0], BAND_HZ[1])
+    if mean != mean:                       # NaN: the band held no sample
         return {"mean_db": None, "low_limit_hz": None, "ripple_db": None,
                 "dip_hz": None, "dip_db": None, "dip_depth_db": None}
-    mean = sum(v for _f, v in band) / len(band)
-    low = next((f for f, v in sorted(pairs) if v >= mean - tolerance_db), None)
-    dip_f, dip_v = min(band, key=lambda pair: pair[1])
-    return {"mean_db": round(mean, 2), "low_limit_hz": low,
-            "ripple_db": round(_band_ripple(pairs), 2),
-            "dip_hz": dip_f, "dip_db": round(dip_v, 2),
-            "dip_depth_db": round(mean - dip_v, 2)}
+    dip = band_dip(f, spl, BAND_HZ[0], BAND_HZ[1])
+    return {"mean_db": round(mean, 2),
+            "low_limit_hz": low_limit(f, spl, BAND_HZ[0], BAND_HZ[1],
+                                      tolerance_db=tolerance_db),
+            "ripple_db": round(band_ripple(f, spl, BAND_HZ[0], BAND_HZ[1]), 2),
+            "dip_hz": dip["dip_hz"],
+            "dip_db": None if dip["dip_db"] is None else round(dip["dip_db"], 2),
+            "dip_depth_db": (None if dip["dip_depth_db"] is None
+                             else round(dip["dip_depth_db"], 2))}
 
 
 def block() -> dict:
