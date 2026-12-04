@@ -429,17 +429,22 @@ def test_template_has_the_six_tabs_and_the_placeholders():
 
 
 def test_existing_viewer_controls_are_untouched():
-    """The viewer's own script and panel must survive the shell addition."""
+    """The viewer's own script and panel must survive the shell addition.
+
+    One control is deliberately gone: the Cutaway button is not built for now
+    (mockup 02, HORN-188), so neither its handler nor the clipping plane it drove
+    is asserted here.  The renderer keeps the clipping capability.
+    """
     tpl = TEMPLATE.read_text(encoding="utf-8")
     for marker in ('renderer.localClippingEnabled = true',
                    'new THREE.GLTFLoader().parse(b64ToArrayBuffer(B64)',
                    "document.getElementById('btnTransparent').onclick",
-                   "document.getElementById('btnCut').onclick",
                    "document.getElementById('btnReset').onclick",
                    '(function loop(){ requestAnimationFrame(loop)',
                    '<div id="view"><div id="info"></div></div>',
                    '<div id="panel">'):
         assert marker in tpl, marker
+    assert "btnCut" not in tpl, "the Cutaway button is not built for now"
     # the viewer pane wraps the original markup, in order
     assert tpl.index('<section class="pane" id="pane-viewer"') < tpl.index('<div id="wrap">')
 

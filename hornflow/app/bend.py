@@ -9,6 +9,7 @@ it competes under decision D3 like the presets (plan Design calls 1 and 3).
 from __future__ import annotations
 
 import base64
+import math
 import tempfile
 import time
 from pathlib import Path
@@ -183,7 +184,7 @@ def bend_view(state: dict, *, host: str = "static") -> dict:
             "tail_m": tail,
             "length_m": length,
             "presets": presets(length) if length > 0.0 else {},
-            "side_view": metadata.get("side_view") or {},
+            "side_view": _drawing_for(state, chosen, metadata),
             "saved": metadata.get("source") == "saved path",
             "saved_note": _saved_note(state, chosen, metadata),
             "fold_id": chosen.get("fold_id"),
@@ -191,6 +192,38 @@ def bend_view(state: dict, *, host: str = "static") -> dict:
             "limits": dict(limits),
             "run_3d": _run_3d_action(state, host),
             "can_preview": spec is not None and host != "static"}
+
+
+def _drawing_for(state: dict, chosen: dict, metadata: dict) -> dict:
+    """The side view the Viewer draws, completed for a run stored before it.
+
+    A new run stores the whole picture with its fold candidate.  An older run
+    stored the outline, the centreline and the handle, and the drawing is rebuilt
+    from those plus the bend rows and the packaging the state does carry, never
+    from a new solve (HORN-188).
+    """
+    from ..fold.side_view import with_drawing
+
+    stored = metadata.get("side_view") or {}
+    if not stored:
+        return {}
+    section = chosen.get("sections")[-1] if chosen.get("sections") else None
+    mouth_size = None
+    if isinstance(section, dict):
+        width, height = section.get("width"), section.get("height")
+        if width is not None and height is not None:
+            mouth_size = (float(width), float(height))
+    if mouth_size is None:
+        # A run stored before the sections travelled still names its mouth: the
+        # reference profile's area and aspect are the numbers the run was built to.
+        reference = (state.get("reference_profiles") or [{}])[0] or {}
+        area = reference.get("mouth_area_m2")
+        aspect = float(reference.get("aspect") or 0.0)
+        if area and aspect > 0.0:
+            height = math.sqrt(float(area) / aspect)
+            mouth_size = (float(area) / height, height)
+    return with_drawing(stored, chosen.get("bends") or [],
+                        chosen.get("packaging") or {}, mouth_size)
 
 
 # The 3-D check's price, measured rather than guessed: the JBL U fold on

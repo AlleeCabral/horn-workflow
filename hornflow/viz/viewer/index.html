@@ -37,7 +37,6 @@
     <div id="stale" class="badge bad" hidden>stale geometry</div>
     <hr/>
     <button id="btnTransparent" type="button">Transparent</button>
-    <button id="btnCut" type="button">Cutaway</button>
     <button id="btnReset" type="button">Reset view</button>
     <button id="btnDims" type="button">Dimensions</button>
     <button id="btnUnits" type="button">m</button>
@@ -77,8 +76,6 @@ const controls = new THREE.OrbitControls(camera, renderer.domElement);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x333333, 1.1));
 const d1 = new THREE.DirectionalLight(0xffffff, 0.9); d1.position.set(3,5,4); scene.add(d1);
 const d2 = new THREE.DirectionalLight(0xffffff, 0.5); d2.position.set(-4,-2,-3); scene.add(d2);
-const clip = new THREE.Plane(new THREE.Vector3(-1,0,0), 0.0);
-let cutOn = false;
 
 let sceneRoot = null;
 function clearLegend() {
@@ -99,8 +96,7 @@ function mountRoot(root) {
     camera.userData.framed = true;
     controls.update();
   }
-  document.getElementById('info').textContent =
-    'bbox ' + size.x.toFixed(2) + ' x ' + size.y.toFixed(2) + ' x ' + size.z.toFixed(2) + ' m';
+  document.getElementById('info').textContent = '';
   clearLegend();
   const meshes = [];
   root.traverse(o => { if(o.isMesh || o.isLine || o.isPoints) meshes.push(o); });
@@ -194,10 +190,6 @@ document.getElementById('btnTransparent').onclick = () => {
     o.material.transparent = !o.material.transparent;
     o.material.opacity = o.material.transparent ? 0.35 : 1.0;
     o.material.needsUpdate = true; } });
-};
-document.getElementById('btnCut').onclick = () => {
-  cutOn = !cutOn;
-  scene.traverse(o => { if(o.isMesh && o.material){ o.material.clippingPlanes = cutOn ? [clip] : []; o.material.needsUpdate = true; } });
 };
 document.getElementById('btnReset').onclick = () => location.reload();
 addEventListener('resize', () => {

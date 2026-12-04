@@ -94,7 +94,22 @@ def shared_page() -> Path:
         out = viz_export.write_viewer(candidate(), _WORKDIR / "viewer",
                                       app_view=first_run_view(now=FIXED_NOW),
                                       title="workflow ui test")
-        _PAGE.append(Path(out["viewer"]))
+        page = Path(out["viewer"])
+        # The page embeds the scene as base64, and three.js parses it while the
+        # document is still loading.  That parse is most of a render's cost, and on a
+        # loaded CI shard it pushed DOMContentLoaded past the navigation timeout
+        # (2026-12-04, the Bench tab, twice).  These tests read the DOM, not the
+        # mesh, so the embedded copy is emptied here and the page's own fallback
+        # (fetch the run's scene.glb, refused on file://) takes over.
+        text = page.read_text(encoding="utf-8")
+        start = text.find('<script id="glb"')
+        end = text.find("</script>", start)
+        if start >= 0 and end > start:
+            text = (text[:start]
+                    + '<script id="glb" type="application/octet-stream"></script>'
+                    + text[end + len("</script>"):])
+            page.write_text(text, encoding="utf-8")
+        _PAGE.append(page)
     return _PAGE[0]
 
 

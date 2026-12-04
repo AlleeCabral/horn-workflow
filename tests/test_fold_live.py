@@ -52,14 +52,33 @@ def test_a_pinched_path_is_refused_by_the_live_check():
 
 
 def test_a_clean_path_reports_every_live_check():
+    """A J fold whose radius clears the duct's height through the bend."""
     _, master = _master()
-    report = fold.check_path(fold.PathSpec.u_fold(master.length, 0.33), master,
+    report = fold.check_path(fold.PathSpec.j_fold(master.length, 0.34), master,
                             {**LIMITS, "max_outside_depth_mm": 2000.0})
     assert report["ok"] is True, report["reasons"]
     assert report["centreline_length_m"] == pytest.approx(master.length, abs=1e-9)
     assert len(report["bbox_m"]) == 3 and min(report["bbox_m"]) > 0.0
     assert report["panel_count"] > 0 and report["est_mass_kg"] > 0.0
     assert report["fits_depth"] is True and report["depth_limit_mm"] == 2000.0
+
+
+def test_a_bend_tighter_than_half_the_duct_reports_the_closing():
+    """The JBL U at 0.33 m: the duct is taller through the bend than the radius.
+
+    The screen averaged the height over the bend, so the run's own U fold read as
+    clear while its inner wall closed; the widest station is what the wall sees,
+    and the reason says how much the duct closes by (HORN-188).
+    """
+    _, master = _master()
+    report = fold.check_path(fold.PathSpec.u_fold(master.length, 0.33), master,
+                            {**LIMITS, "max_outside_depth_mm": 2000.0})
+
+    assert report["ok"] is False
+    assert report["self_intersection"] is True
+    assert report["clearance_ok"] is False
+    assert any("closes by" in reason for reason in report["reasons"]), report["reasons"]
+    assert any("inside bend 1" in reason for reason in report["reasons"]), report["reasons"]
     assert report["bends"] and set(report["bends"][0]) >= {
         "index", "angle_deg", "radius_m", "risk", "radius_ratio"}
     assert report["risk_bands"]["low_above"] == fold.live.RISK_GENTLE_RATIO
