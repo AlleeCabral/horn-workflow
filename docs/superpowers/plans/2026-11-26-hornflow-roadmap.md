@@ -259,10 +259,11 @@ All eight owner decisions were made on 2026-11-27; the answers are in the spec s
 
 ## Phase UI: the app to the mockups (epic HORN-181)
 
-T1 to T14 and T8 shipped in Batches A and B; T15 (land rebases a stacked PR after its
-base merges) and T13a (rendered-DOM tests share one Playwright browser per module,
-194.82 s before and 80.14 s after) are in. The epic keeps **T13a (HORN-200)** and
-**T16 UI polish (HORN-204)**, and closes with its own END, separately from Phase 6.
+T1 to T14 and T8 shipped in Batches A and B, and T15 (land rebases a stacked PR after
+its base merges) is in. The epic keeps **T13a (HORN-200)**, the rendered-DOM tests
+sharing one Playwright browser per module (194.82 s before and 80.14 s after, open as
+PR #165), and **T16 UI polish (HORN-204)**, and closes with its own END, separately
+from Phase 6.
 
 ## Phase 6: Consolidation and docs (epic HORN-10)
 
