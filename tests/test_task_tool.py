@@ -893,3 +893,98 @@ def test_ship_gives_the_changed_tests_300_seconds():
     text = (ROOT / "tools" / "task").read_text(encoding="utf-8")
     assert "SHIP_TESTS_TIMEOUT = 300" in text
     assert "took longer than {SHIP_TESTS_TIMEOUT} s" in text
+
+
+def _stack_with_tips(tmp_path: Path, until_merge: dict) -> tuple[Path, Path, Path, str]:
+    """The two-deep stack, with both pull requests reporting their head commits."""
+    repo, first, second = _stack(tmp_path)
+    tip_131 = _git(second, "rev-parse", "HEAD~1").stdout.strip()
+    prs = {
+        "131": {"number": 131, "state": "OPEN", "baseRefName": "main",
+                "headRefName": "feat/HORN-131-a", "auto": False, "polls": 0,
+                "headRefOid": tip_131, "until_merge": until_merge["131"]},
+        "132": {"number": 132, "state": "OPEN", "baseRefName": "feat/HORN-131-a",
+                "headRefName": "feat/HORN-132-b", "auto": False, "polls": 0,
+                "headRefOid": _git(second, "rev-parse", "HEAD").stdout.strip(),
+                "until_merge": until_merge["132"]},
+    }
+    return repo, first, second, str(_state(tmp_path, prs=prs))
+
+
+def test_land_rebases_a_stacked_pr_after_its_base_branch_is_gone(tmp_path):
+    """T15: the squash merge takes the base branch with it, and the stack still lands.
+
+    GitHub arms auto-merge on both, merges the bottom, and the branch named by the
+    top's base is deleted by the merge.  `rebase --onto` needs the cut point, so the
+    tip the pull request reported before the merge is the fallback.
+    """
+    repo, first, second, state = _stack_with_tips(tmp_path, {"131": 1, "132": 99})
+    env = _env(tmp_path, _stubs(tmp_path), Path(state))
+
+    stopped = _run(repo, ["land", "--batch", "131", "132"], env)
+    assert stopped.returncode != 0 and "re-run" in (stopped.stdout + stopped.stderr)
+
+    # The merge removed the base branch, locally and remotely: nothing names it now.
+    _git(repo, "push", "-q", "origin", "--delete", "feat/HORN-131-a")
+    gone = subprocess.run(GIT + ["rev-parse", "--verify", "--quiet",
+                                 "origin/feat/HORN-131-a"],
+                          cwd=repo, capture_output=True, text=True)
+    assert gone.returncode != 0, "the base branch is still there"
+
+    data = json.loads(Path(state).read_text(encoding="utf-8"))
+    data["prs"]["131"]["state"] = "MERGED"
+    data["prs"]["132"]["until_merge"] = 1
+    Path(state).write_text(json.dumps(data), encoding="utf-8")
+
+    finished = _run(repo, ["land", "--batch", "131", "132"], env)
+
+    assert finished.returncode == 0, finished.stdout + finished.stderr
+    parent = _git(repo, "rev-parse", "origin/feat/HORN-132-b~1").stdout.strip()
+    main_tip = _git(repo, "rev-parse", "origin/main").stdout.strip()
+    assert parent == main_tip, "the stacked branch did not replay onto main alone"
+    files = _git(repo, "diff", "--name-only", f"{main_tip}..origin/feat/HORN-132-b").stdout
+    assert files.split() == ["b.txt"], f"the rebase replayed commits of the base: {files}"
+
+
+def test_land_stops_on_a_conflict_and_names_the_file(tmp_path):
+    """T15: a stacked rebase that cannot apply stops with the file names, aborted."""
+    repo = _checks(_repo(tmp_path))
+    _commit(repo, "HORN-1 chore: the check scripts")
+    _git(repo, "branch", "feat/HORN-141-a", "main")
+    first = tmp_path / "horn-HORN-141"
+    _git(repo, "worktree", "add", "-q", str(first), "feat/HORN-141-a")
+    (first / "a.txt").write_text("one\n", encoding="utf-8")
+    _commit(first, "HORN-141 feat: the first cut")
+    _git(first, "push", "-q", "origin", "feat/HORN-141-a")
+    tip = _git(first, "rev-parse", "HEAD").stdout.strip()
+
+    _git(repo, "branch", "feat/HORN-142-b", "feat/HORN-141-a")
+    second = tmp_path / "horn-HORN-142"
+    _git(repo, "worktree", "add", "-q", str(second), "feat/HORN-142-b")
+    (second / "a.txt").write_text("two, from the stack\n", encoding="utf-8")
+    _commit(second, "HORN-142 feat: the stacked cut")
+    _git(second, "push", "-q", "origin", "feat/HORN-142-b")
+
+    # Main moves the same file while the stack waits: the replay cannot apply.
+    (repo / "a.txt").write_text("two, from main\n", encoding="utf-8")
+    _commit(repo, "HORN-100 chore: main moves a.txt")
+    _git(repo, "push", "-q", "origin", "main")
+
+    prs = {
+        "141": {"number": 141, "state": "OPEN", "baseRefName": "main",
+                "headRefName": "feat/HORN-141-a", "auto": False, "polls": 0,
+                "headRefOid": tip, "until_merge": 1},
+        "142": {"number": 142, "state": "OPEN", "baseRefName": "feat/HORN-141-a",
+                "headRefName": "feat/HORN-142-b", "auto": False, "polls": 0,
+                "headRefOid": _git(second, "rev-parse", "HEAD").stdout.strip(),
+                "until_merge": 1},
+    }
+    env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path, prs=prs))
+
+    stopped = _run(repo, ["land", "--batch", "141", "142"], env)
+
+    said = stopped.stdout + stopped.stderr
+    assert stopped.returncode != 0
+    assert "conflicts in" in said and "a.txt" in said, said
+    status = _git(second, "status", "--porcelain").stdout.strip()
+    assert status == "", f"the failed rebase was left in the worktree: {status}"
