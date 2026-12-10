@@ -168,17 +168,24 @@ def test_the_s_preset_is_a_path_the_model_answers():
     assert report["fits_length"] is True
 
 
-def test_the_bend_panel_opens_on_the_runs_own_path(tmp_path):
-    """The editor opens on the spec the chosen fold was built from (not a rebuild)."""
+def test_the_bend_panel_opens_on_the_design_path(tmp_path):
+    """The editor opens on the design's own spec: straight until a fold is saved.
+
+    The spec is the one the design candidate was built from, not a rebuild, so the
+    rows and the picture are the same path (ADR-0019).
+    """
     summary = run_pipeline(EXAMPLE, out_root=tmp_path / "runs")
     state = json.loads(Path(summary["run_dir"], "state.json").read_text())
     view = V.build_view(state, now="2026-12-01T00:00:00+00:00")
-    chosen = next(c for c in state["fold_candidates"]
-                  if c["fold_id"] == state["validation"]["fold_id"])
+    design = next(c for c in state["fold_candidates"]
+                  if c["fold_id"] == state["validation"]["design"]["fold_id"])
 
-    assert chosen["metadata"]["path_spec"]
-    assert view["bend"]["path_spec"] == chosen["metadata"]["path_spec"]
-    assert view["bend"]["bends"] and view["bend"]["presets"]
+    assert design["family"] == "straight", design
+    assert design["metadata"]["path_spec"]
+    assert view["bend"]["path_spec"] == design["metadata"]["path_spec"]
+    assert view["bend"]["presets"]
+    # A straight design has no bend rows; the presets are how a fold is tried.
+    assert view["bend"]["bends"] == [], view["bend"]["bends"]
 
 
 def test_the_run_3d_check_button_is_the_models_and_names_its_price(tmp_path):
