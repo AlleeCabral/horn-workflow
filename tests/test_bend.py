@@ -252,11 +252,10 @@ def test_the_drawing_names_its_box_apart_from_the_outside_size(project):
     assert "outside the walls" in size["outside_text"]
     assert size["drawing_text"] in size["caption"]
     assert size["outside_text"] in size["caption"]
-    # the three labels the page places are written here, with the same numbers
+    # the two labels the page places are written here, with the same numbers
     labels = size["labels"]
     assert labels["width"] == "%.2f m wide in this view" % size["drawing"][0]
     assert labels["height"] == "%.2f m tall in this view" % size["drawing"][1]
-    assert labels["depth"] == "%.2f m deep outside the walls" % size["outside"][2]
 
 
 def test_the_panels_row_says_panels_and_not_a_bare_count(project):

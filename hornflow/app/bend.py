@@ -224,8 +224,7 @@ def _add_drawing_labels(drawing: dict) -> dict:
     size = drawing.get("size")
     if size and not size.get("labels"):
         box = list(size.get("drawing") or [0.0, 0.0])
-        drawing["size"] = dict(size, labels=drawing_labels(box[0], box[1],
-                                                          size.get("outside")))
+        drawing["size"] = dict(size, labels=drawing_labels(box[0], box[1]))
     return drawing
 
 

@@ -145,15 +145,14 @@
     return x - textWidth(body) >= (pad || 6);
   }
 
-  // The three dimensions the tab draws, in pixels at the fixed text size.  Each
-  // number sits ON its own line and the line breaks where the text passes through
-  // it, so a dimension reads as one line with its size in the middle of it, not as
-  // a size parked beside a line (HORN-188).
+  // The two dimensions the picture can measure, in pixels at the fixed text size.
+  // Each number sits ON its own line and the line breaks where the text passes
+  // through it, so a dimension reads as one line with its size in the middle of it,
+  // not as a size parked beside a line (HORN-188).
   //
-  // The width and the height are the picture's own extent in the plane the path
-  // turns in, so both say "in this view".  The depth is across that plane, which is
-  // the run's own outside depth, so it says "outside the walls".  The outside size
-  // names all three (bend_view) and its height is the axis this view does not show:
+  // Both are the picture's own extent in the plane the path turns in, so both say
+  // "in this view".  The outside size names all three of its own numbers in the
+  // caption over the picture, and its height is the axis this view does not show:
   // the drawing's height and the outside height measure different things and are
   // never printed under the same word.
   function dimensions(scale, size) {
@@ -204,13 +203,6 @@
     height.appendChild(caption(scale, x, middle + TEXT_PX / 3, heightText,
                                'bend-dim-label', 'middle'));
     out.push(height);
-
-    var depth = svgEl('g', { class: 'bend-dim', 'data-dim': 'depth' });
-    depth.appendChild(caption(scale, MARGIN.left,
-                              Math.max(TEXT_PX, scale.Y(origin[1] + box[1]) - 8),
-                              labels.depth || '',
-                              'bend-dim-label', 'start'));
-    out.push(depth);
     return out;
   }
 
@@ -327,6 +319,14 @@
     if (svg) { wrap.appendChild(svg); }
     host.classList.toggle('bend-side-on', state.side === true && svg !== null);
     host.classList.toggle('bend-dims-off', state.dims === false);
+    // The caption over the picture is the model's both-sizes string.  It is written
+    // here, with the drawing, so a paint of the tab cannot leave it behind (HORN-188).
+    var info = document.getElementById('info');
+    if (info) {
+      info.textContent = (svg && model.size
+        ? (model.size.caption || model.size.outside_text || '')
+        : '');
+    }
     if (model && model.hint) {
       // The hint belongs to the whole view, under the drawing, not to the drawing's
       // own box: it must not push a label out of it.
@@ -691,13 +691,8 @@
       state.error = null;
     }
     // The outside size is the model's, once, and the page prints it (HORN-188):
-    // the browser used to measure the scene it happened to have loaded, which is
-    // a different number from the run's own outside size.
-    var info = document.getElementById('info');
-    var picture = bend.side_view || {};
-    if (info && picture.size) {
-      info.textContent = picture.size.caption || picture.size.outside_text || '';
-    }
+    // the browser measures no scene it happens to have loaded, because that is a
+    // different number from the run's own outside size.
     var host = pane();
     if (!host) { return; }
     if (!host.querySelector('.bend-toolbar')) {

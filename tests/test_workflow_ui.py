@@ -1344,12 +1344,14 @@ def test_the_viewer_draws_the_channel_the_centre_the_bend_and_its_sizes(
     # the driver is a box and the mouth carries its size
     assert 'data-driver="box"' in pane and ">driver<" in pane
     assert picture["mouth"]["size_text"] and picture["mouth"]["size_text"] in pane
-    # the dimension lines, named, with the numbers the model measured
-    for name in ("width", "height", "depth"):
+    # the two dimensions the picture can measure, named, with the numbers the model
+    # measured; the depth is across this plane and lives in the caption instead
+    for name in ("width", "height"):
         assert 'data-dim="%s"' % name in pane, name
-    assert "%.2f m wide in this view" % picture["size"]["drawing"][0] in pane
-    assert "%.2f m tall in this view" % picture["size"]["drawing"][1] in pane
-    assert "%.2f m deep outside the walls" % picture["size"]["outside"][2] in pane
+    assert 'data-dim="depth"' not in pane
+    assert picture["size"]["labels"]["width"] in pane
+    assert picture["size"]["labels"]["height"] in pane
+    assert picture["size"]["outside_text"] in pane
     # the hint line under the drawing is the model's, and it has the path length
     assert 'data-hint="drawing"' in pane and picture["hint"] in pane
 
@@ -1373,7 +1375,6 @@ def test_the_viewer_says_one_outside_size_and_the_smaller_drawing(
     assert size["outside_text"] in _rendered_pane(dom, "pane-viewer")
     assert size["drawing"][0] < size["outside"][0]
     assert "m wide in this view" in dom and "m tall in this view" in dom
-    assert "m deep outside the walls" in dom
 
 
 def test_the_viewer_keeps_labels_numbers_and_points_apart(tmp_path, pipeline_run):
@@ -1486,7 +1487,8 @@ def test_every_drawing_and_panel_text_stays_in_its_box_at_900(
         measured[width] = dict(part.split("=", 1)
                                for part in found.group(1).split(";") if part)
         seen = measured[width]
-        assert int(seen["texts"]) >= 6, (width, seen)
+        # the driver, the mouth, the bend label and the two dimension numbers
+        assert int(seen["texts"]) >= 5, (width, seen)
         assert seen["outside"] == "0", (width, seen)
         assert seen["panelout"] == "0", (width, seen)
         # the mockup's size, and at most 1.2 times the panel's own text
@@ -1528,13 +1530,13 @@ def test_the_drawing_and_the_outside_size_are_each_named_for_what_they_measure(
 
     assert size["drawing"][1] != size["outside"][1], "the two heights really differ"
     captions = re.findall(r'class="bend-dim-label"[^>]*>([^<]*)<', pane)
-    assert len(captions) == 3, captions
+    assert len(captions) == 2, captions
     for text in captions:
         assert re.fullmatch(r"[-\d.]+ m (wide|tall|deep)", text.strip()) is None, text
-    assert "in this view" in " ".join(captions)
-    # the depth is the one of the three that is the outside size's own number
-    assert "%.2f m deep outside the walls" % size["outside"][2] in captions
-    # and the checks row prints the outside size, named, once
+    assert all("in this view" in text for text in captions), captions
+    # the caption over the picture names both sizes, and the checks row prints the
+    # outside size, so the two numbers never share a word
+    assert size["caption"] in pane
     assert size["outside_text"] in pane
 
 
@@ -1585,6 +1587,41 @@ def test_the_bend_label_and_the_angle_slider_show_one_number(tmp_path, pipeline_
     assert angle.group(1) == slider.group(1), (drawn.group(1), shown.group(1))
     assert "R %.2f m" % answer["bends"][0]["radius_m"] in drawn.group(1), \
         drawn.group(1)
+
+
+_CAPTION_PROBE = """(function () {
+  var root = document.documentElement, info = document.getElementById('info');
+  var before = info ? info.textContent : '';
+  if (info) { info.textContent = ''; }
+  root.setAttribute('data-caption-probe', 'before=' + (before ? 1 : 0));
+  window.HornflowBend.ask(true);
+  window.setTimeout(function () {
+    var now = info ? info.textContent : '';
+    root.setAttribute('data-caption-probe', 'before=' + (before ? 1 : 0) +
+                      ';after=' + (now ? 1 : 0));
+  }, 500);
+}());"""
+
+
+def test_the_caption_over_the_drawing_is_written_with_the_picture(tmp_path,
+                                                                 pipeline_run):
+    """Every paint of the tab writes the caption, not only its first render.
+
+    The caption is the one place a reader sees the outside size and the drawing's
+    own box together, named apart; a paint that leaves it empty hides that, which
+    is what the live host showed while the tests read the first render (HORN-188).
+    """
+    _skip_without_browser()
+    answer = _preview_answer(pipeline_run)
+    action = "window.HornflowBend.render(window.HornflowView);"
+    script = _bend_script(action, body=answer) + chr(10) + _CAPTION_PROBE
+    dom = _dom(_render_with(_local_view(pipeline_run), script, at_end=True),
+               tab="viewer", budget=15000)
+    found = re.search(r'data-caption-probe="([^"]*)"', dom)
+    assert found is not None, "the caption probe did not run"
+    seen = dict(part.split("=", 1) for part in found.group(1).split(";") if part)
+    assert seen["before"] == "1", seen      # the first render wrote it
+    assert seen.get("after") == "1", seen   # and a later paint writes it again
 
 
 _ACTIONS_PROBE = """(function () {
