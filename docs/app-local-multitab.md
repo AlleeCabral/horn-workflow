@@ -142,7 +142,7 @@ the same state always produces byte-identical JSON.
   },
   "import_panel": {                             // W6
     "available": false, "last_source": null, "last_utc": null,
-    "command": "python3 -m hornflow.cli params/… --bem-import …/export"
+    "command": "python3 -m hornflow.cli import …/deliverables/bem/export"
   },
   "outcome": {                                  // W7
     "bem": "GUI_REQUIRED", "hard_gates": true,

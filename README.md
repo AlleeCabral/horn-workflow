@@ -39,7 +39,19 @@ names the design the app is showing: `Design: straight` until you save a fold
 
 Run a design from the command line with
 `python3 run_pipeline.py params/horn_jbl_1200b.yaml --out runs`, and check the
-repository with `tools/check.sh`.
+repository with `tools/check.sh`. The `hornflow.cli` commands are the same work,
+one command per job, and each one calls the function the app calls:
+
+```bash
+python3 -m hornflow.cli run params/horn_jbl_1200b.yaml --out runs   # a design
+python3 -m hornflow.cli view                    # re-render the UI of the newest run
+python3 -m hornflow.cli import runs/<run>/deliverables/bem/export   # a .vips export
+python3 -m hornflow.cli mouth-ground            # the mouth-ground 3-D check
+```
+
+`mouth-ground --state` reads the last check instead of starting one, and the old
+bare form (`hornflow.cli params/...`) and flags (`--bem-import`, `--emit-ui`)
+still work.
 
 ### Docker, for a colleague without Python
 

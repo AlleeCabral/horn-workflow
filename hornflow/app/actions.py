@@ -99,6 +99,132 @@ CHECK3D_CASES = ("mouth-ground",)
 CHECK3D_WORKFLOW = "bem.yml"
 
 
+def import_export(run_dir, folder, *, tolerance_db=None) -> dict:
+    """Validate and import one ``.vips`` export folder into one run.
+
+    The single implementation behind the app's Import and validate button and the
+    CLI's ``import`` command: the folder must sit inside the run's
+    ``deliverables/bem``, the tolerance is bounded here, the import is serialised
+    per run, and the two artifacts that project the state are refreshed once.
+    """
+    from ..physics.solvers import bem_manual
+    from ..workflow import bem_import, decisions
+
+    run_dir = Path(run_dir)
+    if tolerance_db is not None:
+        try:
+            tolerance_db = bem_manual.check_tolerance(tolerance_db)
+        except (TypeError, ValueError) as exc:
+            raise ApiError("tolerance_out_of_range", str(exc), status=400) from None
+    bem_dir = run_dir / "deliverables" / "bem"
+    cand = Path(folder).resolve()
+    try:
+        cand.relative_to(bem_dir.resolve())
+    except ValueError:
+        raise ApiError("path_rejected",
+                       f"{folder} is not inside the run's deliverables/bem",
+                       status=400) from None
+    if not cand.is_dir():
+        raise ApiError(
+            "no_export_folder",
+            "the export folder does not exist yet. Do the GUI solve, export "
+            "the .vips spectra into deliverables/bem/export, then import",
+            status=409)
+    from . import emit
+
+    with _import_lock(run_dir):
+        result = bem_import.import_into_run(run_dir, cand, tolerance_db=tolerance_db)
+        # The import changed the authoritative state; rebuild the page and the
+        # report here, in the app layer, instead of the workflow importing the app
+        # back (review of #22).  Each artifact is refreshed on its own.
+        emit.refresh_run(run_dir)
+    return {"ok": bool((result.get("validation") or {}).get("passed")),
+            "notice": decisions.import_notice(
+                result.get("stored_state"),
+                attempt_passed=result.get("attempt_passed") is not False),
+            "state": result.get("state"),
+            "stored_state": result.get("stored_state"),
+            "attempt_passed": result.get("attempt_passed"),
+            "validation": result.get("validation"),
+            "report": result.get("report"),
+            "tolerance_db": (result.get("validation") or {}).get("tolerance_db"),
+            # The CLI's `import` command prints this line beside the checks; the
+            # action computes it either way, so both surfaces say the same thing.
+            "metrics": result.get("metrics")}
+
+
+def _gh(*args: str):
+    """The owner's own gh; a failure is a result, and no credential lives here."""
+    return subprocess.run(["gh", *args], capture_output=True, text=True,
+                          timeout=120, check=False)
+
+
+def check3d_command(case: str = CHECK3D_CASE) -> str:
+    """The exact command a reader runs by hand when gh is not usable here."""
+    return "tools/task remote " + case
+
+
+def _recent_check3d():
+    """The last 3-D check run, from gh itself: no state is kept here."""
+    done = _gh("run", "list", "--workflow", CHECK3D_WORKFLOW, "--limit", "1",
+               "--json", "databaseId,status,conclusion,url")
+    if done.returncode != 0:
+        return None
+    try:
+        rows = json.loads(done.stdout or "[]")
+    except ValueError:
+        return None
+    return rows[0] if rows else None
+
+
+def check3d_state() -> dict:
+    """The last 3-D check: its link and its state, or the command to run."""
+    command = check3d_command()
+    if shutil.which("gh") is None:
+        return {"state": "unavailable", "run": None, "command": command}
+    run = _recent_check3d()
+    if not run:
+        return {"state": "none", "run": None, "command": command}
+    return {"state": str(run.get("status") or "unknown"), "run": run,
+            "command": command}
+
+
+def start_check3d(case=None) -> dict:
+    """Start the 3-D check on GitHub with the owner's own gh login.
+
+    The app holds no credential.  It uses the `gh` the owner is already logged in
+    with; when that is missing or logged out, it starts nothing and returns the
+    exact command instead (owner decision, T16).  The CLI's ``mouth-ground``
+    command calls this same function.
+    """
+    case = str(case or CHECK3D_CASE)
+    if case not in CHECK3D_CASES:
+        raise ApiError("unknown_case", "no such 3-D case: " + case)
+    command = check3d_command(case)
+    if shutil.which("gh") is None:
+        return {"started": False, "state": "unavailable", "run": None,
+                "command": command,
+                "message": "gh is not installed here, so run this by hand:"}
+    if _gh("auth", "status").returncode != 0:
+        return {"started": False, "state": "login_required", "run": None,
+                "command": command,
+                "message": "gh is not logged in here, so run this by hand:"}
+    busy = _recent_check3d()
+    if busy and str(busy.get("status")) != "completed":
+        return {"started": False, "state": "busy", "run": busy,
+                "command": command,
+                "message": "another 3-D check is still running."}
+    done = _gh("workflow", "run", CHECK3D_WORKFLOW, "-f", "case=" + case,
+               "--ref", "main")
+    if done.returncode != 0:
+        raise ApiError("dispatch_failed",
+                       (done.stderr or done.stdout).strip()[:300], status=502)
+    run = _recent_check3d()
+    return {"started": True, "state": str((run or {}).get("status") or "queued"),
+            "run": run, "command": command, "case": case,
+            "message": "the 3-D check is running in CI."}
+
+
 class AppActions:
     """The action surface behind the local host."""
 
@@ -539,45 +665,15 @@ class AppActions:
         """Validate + compare a ``.vips`` export.  The folder is never a path.
 
         ``tolerance_db=None`` means the manifest's tolerance, then the default;
-        anything outside ``bem_manual.TOLERANCE_RANGE_DB`` is refused here, so a
-        typo never reaches the comparison (decision D1).
+        anything outside ``bem_manual.TOLERANCE_RANGE_DB`` is refused in
+        ``import_export``, which the CLI's ``import`` command calls too, so a typo
+        never reaches the comparison and the two surfaces cannot drift (D1).
         """
         run_dir = self._require_run(run_id)
-        from ..physics.solvers import bem_manual
-        from ..workflow import bem_import, decisions
-
-        if tolerance_db is not None:
-            try:
-                tolerance_db = bem_manual.check_tolerance(tolerance_db)
-            except (TypeError, ValueError) as exc:
-                raise ApiError("tolerance_out_of_range", str(exc), status=400) from None
-        bem_dir = run_dir / "deliverables" / "bem"
-        folder = safe_under(bem_dir, subdir or "export")
-        if not folder.is_dir():
-            raise ApiError(
-                "no_export_folder",
-                "the export folder does not exist yet. Do the GUI solve, export "
-                "the .vips spectra into deliverables/bem/export, then import",
-                status=409)
-        with _import_lock(run_dir):
-            result = bem_import.import_into_run(run_dir, folder,
-                                                tolerance_db=tolerance_db)
-            # The import changed the authoritative state; rebuild the page and
-            # the report here, in the app layer, instead of the workflow
-            # importing the app back (review of #22).  Each artifact is
-            # refreshed on its own.
-            self._refresh_outputs(run_dir)
-        return {"ok": bool((result.get("validation") or {}).get("passed")),
-                "notice": decisions.import_notice(
-                    result.get("stored_state"),
-                    attempt_passed=result.get("attempt_passed") is not False),
-                "state": result.get("state"),
-                "stored_state": result.get("stored_state"),
-                "attempt_passed": result.get("attempt_passed"),
-                "validation": result.get("validation"),
-                "report": result.get("report"),
-                "tolerance_db": (result.get("validation") or {}).get("tolerance_db"),
-                "view": self.view()}
+        folder = safe_under(run_dir / "deliverables" / "bem", subdir or "export")
+        res = import_export(run_dir, folder, tolerance_db=tolerance_db)
+        res["view"] = self.view()
+        return res
 
     def _finished_state(self, run_id, *, what: str) -> tuple[Path, object]:
         """The run folder and its finished state, or a refusal naming ``what``.
@@ -945,68 +1041,15 @@ class AppActions:
     # --------------------------------------------------- the 3-D check on GitHub
     def check3d_command(self, case: str = CHECK3D_CASE) -> str:
         """The exact command a reader runs by hand when gh is not usable here."""
-        return "tools/task remote " + case
-
-    def _gh(self, *args: str):
-        return subprocess.run(["gh", *args], capture_output=True, text=True,
-                              timeout=120, check=False)
-
-    def _recent_check3d(self):
-        """The last 3-D check run, from gh itself: no state is kept here."""
-        done = self._gh("run", "list", "--workflow", CHECK3D_WORKFLOW, "--limit", "1",
-                        "--json", "databaseId,status,conclusion,url")
-        if done.returncode != 0:
-            return None
-        try:
-            rows = json.loads(done.stdout or "[]")
-        except ValueError:
-            return None
-        return rows[0] if rows else None
+        return check3d_command(case)
 
     def check3d_state(self) -> dict:
         """The last 3-D check: its link and its state, or the command to run."""
-        command = self.check3d_command()
-        if shutil.which("gh") is None:
-            return {"state": "unavailable", "run": None, "command": command}
-        run = self._recent_check3d()
-        if not run:
-            return {"state": "none", "run": None, "command": command}
-        return {"state": str(run.get("status") or "unknown"), "run": run,
-                "command": command}
+        return check3d_state()
 
     def start_check3d(self, case=None) -> dict:
-        """Start the 3-D check on GitHub with the owner's own gh login.
-
-        The app holds no credential.  It uses the `gh` the owner is already
-        logged in with; when that is missing or logged out, it starts nothing and
-        returns the exact command instead (owner decision, T16).
-        """
-        case = str(case or CHECK3D_CASE)
-        if case not in CHECK3D_CASES:
-            raise ApiError("unknown_case", "no such 3-D case: " + case)
-        command = self.check3d_command(case)
-        if shutil.which("gh") is None:
-            return {"started": False, "state": "unavailable", "run": None,
-                    "command": command,
-                    "message": "gh is not installed here, so run this by hand:"}
-        if self._gh("auth", "status").returncode != 0:
-            return {"started": False, "state": "login_required", "run": None,
-                    "command": command,
-                    "message": "gh is not logged in here, so run this by hand:"}
-        busy = self._recent_check3d()
-        if busy and str(busy.get("status")) != "completed":
-            return {"started": False, "state": "busy", "run": busy,
-                    "command": command,
-                    "message": "another 3-D check is still running."}
-        done = self._gh("workflow", "run", CHECK3D_WORKFLOW, "-f", "case=" + case,
-                        "--ref", "main")
-        if done.returncode != 0:
-            raise ApiError("dispatch_failed",
-                           (done.stderr or done.stdout).strip()[:300], status=502)
-        run = self._recent_check3d()
-        return {"started": True, "state": str((run or {}).get("status") or "queued"),
-                "run": run, "command": command, "case": case,
-                "message": "the 3-D check is running in CI."}
+        """Start the 3-D check with the owner's own gh login (module function)."""
+        return start_check3d(case)
 
     def _refresh_outputs(self, run_dir) -> dict:
         """Rebuild the view and the report after a write that changed state (S10, S12).
