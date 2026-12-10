@@ -9,8 +9,10 @@ piece and the centre of mass.
 The packing is a planning estimate, not an optimum. Pieces lie on their
 largest face. Pieces of the same footprint stack up to ``max_stack_mm``. The
 stacks go onto the platform in rows across its width, each row as deep as its
-deepest stack, tried at every width in 50 mm steps; the smallest area wins,
-the narrower one on a tie.
+deepest stack. A ``max_width_mm`` the owner names is the platform's width, and
+the load must respect it: the rows wrap at that width and the real length is
+reported. Without it the smallest footprint wins, tried at every width in 50 mm
+steps up to the widest piece, and the narrower one on a tie.
 """
 
 from __future__ import annotations
@@ -139,31 +141,44 @@ def _rows(stacks, width: float):
 
 def pack(items, *, max_stack_mm: float = MAX_STACK_MM, max_piece_kg: float = MAX_PIECE_KG,
          max_width_mm: float | None = None) -> LoadReport:
-    """The packed load: the smallest platform footprint and what it carries."""
+    """The packed load: the platform footprint and what it carries.
+
+    ``max_width_mm`` is the width of the platform the owner named, and it is a
+    constraint rather than a suggestion: the rows wrap at it and the load's real
+    length, width and height are reported.  Minimising area alone packs a 40 part
+    cut list as one 10.7 m strip on a 1700 mm platform (HORN-219).
+    """
     items = list(items)
     if not items:
         raise ValueError("nothing to pack")
     stacks = stack(items, max_stack_mm)
     narrowest = max(s.footprint[1] for s in stacks)
-    widest = max_width_mm or (sum(s.footprint[1] for s in stacks)
-                              + max(s.footprint[0] for s in stacks))
-    if widest < narrowest:
-        raise ValueError(f"a {narrowest:.0f} mm piece does not fit a "
-                         f"{max_width_mm:.0f} mm wide platform")
-    best = None
-    w = narrowest
-    while True:
-        out = _rows(stacks, min(w, widest))
-        if out is not None:
-            placed, length = out
-            used = max(p.y_mm + p.across_mm for p in placed)
-            key = (used * length, used)
-            if best is None or key < best[0]:
-                best = (key, used, length, placed)
-        if w >= widest:
-            break
-        w += WIDTH_STEP_MM
-    _, width, length, placed = best
+    if max_width_mm is not None:
+        limit = float(max_width_mm)
+        out = _rows(stacks, limit) if limit >= narrowest else None
+        if out is None:
+            raise ValueError(f"a {narrowest:.0f} mm piece does not fit a "
+                             f"{limit:.0f} mm wide platform")
+        placed, length = out
+        width = max(p.y_mm + p.across_mm for p in placed)
+    else:
+        # No platform named: the smallest footprint wins, and a width wider than
+        # the widest piece cannot help, so the search stops there.
+        widest = max(s.footprint[0] for s in stacks)
+        best = None
+        w = narrowest
+        while True:
+            out = _rows(stacks, min(w, widest))
+            if out is not None:
+                placed_row, length_row = out
+                used = max(p.y_mm + p.across_mm for p in placed_row)
+                key = (used * length_row, used)
+                if best is None or key < best[0]:
+                    best = (key, used, length_row, placed_row)
+            if w >= widest:
+                break
+            w += WIDTH_STEP_MM
+        _, width, length, placed = best
     total = sum(i.mass_kg for i in items)
     cx = sum(p.stack.mass_kg * (p.x_mm + p.along_mm / 2.0) for p in placed) / total
     cy = sum(p.stack.mass_kg * (p.y_mm + p.across_mm / 2.0) for p in placed) / total
