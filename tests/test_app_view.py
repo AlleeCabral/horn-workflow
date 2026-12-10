@@ -317,8 +317,8 @@ def test_import_panel_carries_the_cli_command():
     ip = _built()["import_panel"]
     assert ip["available"] is False                # the static host cannot mutate
     assert ip["export_dir"].endswith("bem/export")
-    assert ip["command"].startswith("python3 -m hornflow.cli ")
-    assert "--bem-import" in ip["command"]
+    assert ip["command"].startswith("python3 -m hornflow.cli import ")
+    assert ip["command"].endswith("bem/export")
     assert ip["last_source"] and ip["last_utc"]    # the fixture records a real import
     # ready only while the manual phase is open
     assert V.build_view(_state_with_bem("MANUAL_SOLVE_PENDING"),

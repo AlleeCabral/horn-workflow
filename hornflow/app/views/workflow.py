@@ -581,7 +581,7 @@ def _import_panel(bem: dict, state: dict, export_dir, project_root=None) -> dict
         Path(stored) if stored else None)
     if target is not None:
         start = Path(project_root) if project_root is not None else Path(".")
-        command = f"python3 -m hornflow.cli --bem-import {project_rel(target, start)}"
+        command = f"python3 -m hornflow.cli import {project_rel(target, start)}"
     bem_state = _bem_state(bem)
     return {
         "available": False,            # static host: no mutation (M4 adds /api/import)
