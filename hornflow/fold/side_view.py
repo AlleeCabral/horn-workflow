@@ -62,6 +62,20 @@ def size_caption(outside, width_m: float, height_m: float) -> str:
     return "%s, %s" % (outer, inner) if outer else inner
 
 
+def drawing_labels(width_m: float, height_m: float, outside) -> dict:
+    """One label per dimension, written here so the page only places the text.
+
+    The page places these strings and does not build them, so one module formats
+    every size on the tab: the three dimensions, the caption and the checks row
+    (HORN-188).
+    """
+    values = [float(value) for value in (outside or ())]
+    depth = values[2] if len(values) == 3 else 0.0
+    return {"width": "%.2f m wide in this view" % float(width_m),
+            "height": "%.2f m tall in this view" % float(height_m),
+            "depth": "%.2f m deep outside the walls" % depth}
+
+
 def _pairs(array) -> list:
     return [[round(float(p[0]), 6), round(float(p[1]), 6)] for p in array]
 
@@ -179,7 +193,8 @@ def _drawing(centre, tangents, heights, bends_in, packaging, mouth_size) -> dict
             "outside": [round(value, 3) for value in outside],
             "drawing_text": drawing_size_text(drawing_w, drawing_h),
             "outside_text": outside_size_text(outside),
-            "caption": size_caption(outside, drawing_w, drawing_h)}
+            "caption": size_caption(outside, drawing_w, drawing_h),
+            "labels": drawing_labels(drawing_w, drawing_h, outside)}
 
     # The mouth carries its own size, from the last section the fold built.
     mouth = {"at": _pairs(centre[-1:] + tangents[-1:] * 0.04)[0],

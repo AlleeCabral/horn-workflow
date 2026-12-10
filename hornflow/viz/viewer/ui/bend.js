@@ -99,8 +99,8 @@
   // the line stands off the box (HORN-188).
   var MARGIN = { left: 12, right: 132, top: 26, bottom: 44 };
 
-  // An estimate of a label's width at the fixed text size: used to keep a label
-  // inside the picture and to break a dimension line behind its number.
+  // An estimate of a label's width at the fixed text size: it keeps a label inside
+  // the picture and breaks a dimension line behind its number.
   function textWidth(body) {
     return String(body).length * TEXT_PX * 0.56;
   }
@@ -160,8 +160,9 @@
     var origin = scale.origin, box = scale.box;
     var off = 18, tick = 6;
     var out = [];
+    var labels = size.labels || {};
 
-    var widthText = size.drawing[0].toFixed(2) + ' m wide in this view';
+    var widthText = labels.width || '';
     var width = svgEl('g', { class: 'bend-dim', 'data-dim': 'width' });
     var y = Math.min(scale.height - MARGIN.bottom / 2,
                      scale.Y(origin[1]) + off + TEXT_PX);
@@ -183,7 +184,7 @@
                               'bend-dim-label', 'middle'));
     out.push(width);
 
-    var heightText = size.drawing[1].toFixed(2) + ' m tall in this view';
+    var heightText = labels.height || '';
     var height = svgEl('g', { class: 'bend-dim', 'data-dim': 'height' });
     var x = scale.X(origin[0] + box[0]) + off;
     var top = scale.Y(origin[1] + box[1]), bottom = scale.Y(origin[1]);
@@ -207,7 +208,7 @@
     var depth = svgEl('g', { class: 'bend-dim', 'data-dim': 'depth' });
     depth.appendChild(caption(scale, MARGIN.left,
                               Math.max(TEXT_PX, scale.Y(origin[1] + box[1]) - 8),
-                              size.outside[2].toFixed(2) + ' m deep outside the walls',
+                              labels.depth || '',
                               'bend-dim-label', 'start'));
     out.push(depth);
     return out;

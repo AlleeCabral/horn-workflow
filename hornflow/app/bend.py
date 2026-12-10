@@ -212,6 +212,23 @@ def _editor_labels(drawing: dict, rows) -> dict:
     return drawing
 
 
+def _add_drawing_labels(drawing: dict) -> dict:
+    """Give a stored drawing the three strings the page places (HORN-188).
+
+    ``with_drawing`` completes a run stored before the picture existed.  A run stored
+    since then carries the picture and its sizes but not the labels, and they are
+    written here rather than in the browser, so one module formats every size.
+    """
+    from ..fold.side_view import drawing_labels
+
+    size = drawing.get("size")
+    if size and not size.get("labels"):
+        box = list(size.get("drawing") or [0.0, 0.0])
+        drawing["size"] = dict(size, labels=drawing_labels(box[0], box[1],
+                                                          size.get("outside")))
+    return drawing
+
+
 def _drawing_for(state: dict, chosen: dict, metadata: dict, rows=None) -> dict:
     """The side view the Viewer draws, completed for a run stored before it.
 
@@ -245,6 +262,7 @@ def _drawing_for(state: dict, chosen: dict, metadata: dict, rows=None) -> dict:
             mouth_size = (float(area) / height, height)
     drawing = with_drawing(stored, chosen.get("bends") or [],
                            chosen.get("packaging") or {}, mouth_size)
+    _add_drawing_labels(drawing)
     return _editor_labels(drawing, rows)
 
 
