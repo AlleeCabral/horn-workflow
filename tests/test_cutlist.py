@@ -65,7 +65,29 @@ def test_the_tiles_clear_the_band_and_the_carry_limit(cut):
     for p in cut.tiles:
         assert p.info["verdict"] == "above band"
         assert p.mass_kg <= 10.0
-        assert 0.0 < p.info["sag_mm"] < 10.0 and p.info["bend_radius_m"] > 1.0
+        # one tile spans the whole section and bends onto its ribs, so the
+        # bend radius is the limit, not the sag of a flat facet
+        assert 0.0 < p.info["sag_mm"] < 25.0 and p.info["bend_radius_m"] > 1.0
+
+
+def test_one_tile_per_wall_and_a_rib_where_the_plan_puts_a_brace(cut):
+    tiles, ribs = cut.tiles, cut.ribs
+    assert len(tiles) == 3 * 4
+    assert not any(p.info["split_at_ribs"] for p in tiles)
+    assert len(ribs) == sum(p.info["ribs"] for p in tiles) > 0
+    for r in ribs:
+        tile = next(p for p in tiles if p.info["section"] == r.info["section"]
+                    and p.info["wall"] == r.info["wall"])
+        assert tile.info["x_from_m"] < r.info["x_m"] < tile.info["x_to_m"]
+        assert r.thickness_mm == 15.0 and not r.info["seam"]
+
+
+def test_a_wall_over_the_piece_limit_is_cut_at_its_ribs(design):
+    cut = cl.cut_list(design, printed_to_m=0.3, max_piece_kg=1.0)
+    assert any(p.info["split_at_ribs"] for p in cut.tiles)
+    assert all(r.info["seam"] for r in cut.ribs
+               if any(t.info["split_at_ribs"] and t.info["section"] == r.info["section"]
+                      and t.info["wall"] == r.info["wall"] for t in cut.tiles))
 
 
 def test_four_bars_per_frame_at_each_joint_and_end(cut):
