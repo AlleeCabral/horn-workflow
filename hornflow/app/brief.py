@@ -489,7 +489,7 @@ class BriefStore:
         raw["meta"]["project"] = raw["meta"].get("project") or slug
         raw["meta"]["notes"] = (
             f"Generated from the HornFlow brief rev {revision} on {stamp}. "
-            "Do not edit by hand - edit the brief and freeze again.")
+            "Do not edit by hand: edit the brief and freeze again.")
         raw.setdefault("output", {})
         raw["output"]["dir"] = raw["output"].get("dir") or f"results/{slug}"
         raw["brief"] = {

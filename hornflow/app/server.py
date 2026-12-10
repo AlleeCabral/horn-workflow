@@ -127,7 +127,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------- plumbing
     def log_message(self, fmt, *args):                 # quieter, still useful
-        sys.stderr.write("[hornflow-app] %s - %s\n" % (self.address_string(),
+        sys.stderr.write("[hornflow-app] %s: %s\n" % (self.address_string(),
                                                        fmt % args))
 
     def _json(self, obj, status: int = 200) -> None:
@@ -422,7 +422,7 @@ def serve(actions: AppActions, *, host: str = "127.0.0.1", port: int = 8765,
         printer(f"run:     {actions.run_dir}")
     printer(f"open:    {url}")
     if actions.run_dir is None:
-        printer("(no run yet - answer the brief in the page and start one, or open "
+        printer("(no run yet: answer the brief in the page and start one, or open "
                 "an existing run with --run-dir)")
     printer("stop with Ctrl-C")
     if open_browser:

@@ -526,7 +526,7 @@
       if (enabled) { btn.addEventListener('click', run); }
       acts.appendChild(h('div', { class: 'ba' }, [
         btn, h('div', { class: 'ba-why muted',
-                        text: (enabled ? 'Enabled - ' : 'Disabled - ') + (why || '') })
+                        text: (enabled ? 'Enabled: ' : 'Disabled: ') + (why || '') })
       ]));
       return btn;
     }
@@ -536,7 +536,7 @@
       ? dirty + ' edited value' + (dirty === 1 ? '' : 's') + ' not saved yet.'
       : (act.save_draft || {}).reason) : (act.save_draft || {}).reason;
     var freezeWhy = live.on ? (dirty
-      ? 'Save the draft first - ' + dirty + ' edited value'
+      ? 'Save the draft first: ' + dirty + ' edited value'
         + (dirty === 1 ? '' : 's') + '.'
       : (act.freeze_brief || {}).reason) : (act.freeze_brief || {}).reason;
 
@@ -620,14 +620,14 @@
 
     if (!live.on) {
       box.appendChild(h('div', { class: 'placeholder',
-        text: 'Read-only snapshot - there is no server to act on. Start the local '
+        text: 'Read-only snapshot: there is no server to act on. Start the local '
               + 'host:  python3 -m hornflow.app --run-dir <run dir>' }));
       return box;
     }
 
     var btns = h('div', { class: 'run-btns' });
     var canRun = !!frozen && state !== 'running';
-    var why = !frozen ? 'Freeze a brief first - a run needs a definition file.'
+    var why = !frozen ? 'Freeze a brief first: a run needs a definition file.'
       : state === 'running' ? 'A run is already in flight.'
       : 'Starts a new, immutable run from the frozen definition.';
     var run = h('button', { class: 'btn primary', type: 'button', title: why,
@@ -688,8 +688,8 @@
     });
     box.appendChild(btns);
     box.appendChild(h('div', { class: 'muted topgap',
-      text: 'Start run calls the pipeline in this process - no shell, and no command '
-            + 'built from the page.' }));
+      text: 'Start run calls the pipeline in this process, with no shell and no '
+            + 'command built from the page.' }));
     return box;
   }
 
@@ -741,14 +741,14 @@
       });
       wrap.appendChild(h('div', { class: 'fline' }, [
         h('label', { class: 'fl', for: 'f-' + f.key, text: f.label,
-                     title: f.key + (f.help ? ' - ' + f.help : '') }),
+                     title: f.key + (f.help ? ': ' + f.help : '') }),
         control,
         f.unit ? h('span', { class: 'funit muted', text: f.unit }) : null
       ]));
     } else {
       wrap.appendChild(h('div', { class: 'fline' }, [
         h('span', { class: 'fl', text: f.label,
-                    title: f.key + (f.help ? ' - ' + f.help : '') }),
+                    title: f.key + (f.help ? ': ' + f.help : '') }),
         h('span', { class: 'fv' + (isSet ? '' : ' unknown'), text: val })
       ]));
     }
@@ -808,13 +808,13 @@
     var frag = document.createDocumentFragment();
     if (stage.locked) {
       frag.appendChild(h('div', { class: 'locked-why' }, [
-        h('strong', { text: 'Locked - ' }),
+        h('strong', { text: 'Locked: ' }),
         h('span', { text: stage.locked_reason || 'an earlier stage is unfinished.' })
       ]));
     }
     if (stage.note) {
       frag.appendChild(h('div', { class: 'locked-why' }, [
-        h('strong', { text: 'Outstanding - ' }), h('span', { text: stage.note })
+        h('strong', { text: 'Outstanding: ' }), h('span', { text: stage.note })
       ]));
     }
     if (stage.gate_failed && stage.gate_failed.length) {
@@ -839,7 +839,7 @@
     if (!stage.group_ids.length && !(stage.panels || []).length &&
         !(stage.gates || []).length) {
       frag.appendChild(h('div', { class: 'muted',
-        text: 'Nothing to answer here - this step reports a pipeline result.' }));
+        text: 'Nothing to answer here. This step reports a pipeline result.' }));
     }
     return frag;
   }
@@ -1087,7 +1087,7 @@
     if (mm) {
       var kv = h('dl', { class: 'kv spaced' });
       [['curve compared', mm.curve], ['points', mm.n_points],
-       ['band (Hz)', mm.band_hz ? mm.band_hz[0].toFixed(0) + ' - '
+       ['band (Hz)', mm.band_hz ? mm.band_hz[0].toFixed(0) + ' to '
                                   + mm.band_hz[1].toFixed(0) : '-'],
        ['mean difference (dB)', fmt(mm.mean_diff_db, 2)],
        ['worst |difference| (dB)', fmt(mm.worst_diff_db, 2)],
@@ -1110,7 +1110,7 @@
         cr.appendChild(h('div', { class: 'check' }, [
           h('span', { class: 'chip ' + (c.passed ? 'passed' : 'failed'),
                       text: c.passed ? 'pass' : (c.severity || 'reject') }),
-          h('span', { text: c.check + (c.detail ? ' - ' + c.detail : '') })
+          h('span', { text: c.check + (c.detail ? ': ' + c.detail : '') })
         ]));
       });
       b.body.appendChild(cr);
@@ -1184,7 +1184,7 @@
     if (comp.blocker_count) {
       pane.appendChild(h('div', { class: 'muted stamp' },
         [String(comp.blocker_count) + ' required answer'
-         + (comp.blocker_count === 1 ? '' : 's') + ' still missing - '
+         + (comp.blocker_count === 1 ? '' : 's') + ' still missing: '
          + 'the first incomplete stage is open above.']));
     }
     if (view.host === 'static') {

@@ -450,7 +450,7 @@ class AppActions:
             frozen = self.brief._read_yaml(self.brief.dir / "brief.yaml")  # noqa: SLF001
             if not frozen.get("definition"):
                 raise ApiError("no_frozen_brief",
-                               "no frozen brief yet - freeze one first", status=409)
+                               "no frozen brief yet: freeze one first", status=409)
             return safe_under(self.root, frozen["definition"])
         if definition not in allowed:
             raise ApiError("unknown_definition",
@@ -556,7 +556,7 @@ class AppActions:
         if not folder.is_dir():
             raise ApiError(
                 "no_export_folder",
-                "the export folder does not exist yet - do the GUI solve, export "
+                "the export folder does not exist yet. Do the GUI solve, export "
                 "the .vips spectra into deliverables/bem/export, then import",
                 status=409)
         with _import_lock(run_dir):
