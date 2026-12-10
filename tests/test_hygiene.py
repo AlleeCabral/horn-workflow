@@ -48,7 +48,7 @@ class _Actions:
 def test_a_clean_report_says_so_and_closes_the_issue(capsys):
     data = {"prs": [_pr(1, "feat/HORN-1-x")], "branches": [], "issues": {}}
     actions = _Actions()
-    text = hygiene.main(data, fix=True, actions=actions)
+    text = hygiene.main(data, fix=True, actions=actions, now=NOW)
     assert "Nothing drifted" in text
     assert actions.calls == [("issue", hygiene.ISSUE_TITLE, True)]
 
@@ -56,10 +56,10 @@ def test_a_clean_report_says_so_and_closes_the_issue(capsys):
 def test_a_merged_pr_with_an_open_issue_is_listed_and_moved(capsys):
     data = {"prs": [_pr(7, "feat/HORN-7-x", state="MERGED", merged=True)],
             "branches": [], "issues": {"HORN-7": "In Review"}}
-    text = hygiene.main(data, fix=True, actions=_Actions())
+    text = hygiene.main(data, fix=True, actions=_Actions(), now=NOW)
     assert "HORN-7" in text
     actions = _Actions()
-    hygiene.main(data, fix=True, actions=actions)
+    hygiene.main(data, fix=True, actions=actions, now=NOW)
     assert ("move", "HORN-7", "Done") in actions.calls
 
 
@@ -68,7 +68,7 @@ def test_an_absent_jira_status_moves_nothing():
     data = {"prs": [_pr(7, "feat/HORN-7-x", state="MERGED", merged=True)],
             "branches": [], "issues": {}}
     actions = _Actions()
-    hygiene.main(data, fix=True, actions=actions)
+    hygiene.main(data, fix=True, actions=actions, now=NOW)
     assert [call for call in actions.calls if call[0] == "move"] == []
 
 
@@ -78,7 +78,7 @@ def test_the_weekly_run_deletes_only_merged_branches():
             "branches": [{"name": "feat/HORN-1-a"}, {"name": "feat/HORN-2-b"}],
             "issues": {}}
     actions = _Actions()
-    hygiene.main(data, fix=True, actions=actions)
+    hygiene.main(data, fix=True, actions=actions, now=NOW)
     deleted = [call[1] for call in actions.calls if call[0] == "delete"]
     assert deleted == ["feat/HORN-1-a"]
 
@@ -88,17 +88,31 @@ def test_fix_never_touches_an_open_pr():
                     _pr(2, "feat/HORN-2-b", state="MERGED", merged=True)],
             "branches": [{"name": "feat/HORN-2-b"}], "issues": {}}
     actions = _Actions()
-    hygiene.main(data, fix=True, actions=actions)
+    hygiene.main(data, fix=True, actions=actions, now=NOW)
     kinds = {call[0] for call in actions.calls}
     assert kinds <= {"delete", "move", "issue"}
-    assert hygiene.exit_code(data) == 1        # an old PR remains, for the owner
+    assert hygiene.exit_code(data, now=NOW) == 1    # an old PR remains, for the owner
+
+
+def test_main_ages_a_pull_request_against_the_clock_it_is_given():
+    """Eight days before NOW drifts, one day before it does not, whenever the test runs.
+
+    The clock is a parameter all the way down (HORN-211): while ``main`` read the wall
+    clock a frozen ``NOW`` went stale a week after it was written and a pull request
+    the test had just created was reported as older than seven days.
+    """
+    old = {"prs": [_pr(1, "feat/HORN-1-a", days=8)], "branches": [], "issues": {}}
+    fresh = {"prs": [_pr(1, "feat/HORN-1-a", days=1)], "branches": [], "issues": {}}
+
+    assert "open longer than 7 days: #1." in hygiene.main(old, out=lambda _t: None, now=NOW)
+    assert "Nothing drifted" in hygiene.main(fresh, out=lambda _t: None, now=NOW)
 
 
 def test_fix_is_idempotent():
     fixed = {"prs": [_pr(2, "feat/HORN-2-b", state="MERGED", merged=True)],
              "branches": [], "issues": {"HORN-2": "Done"}}
     actions = _Actions()
-    hygiene.main(fixed, fix=True, actions=actions)
+    hygiene.main(fixed, fix=True, actions=actions, now=NOW)
     assert [call for call in actions.calls if call[0] in ("delete", "move")] == []
 
 

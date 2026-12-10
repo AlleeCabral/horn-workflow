@@ -154,11 +154,17 @@ def _jira_move(key: str, status: str) -> None:
     jira_sync.move(urllib.request.urlopen, os.environ, key, status)
 
 
-def main(data: dict, *, fix: bool = False, actions=None, out=None) -> str:
-    """Report what drifted; with ``fix``, delete merged branches and move issues."""
+def main(data: dict, *, fix: bool = False, actions=None, out=None,
+         now: datetime | None = None) -> str:
+    """Report what drifted; with ``fix``, delete merged branches and move issues.
+
+    ``now`` is the clock ``report`` and ``plan`` age a pull request against; the CLI
+    leaves it out, and a test passes its own, so no test reads the wall clock
+    (HORN-211).
+    """
     out = out or print
-    text = report(data)
-    todo = plan(data)
+    text = report(data, now=now)
+    todo = plan(data, now=now)
     out(text)
     if fix and actions is not None:
         for name in todo["delete_branches"]:
@@ -169,9 +175,9 @@ def main(data: dict, *, fix: bool = False, actions=None, out=None) -> str:
     return text
 
 
-def exit_code(data: dict) -> int:
+def exit_code(data: dict, *, now: datetime | None = None) -> int:
     """1 while anything is left for the owner; 0 when the board is clean."""
-    todo = plan(data)
+    todo = plan(data, now=now)
     left = todo["leave_for_the_owner"]
     return 1 if (left["old_prs"] or left["over_cap"]) else 0
 
