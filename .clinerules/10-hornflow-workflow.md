@@ -57,14 +57,21 @@ Three layers, no duplicates:
 - Never write green, pass or validated before the result line exists.
 - No ' - ' used as a dash either.
 - After ship, start the next task that does not need the open PR. When nothing else
-  can be done, wait for CI in the same turn with `tools/task status` or
-  `gh pr checks <n> --watch`, then land. Ending your turn is never a way to wait.
+  can be done, wait for CI with `tools/task status` and the detached watcher, then land.
+  Ending your turn is never a way to wait.
 - The guard enforces what used to be prose (`tools/events/agent_guard.py`): the raw
   forms of the commands this tool owns, a full suite in the foreground and the third
   identical command in a row are blocked, each with the fix in the message.
-  So: background a long command with `nohup ... > /tmp/x.log &`, poll it with
-  `timeout 28 bash -c 'until grep -q ...; do sleep 2; done'`, and one numbered echo
-  per call.
+
+## Terminal (Background Exec)
+The terminal sees a command end, and kills any command still running after 30 seconds.
+- Every command finishes in under 25 seconds.
+- Anything longer (`tools/task ship`, local pytest, `run_pipeline.py`, the app, Playwright,
+  `gh run watch`) starts detached:
+  `setsid nohup sh -c '<command>; echo "EXIT $?"' > /tmp/hfl/<name>.log 2>&1 < /dev/null &`.
+- Read it with `tail -5 /tmp/hfl/<name>.log`, and do the next independent step between reads.
+  Sleep at most 20 before a read, never send the same poll twice in a row, and never put a
+  sleep longer than 20 in a command.
 - `HANDOFF.md` and Jira carry the state, and `HANDOFF.md` is written only at a phase end
   or a STOP item.
 - Never stop because of context size: Cline compacts the context itself.
