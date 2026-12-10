@@ -58,7 +58,8 @@ KNOWN_KEYS: dict[str, set[str]] = {
     "output": {"dir", "csv", "plots", "report_md"},
     # A bench variant is a run's snapshot with slider overrides applied; the
     # block records where it came from and is otherwise unused (Phase 1 Task 7).
-    "variant": {"parent_run_id", "overrides"},
+    # `saved_utc` is the moment the owner saved a fold path as the design (ADR-0019).
+    "variant": {"parent_run_id", "overrides", "saved_utc"},
     # A saved bend path: the legs and arcs the owner drew in the viewer, as
     # `fold.path_spec` (Phase 2 Task 2.5).  Strict, like every other block.
     "fold": {"path_spec"},

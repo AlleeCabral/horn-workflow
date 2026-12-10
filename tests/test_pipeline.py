@@ -473,6 +473,13 @@ def test_the_run_records_the_fold_choice_and_the_depth_budget(tmp_path):
     assert selection["chosen"]["fits_depth"] is True
     # every fold it beat is reported, so a reader can check the call
     assert selection["beaten"] or len(selection["considered"]) == 1
+    # ADR-0019: nothing was saved, so the app's design is straight even though D3
+    # ranked a fold first, and the straight candidate is what the 3-D view shows.
+    design = state["validation"]["design"]
+    assert design["kind"] == "straight", design
+    straight = [c for c in state["fold_candidates"] if c["family"] == "straight"]
+    assert straight and design["fold_id"] == straight[0]["fold_id"], design
+    assert design["saved_utc"] is None, design
 
 
 def test_depth_budget_filters_folds_by_outside_depth(tmp_path):

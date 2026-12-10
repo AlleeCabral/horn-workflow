@@ -333,6 +333,12 @@ def test_a_saved_path_spec_produces_a_run_whose_chosen_fold_has_that_path(tmp_pa
     view = V.build_view(state, now="2026-12-01T00:00:00+00:00")
     assert view["bend"]["saved_note"]["used"] is True
     assert view["bend"]["saved_note"]["text"] == "Your saved bend was built."
+    # ADR-0019: the run built the owner's path, so it is the design the app shows.
+    # This definition is hand-written, so there is no save moment to print.
+    design = state["validation"]["design"]
+    assert design["kind"] == "fold", design
+    assert design["fold_id"] == chosen["fold_id"]
+    assert view["design"]["label"] == "Design: your saved path", view["design"]
 
 
 def test_a_saved_bend_that_fails_a_check_says_so_and_names_the_fold(tmp_path):
@@ -362,5 +368,8 @@ def test_a_saved_bend_that_fails_a_check_says_so_and_names_the_fold(tmp_path):
     view = V.build_view(state, now="2026-12-01T00:00:00+00:00")
     note = view["bend"]["saved_note"]
     assert note["used"] is False
-    assert note["text"] == ("Your saved bend failed the wall check: the run used "
-                            f"{state['validation']['fold_selection']['chosen']['family']}.")
+    assert note["text"] == ("Your saved bend failed the wall check. "
+                            "The design stays straight.")
+    # A saved path that failed a check is not the design: the app shows straight.
+    assert state["validation"]["design"]["kind"] == "straight"
+    assert view["design"]["label"] == "Design: straight", view["design"]

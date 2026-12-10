@@ -1170,3 +1170,33 @@ request fixed: the case modules imported the physics where they solved, so the b
 job died on `No module named 'numpy'`. No number from that pass is repeated here; this table is
 the second pass, all of it from `main` after the fix.
 
+## ADR-0019 - The app shows the design the owner chose: straight, or a saved fold
+
+Accepted 2026-12-10 (owner ruling, HORN-212).
+
+**Context.** A run evaluates a straight reference and a set of fold candidates, and decision D3
+ranks the folds. The Viewer drew the D3 winner and exported its 3-D scene while Build drew the
+straight portable horn (the throat rings and the L sections): one run showed two designs, and no
+screen said which design it was showing.
+
+**Decision.** The app shows straight rings and sections by default. A fold becomes the chosen
+design only when the owner saves it with "Save as fold candidate" in the Viewer, and from then on
+that saved path is the chosen design for Build, Sound and the 3-D view. The header states it once,
+for the whole app: `Design: straight`, or `Design: your saved path, saved 10 Dec 2026`. A saved
+path that fails a check leaves the design straight, and the Viewer names the check that refused it.
+
+**Consequences.**
+
+- The run records the design in `state.json` as `validation.design`: `kind` is `straight` or
+  `fold`, and a fold records its fold id, its family and the moment the path was saved. Every view
+  reads that one record; none picks a fold for itself.
+- D3 still ranks the candidates and its winner stays in `validation.fold_selection`. That is the
+  record of what was considered, not the design choice.
+- The exported 3-D scene, the side view and the bend editor are the design's geometry: the straight
+  candidate until a fold is saved, the saved path after.
+- Build's parts are still the straight portable horn's and its first line says so; a folded
+  design's own cut list is HORN-40 and is not built yet. Sound reads the design through the
+  acoustics block, so its bend sentence appears only for a bent design.
+- What it costs: a run whose best fold would look better shows straight until the owner saves it,
+  so the fold decision is explicit and never inferred from a ranking.
+

@@ -287,7 +287,7 @@ class BriefStore:
 
     # ----------------------------------------------------------------- freeze
     def write_variant(self, source_definition, overrides, *, parent_run_id,
-                      drop=()) -> Path:
+                      drop=(), stamps=None) -> Path:
         """Write a run's snapshot with ``overrides`` applied, as a new definition.
 
         The variant is self-contained: the driver the source names is copied
@@ -333,6 +333,9 @@ class BriefStore:
                     raw["driver"] = driver_name
             raw["variant"] = {"parent_run_id": str(parent_run_id),
                               "overrides": dict(overrides or {})}
+            # The moment the owner saved this variant: a saved fold is the design
+            # from then on, and the header prints the day it was saved (ADR-0019).
+            raw["variant"].update(dict(stamps or {}))
             self._write_yaml(path, raw)
             config.load(path)
         except BaseException:

@@ -599,7 +599,7 @@ class AppActions:
         return run_dir, state
 
     def _save_definition(self, run_dir: Path, state, overrides: dict,
-                         drop=()) -> dict:
+                         drop=(), stamps=None) -> dict:
         """Write a variant definition and start it; a refusal leaves nothing behind.
 
         Both "save the bench" and "save the bend" go through here, so a variant is
@@ -612,7 +612,8 @@ class AppActions:
                 raise ApiError("run_in_progress",
                                "a run is already in flight", status=409)
         path = self.brief.write_variant(run_input_path(run_dir, state), overrides,
-                                        parent_run_id=run_dir.name, drop=drop)
+                                        parent_run_id=run_dir.name, drop=drop,
+                                        stamps=stamps)
         try:
             started = self.start_run(definition=path.name)
         except ApiError:
@@ -688,14 +689,18 @@ class AppActions:
 
         The path goes into a variant through the brief store, so it is an ordinary
         definition with a `fold` block: proved loadable, self-contained, and it
-        overwrites nothing (plan Design call 3).
+        overwrites nothing (plan Design call 3).  The moment of the save travels
+        with the definition, because the fold becomes the design from then on
+        (ADR-0019) and the header prints the day.
         """
+        from ..domain.evidence import now_utc
         from .bend import parse_path
 
         run_dir, state = self._finished_state(run_id, what="save the bend when it ends")
         spec = parse_path(path_spec)
         return self._save_definition(run_dir, state,
-                                     {"fold.path_spec": spec.to_dict()})
+                                     {"fold.path_spec": spec.to_dict()},
+                                     stamps={"saved_utc": now_utc()})
 
     # ------------------------------------------------------------ measurement
     def measurement_import(self, *, run_id=None, text=None, source_name=None,
