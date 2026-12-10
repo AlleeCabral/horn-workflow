@@ -114,42 +114,98 @@ volume of air pushed; no driver model involved) tests geometry and solver. *Coup
 (electrical impedance, sound level, cone excursion) adds the driver, its box and the drive
 conventions.
 
-## 5. Why the 3-D answer can be trusted
+## 5. How the 3-D solver works, and three things that can go wrong
 
-A 3-D number is worth what the model and the solve behind it are worth. Four things decide
-that.
+### 5.1 A closed, watertight mesh
 
-**The surface has to be watertight.** The 3-D solver (BEM) turns the horn into a surface
-and solves for the air on it. A gap in that surface lets the air leak through, and the
-answer is quietly wrong: an 80 mm annular gap at each end made the test pipe of
-section 1.1 resonate 3 percent low, which at 54 Hz is almost 2 Hz. The body HornFlow solves
-on is therefore closed: the inner face of the wall, its outer face, the lip at the mouth,
-the back plate at the throat, and the driven disk at the throat. The JBL body at the coarse
-level is 5 184 triangles with no boundary edge, no edge shared by three triangles, and a
-signed volume of 0.3379 m3: the wall solid the area law gives (0.3378 m3) plus the 2 mm
-driven cap. A mesh that fails any of those is refused before it is solved
-(`require_sound_mesh`), because the failure is invisible in the answer itself.
+The BEM solver only knows surfaces. Everything that is not inside a closed solid counts as
+**air**. A modelled wall with a thickness needs four faces to be a closed solid: the inside
+face (towards the bore), the outside face, and a **ring face** (an annulus, like a washer)
+at each end that closes the gap between the two.
+
+```
+intended (wall closed):
+
+   outside face  ===================================
+   (wall, 80 mm) |#################################|   <- ring faces close the wall
+   inside face   ===================================
+   bore (air)    piston ->                     open mouth ->
+
+missing ring faces (wall open at both ends):
+
+   outside face  ===================================
+   (air slot!)    ~~~~~~~~~~~ air ~~~~~~~~~~~~~~~~~~     <- a second air channel
+   inside face   ===================================
+   bore (air)    piston ->                     open mouth ->
+```
+
+Without the ring faces, the solver sees a second, ring-shaped air channel wrapped around the
+bore and open at the mouth. More air moves with the sound near the opening, so the pipe
+"sounds" longer. In Phase 3 this exact defect showed up as a constant extra length of about
+0.3 x radius on every mesh, until the ring faces were added (ADR-0018).
+
+Rules every BEM mesh must meet before a solve (the solver refuses otherwise):
+
+- **closed:** no open edges (every edge belongs to exactly two triangles);
+- **manifold:** no edge shared by more than two triangles (overlapping faces);
+- **outward:** every triangle's normal points into the air;
+- **volume check:** the signed volume equals the analytic volume of the solid.
+
+A mesh can look perfect in a viewer and still fail these checks: a face pointing the wrong
+way, or a missing one, describes a different object to the solver.
 
 **The driven disk is a small body of its own.** Welding the piston into the back plate
-leaves three faces on the bore rim, and a surface like that cannot be trusted. It is a
-2 mm cap whose face sits exactly on the throat plane, so the bore keeps its length:
+leaves three faces on the bore rim, and a surface like that cannot be trusted. So the piston
+is a 2 mm cap whose face sits exactly on the throat plane, and the bore keeps its length:
 `bore_length_m` reads 1.499 m from the mesh, and a cap that drifts forward would shorten
 the bore and show up there.
 
-**The solve has to suit the size.** Up to about 8 000 unknowns HornFlow factorises the
-fully populated matrix directly (dense LU): no tolerance, no risk of stopping early, the
-same answer on every run. Above that the matrix stops fitting comfortably in memory and
-factorising it is too slow, so the solve becomes iterative (GMRES), which never forms the
-matrix and needs a handful of passes over the surface. Every solve prints which one it
-used, so a run's log says what the minutes went on.
+### 5.2 Irregular frequencies and Burton-Miller
 
-**The formulation has a known blind spot.** The equation HornFlow solves (a single layer of
-sources on the surface) is exact outside the horn, but it can invent a spurious peak at a
-frequency where the surface would resonate with an *interior* of its own, the "irregular
-frequencies". The cure is the Burton-Miller combination: the same equation with a fraction
-of its partner added, paid for with one more operator per frequency. HornFlow probes for
-those spurious peaks before switching the combination on, because the combination costs
-real time and is only worth it where the single layer is wrong.
+BEM computes the sound outside an object from its surface. Mathematically, the surface also
+"sees" the space inside the object, even when nothing is in there (for example the inside
+of a solid wall). At the frequencies at which that inner space would resonate if it were
+air, the equations become ambiguous, and the result shows spikes or nonsense at single
+frequencies. These **irregular** (fictitious) **frequencies** are an artefact of the
+method, not physics.
+
+**Burton-Miller** (Burton and Miller, 1971) solves two surface equations at once, the usual
+one and one built from how the pressure changes across the surface, combined with a
+weighting factor. Each alone has blind spots at different frequencies; together they have
+none, so the answer is unique at every frequency. The cost: a more demanding part of the
+equations (called hypersingular) that takes longer to assemble, a system that can be harder
+to solve, and more care in the implementation.
+
+When it matters for HornFlow: the first irregular frequency of a solid scales like
+c / (2 x its smallest inner size). For an 80 mm wall that is about 2 kHz, far above a bass
+horn's band, so it is not needed there. It matters when a model contains a large closed
+volume (a driver's rear box, a solid cabinet) whose inner resonances fall into the band, or
+when a result shows single spikes that neighbouring frequencies do not have. Task 3.7 (the
+irregular-frequency probe) checks for exactly that.
+
+### 5.3 Solving the equations: GMRES or LU
+
+At every frequency BEM produces one large system of equations, one unknown per mesh point
+(the pressure there), written A x = b: A says how the surface points influence each other,
+b is the drive (the piston), x is the answer.
+
+- **Iterative (GMRES):** start with a guess, measure how wrong it is, improve, repeat.
+  Little memory, good for very large meshes. Close to a sharp, real resonance (a pipe or a
+  horn at its peak) it can need very many repeats, so one frequency can suddenly take
+  minutes.
+- **Direct (LU decomposition):** split A into two triangular tables, L (non-zero only below
+  the diagonal) and U (only above). Triangular systems are solved from one end to the
+  other in a fixed number of steps. Always the same, predictable effort, however resonant
+  the system is. The cost grows fast with the mesh: memory with the square of the number of
+  unknowns, time with the cube.
+
+| Unknowns | LU memory (approx.) | LU time (approx.) | Better choice |
+|---|---|---|---|
+| 1 300 (test pipe) | 27 MB | well under 1 s | LU |
+| 8 000 | 1 GB | a few seconds | LU, at the limit |
+| 50 000 | 40 GB | far too long | GMRES |
+
+HornFlow uses LU up to about 8 000 unknowns and GMRES above, and logs which one ran.
 
 ## References
 
