@@ -5,7 +5,7 @@ One case lives here: ``piston``.
 
 from __future__ import annotations
 
-from hornflow import bem_validate as bv
+import math
 
 from .common import Case
 
@@ -20,6 +20,8 @@ def frequencies() -> list:
 
 def point(case: str, frequency: float, adapter) -> dict:
     """One ka of the piston: |Z| and phase against Rayleigh's R1 and X1."""
+    from hornflow import bem_validate as bv
+
     got = bv.piston_impedance(float(frequency))
     want = bv.piston_impedance_analytic(float(frequency))
     phase = (math.degrees(math.atan2(got.imag, got.real))

@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import math
 
-from hornflow import bem_validate as bv
-
 from .common import Case, _band
 
 MODEL_CHECK_DB = 3.0
@@ -40,7 +38,7 @@ def _model_check_point(frequency: float, adapter, *, sides: int = 4) -> dict:
     ``sides`` is the mesh level: 4 is the gate's 5 152 elements and 8 is the 10 304 the
     diagnostic repeats the three failing frequencies on.
     """
-    import numpy as np
+    from hornflow import bem_validate as bv
 
     elements, _seconds, z = bv._measure(float(frequency), sides, bv.WALLS_MM[0])
     z_1d = complex(bv._one_dimensional([float(frequency)])[0][0])

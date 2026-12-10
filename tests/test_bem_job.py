@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -589,3 +590,29 @@ def test_the_cli_carries_the_flag_and_the_refusal(capsys):
     assert bem_job._cli(["--remote", "sphere", "--ref", "feat/x"]) == 2
     err = capsys.readouterr().err
     assert "record case" in err and "--diagnostic" in err
+
+
+def test_the_plan_command_imports_without_the_solver_dependencies():
+    """`plan` runs on a bare runner, so importing the cases must not need numpy.
+
+    The split put the oracle imports at module scope once and the bem.yml plan job
+    died on "No module named 'numpy'" (run 48539908410).  Every physics import lives
+    inside the function that solves, so the light commands stay light (HORN-194).
+    """
+    script = (
+        "import sys\n"
+        "class Block:\n"
+        "    def find_spec(self, name, path=None, target=None):\n"
+        "        if name.split('.')[0] in ('numpy', 'scipy', 'bempp_cl'):\n"
+        "            raise ImportError('blocked: ' + name)\n"
+        "        return None\n"
+        "sys.meta_path.insert(0, Block())\n"
+        "sys.path[:0] = [%r, %r]\n"
+        "import bem_job\n"
+        "print(round(bem_job.case_frequencies('sphere')[0], 1))\n"
+    ) % (str(ROOT / "tools" / "events"), str(ROOT))
+
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "60.0"

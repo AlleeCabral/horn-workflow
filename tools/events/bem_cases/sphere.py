@@ -7,8 +7,6 @@ question (HORN-194).
 
 from __future__ import annotations
 
-from hornflow import bem_validate as bv
-
 from .common import Case
 
 SPHERE_FREQUENCIES = (60.0, 200.0)
@@ -22,6 +20,8 @@ def frequencies() -> list:
 
 def point(case: str, frequency: float, adapter) -> dict:
     """One frequency: the analytic field against the solve, as the percent error."""
+    from hornflow import bem_validate as bv
+
     out = bv.sphere_pressure(float(frequency))
     return {"z": None, "p": complex(out["measured"][0]), "elements": out["elements"],
             "extra": {"percent": round(float(out["percent"]), 3),
