@@ -214,7 +214,7 @@ PIPE_ORACLE_LEVELS = ({"k": 5, "stations": 32, "step": 0.5},
 
 
 def pipe_oracle(start: float = 52.0, stop: float = 58.0, levels=PIPE_ORACLE_LEVELS,
-                tolerance: float = 0.03) -> dict:
+                tolerance: float = 0.03, *, peak=None) -> dict:
     """The pipe oracle on the mesh levels the review measured (HORN-142).
 
     ``levels`` are dicts of ``k`` (segments per ring / 4, so 5 is the 20-segment
@@ -227,10 +227,11 @@ def pipe_oracle(start: float = 52.0, stop: float = 58.0, levels=PIPE_ORACLE_LEVE
     radius = math.sqrt(PIPE_AREA / math.pi)
     delta = end_correction_prediction(WALLS_MM[0]) * radius
     expected = C_AIR / (4.0 * (PIPE_LENGTH + delta))
+    sweep = peak or pipe_peak
     rows = []
     for level in levels:
-        out = pipe_peak(start, stop, float(level.get("step", 0.5)),
-                        k=int(level["k"]), stations=int(level["stations"]))
+        out = sweep(start, stop, float(level.get("step", 0.5)),
+                    k=int(level["k"]), stations=int(level["stations"]))
         peak = float(out["peak"])
         rows.append({"sides_per_ring": int(out["sides_per_ring"]),
                      "stations": int(out["stations"]),

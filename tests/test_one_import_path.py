@@ -18,7 +18,8 @@ sys.path.insert(0, str(ROOT))
 ALLOWED = {
     "hornflow/workflow/bem_import.py": {"bem_manual.import_and_validate(",
                                         "import_into_run("},
-    "hornflow/bem_validate.py": {"parse_any("},
+    # the reference reader moved into the oracle package (HORN-194); the call did not
+    "hornflow/bem_oracles/harness.py": {"parse_any("},
     "hornflow/bem.py": {"parse_vips(", "parse_any("},
     "hornflow/app/actions.py": {"import_into_run("},
     "hornflow/cli.py": {"import_into_run("},

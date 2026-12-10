@@ -34,8 +34,23 @@ from .bem_oracles.harness import (  # noqa: F401
 from .bem_oracles.pipe import (  # noqa: F401
     _Pipe, pipe_candidate, pipe_mesh, pipe_resonances, pipe_impedance, _pipe_solve,
     pipe_cavity_mesh, closed_pipe_impedance, closed_pipe_peak, pipe_length_from_mesh,
-    pipe_peak, _pipe_built, end_correction_prediction, pipe_peak_within, pipe_oracle,
+    pipe_peak, _pipe_built, end_correction_prediction, pipe_peak_within,
     PIPE_RADIUS, PIPE_AREA, PIPE_LENGTH, PIPE_END_CORRECTION, PIPE_ORACLE_LEVELS)
+
+from .bem_oracles import pipe as _pipe_module
+
+
+def pipe_oracle(start: float = 52.0, stop: float = 58.0, levels=None,
+                tolerance: float = 0.03) -> dict:
+    """The pipe oracle with its sweep taken from this module (HORN-194).
+
+    The oracle moved into ``hornflow.bem_oracles.pipe``; the sweep is handed in
+    from here so a test that replaces ``bem_validate.pipe_peak`` still reaches it,
+    which is how this module behaved while the two lived side by side.
+    """
+    if levels is None:
+        levels = PIPE_ORACLE_LEVELS
+    return _pipe_module.pipe_oracle(start, stop, levels, tolerance, peak=pipe_peak)
 
 from .bem_oracles.piston import (  # noqa: F401
     piston_mesh, piston_impedance_analytic, piston_impedance, piston_check,
