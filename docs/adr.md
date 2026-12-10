@@ -1138,3 +1138,32 @@ number of points inside the band (16 points gave 16.12 dB for 1.60, 32 points gi
 the two runs are not compared on ripple alone. Both tables are diagnostics: no verdict and no
 tolerance is attached to either.
 
+**The eight record cases after the case split (2026-12-10, HORN-194).** The job is one module
+per case behind one registry, and this set says the split changed no physics: every verdict and
+every number reproduces the row the record already carried. Each case is its own `bem.yml` run,
+dispatched from `main` at `02898cb` and measured there (the `measured_sha` of every
+`summary.json`), one case at a time, because the tool refuses a second measurement while one is
+in flight. Unknowns are DP0, dense LU everywhere.
+
+| case | points | unknowns | verdict | what it says | source | commit |
+|---|---|---|---|---|---|---|
+| `sphere` | 2 | 1 280 | pass | worst 0.45 percent of the analytic magnitude at 60 Hz, band 2 percent | run 48544019827 | 02898cb |
+| `monopole` | 2 | 640 | pass | worst 0.38 dB at 120 Hz, band 1 dB | run 48549484380 | 02898cb |
+| `pipe-20x32` | 17 | 2 600 | pass | peak 54.69 Hz, +1.35 percent against 53.96 Hz, band 3 percent | run 48544403983 | 02898cb |
+| `pipe-32x64` | 17 | 8 256 | pass | peak 53.55 Hz, -0.77 percent, band 3 percent | run 48544868415 | 02898cb |
+| `pipe-closed` | 9 | 1 280 | pass | peak 114.94 Hz, +0.47 percent against c/2L = 114.41 Hz, band 0.5 percent | run 48546363130 | 02898cb |
+| `piston` | 3 | 192 | fail | +17.54 dB at 84 Hz, worst +18.23 dB at 420 Hz, phase 32.0 deg: the baffled piston row above, to the last digit, and it is a diagnostic, not the gate | run 48549892131 | 02898cb |
+| `piston-cap` | 4 | 1 280 | pass | worst 0.12 dB and 0.05 deg over ka 0.2 to 2.0, band 2 dB and 10 deg | run 48550305716 | 02898cb |
+| `model-check` | 24 | 5 152 | fail | worst -6.36 dB at 96.1 Hz, five of the 24 outside the 3 dB band (91.206, 96.107, 101.272, 106.715, 112.45): the 2026-12-03 table, to the last digit | run 48550850100 | 02898cb |
+
+The two failures are the record's own and neither is new: `piston` is the baffled piston kept as
+a diagnostic beside the cap-on-a-sphere gate, and `model-check` is the D1 model check whose five
+failures sit around 100 Hz under HORN-142. Nothing here moves a badge: every 3-D number keeps
+"3-D BEM, not validated".
+
+The first pass at this set is void. Run 48539908410 measured on the branch before the split, lost
+four cases to the one-measurement guard, and found the plan-path regression that the next pull
+request fixed: the case modules imported the physics where they solved, so the bare-runner `plan`
+job died on `No module named 'numpy'`. No number from that pass is repeated here; this table is
+the second pass, all of it from `main` after the fix.
+
