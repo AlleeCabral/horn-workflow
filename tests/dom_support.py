@@ -266,16 +266,23 @@ def _prepare(page, page_ref) -> None:
 
 
 def dump(url: str, budget: int = 4000, width: int | None = None,
-         height: int | None = None, page_ref=None) -> str:
+         height: int | None = None, page_ref=None, script: str | None = None,
+         after: str | None = None) -> str:
     """The page's DOM after it loaded, from a page this test owns.
 
     ``budget`` used to be chrome's virtual-time allowance.  A probe script that
     waits for timers passes a budget above the default, and that is what says how
     long the page is given to run those timers here.
+
+    ``script`` runs before the page's own scripts, the way an initialization
+    script does; ``after`` runs once the page has settled, for a probe that acts
+    on the page and writes what it saw back into the DOM.
     """
     page = _page()
     if page_ref is not None:
         _prepare(page, page_ref)
+    if script:
+        page.add_init_script(script)
     if width:
         # The window's width and height are the state a layout test reads; 2000 px is
         # the tall default a DOM dump has always used, and a test that cares about a
@@ -300,8 +307,13 @@ def dump(url: str, budget: int = 4000, width: int | None = None,
         page.wait_for_function("document.readyState === 'complete'", timeout=1500)
     except Exception:                              # noqa: BLE001 - a slow page is not a failure
         pass
-    script = getattr(page_ref, "script", None)
-    if script and getattr(page_ref, "at_end", False):
-        page.evaluate(script)
+    end_script = getattr(page_ref, "script", None)
+    if end_script and getattr(page_ref, "at_end", False):
+        page.evaluate(end_script)
     page.wait_for_timeout(floor)
+    if after:
+        page.evaluate(after)
+        # a probe that clicks a tab asks the page to render one, and the render is
+        # the next frame's work, not the click's.
+        page.wait_for_timeout(250)
     return page.content()

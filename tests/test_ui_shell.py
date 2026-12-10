@@ -37,7 +37,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from hornflow.app import view as V                                          # noqa: E402
 from hornflow.app.view import internal_names as _internal_names             # noqa: E402
-from dom_support import (dom as _dom, render as _render,                    # noqa: E402
+from dom_support import (dom as _dom, dump as _dump, render as _render,     # noqa: E402
                          render_with as _render_with,
                          skip_unless_available as _skip_without_browser)
 
@@ -236,6 +236,62 @@ def test_no_tab_scrolls_sideways_at_1280(shell_view):
     assert sorted(measured) == sorted(PANE.values()), measured
     for tab, width in measured.items():
         assert int(width) <= 1280, (tab, width)
+
+
+# The tab rule (HORN-214): ?tab= in the URL wins over the tab the browser
+# stored, and a click on a tab writes both.  A file page has no localStorage
+# worth reading, so these two read the served page, which is also the page the
+# owner clicks.
+_STORE_WORKFLOW = "window.localStorage.setItem('hornflow.tab', 'workflow');"
+_CLICK_VIEWER = """(function () {
+  document.getElementById('tab-viewer').click();
+  var root = document.documentElement;
+  root.setAttribute('data-click-url', window.location.search);
+  root.setAttribute('data-click-store', window.localStorage.getItem('hornflow.tab') || '');
+}());"""
+
+
+def _actions(project, **kw):
+    from conftest import _actions as build
+
+    return build(project, **kw)
+
+
+def _active_pane(dom: str) -> str:
+    panels = re.findall(r'<section[^>]*id="pane-([a-z]+)"[^>]*role="tabpanel"'
+                        r'[^>]*aria-hidden="(true|false)"', dom)
+    return [name for name, hidden in panels if hidden == "false"][0] \
+        if panels else ""
+
+
+def test_the_url_tab_wins_over_the_stored_tab(project, live_server_factory):
+    """The owner's rule: a link to ?tab=bench opens Bench, whatever is stored."""
+    _skip_without_browser()
+    server = live_server_factory(_actions(project))
+
+    dom = _dump(server.base + "/viewer/viewer.html?tab=bench", budget=8000,
+                width=1280, script=_STORE_WORKFLOW)
+
+    selected = re.findall(r'<button[^>]*role="tab"[^>]*aria-selected="true"[^>]*>'
+                          r"\s*([A-Za-z]+)\s*</button>", dom)
+    assert selected == ["Bench"], selected
+    assert _active_pane(dom) == "bench"
+
+
+def test_clicking_a_tab_writes_the_url_and_the_stored_tab(project, live_server_factory):
+    """A click is the one place the two move together, so neither can win later."""
+    _skip_without_browser()
+    server = live_server_factory(_actions(project))
+
+    dom = _dump(server.base + "/viewer/viewer.html?tab=bench", budget=8000,
+                width=1280, after=_CLICK_VIEWER)
+
+    url = re.search(r'data-click-url="([^"]*)"', dom)
+    stored = re.search(r'data-click-store="([^"]*)"', dom)
+    assert url is not None and stored is not None, "the click probe did not run"
+    assert "tab=viewer" in url.group(1), url.group(1)
+    assert stored.group(1) == "viewer", stored.group(1)
+    assert _active_pane(dom) == "viewer"
 
 
 def _visible_text(dom: str) -> str:
