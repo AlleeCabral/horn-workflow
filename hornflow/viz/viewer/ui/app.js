@@ -234,7 +234,7 @@
   function wireTab(btn) {
     btn.addEventListener('click', function () {
       var name = btn.getAttribute('data-pane');
-      store('hornflow.tab', name);
+      rememberTab(name);
       activate(name);
     });
     // The standard tablist keys: Left/Right between tabs, Home/End to the ends.
@@ -247,9 +247,41 @@
       if (j === null) return;
       ev.preventDefault();
       var next = tabButtons[j].getAttribute('data-pane');
-      store('hornflow.tab', next);
+      rememberTab(next);
       activate(next, true);
     });
+  }
+
+  // The tab lives in two places: the URL (a link to ?tab=bench) and the browser's
+  // own store (the tab last chosen).  The URL wins, because that is what the link
+  // says; a click writes both, so the two never disagree for long (HORN-214).
+  function urlTab() {
+    var names = paneNames();
+    var q = /[?&]tab=([a-z]+)/i.exec(window.location.search);
+    return (q && names.indexOf(q[1]) >= 0) ? q[1] : null;
+  }
+
+  function storedTab() {
+    var saved = store('hornflow.tab');
+    return (saved && paneNames().indexOf(saved) >= 0) ? saved : null;
+  }
+
+  function chosenTab() {
+    return urlTab() || storedTab() ||
+      // decision: a first run opens on Workflow (the questions are the point);
+      // an existing run opens on the geometry.
+      (view.mode === 'first_run' ? 'workflow' : 'viewer');
+  }
+
+  function rememberTab(name) {
+    store('hornflow.tab', name);
+    // replaceState, not pushState: a click on a tab is not a page the Back button
+    // should have to walk through.
+    try {
+      var url = new URL(window.location.href);
+      url.searchParams.set('tab', name);
+      window.history.replaceState(null, '', url.toString());
+    } catch (e) { /* a page that may not rewrite its URL keeps the store */ }
   }
 
   // The tab registry (Task 5): a module registers the renderer *and the label*
@@ -302,17 +334,6 @@
   }
 
   tabButtons.forEach(wireTab);
-
-  function defaultTab() {
-    var names = paneNames();
-    var q = /[?&]tab=([a-z]+)/i.exec(window.location.search);
-    if (q && names.indexOf(q[1]) >= 0) return q[1];
-    var saved = store('hornflow.tab');
-    if (saved && names.indexOf(saved) >= 0) return saved;
-    // decision: a first run opens on Workflow (the questions are the point);
-    // an existing run opens on the geometry.
-    return view.mode === 'first_run' ? 'workflow' : 'viewer';
-  }
 
   function bemChipClass(state) {
     // The BEM state classes come from the model (HORN-67): one table for every
@@ -1350,7 +1371,9 @@
     // set once at boot, a tab clicked later drew the embedded snapshot (review
     // of HORN-54).
     window.HornflowView = view;
-    var saved = store('hornflow.tab');
+    // The tab is re-read here because a model refresh used to put the stored tab
+    // back over the one ?tab= asked for (HORN-214).
+    var tab = chosenTab();
     buildRunPicker();
     renderWorkflow();
     renderBuild();
@@ -1361,7 +1384,7 @@
     if (window.HornflowBend) { window.HornflowBend.render(view); }
     showStateError();
     syncScene();
-    if (saved) { activate(saved); }
+    if (tab) { activate(tab); }
   }
 
   // An unreadable state.json is a state of its own: the shell still draws, and
@@ -1418,7 +1441,7 @@
   renderSound();
   showStateError();
   if (window.HornflowBend) { window.HornflowBend.render(view); }
-  activate(defaultTab());
+  activate(chosenTab());
   wireDimensions();
   bootLive();
 })();
