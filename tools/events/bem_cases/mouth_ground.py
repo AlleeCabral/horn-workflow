@@ -5,9 +5,6 @@ One case lives here: ``mouth-ground``, a diagnostic that never gates.
 
 from __future__ import annotations
 
-from hornflow import bem_validate as bv
-from hornflow import mesh as meshmod
-
 from .common import Case, Refused, _jbl_body
 
 # The 3-D mouth check (HORN-180, extended by HORN-189): the brief's 1.60 m2 mouth, the
@@ -35,6 +32,9 @@ def point(case: str, frequency: float, adapter) -> dict:
     SPL because the driver network is algebraic in the measured impedance at one
     frequency; collect only averages and subtracts.
     """
+    from hornflow import bem_validate as bv
+    from hornflow import mesh as meshmod
+
     level = {}
     elements = {}
     for area in MOUTH_SIZES:

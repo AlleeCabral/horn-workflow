@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import math
 
-from hornflow import bem_validate as bv
-
 from .common import Case, _band
 
 WALL_THICK_MM = {"walls-120": 120.0, "walls-160": 160.0}
@@ -22,6 +20,8 @@ def frequencies() -> list:
 
 def point(case: str, frequency: float, adapter) -> dict:
     """One frequency: the 80 mm wall against the case's acoustic wall."""
+    from hornflow import bem_validate as bv
+
     thick = WALL_THICK_MM[case]
     elements_thin, _s1, z_thin, p_thin = bv._measure_pair(float(frequency), 4,
                                                           bv.WALLS_MM[0])

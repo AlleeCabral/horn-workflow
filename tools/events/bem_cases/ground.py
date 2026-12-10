@@ -5,10 +5,6 @@ One case lives here: ``ground-3.8``, which records rather than passes or fails.
 
 from __future__ import annotations
 
-from hornflow import bem_validate as bv
-from hornflow import mesh as meshmod
-from hornflow.physics.solvers.webster import WebsterSolver
-
 from .common import Case, _band, _jbl_body, _jbl_params
 
 
@@ -23,6 +19,9 @@ def point(case: str, frequency: float, adapter) -> dict:
     The 1-D values of the same design travel with the point, so collect can load the
     driver network on all 24 frequencies at once instead of inventing a drive per job.
     """
+    from hornflow import bem_validate as bv
+    from hornflow import mesh as meshmod
+
     params, body, mic = _jbl_body()
     sim = params.simulation
     free = adapter.exterior_response(body, frequency=float(frequency), c=sim.c, rho=sim.rho,
@@ -45,7 +44,9 @@ def judge(case: str, points: list) -> tuple:
     """Ground against free, and the 3-D ground against the 1-D model, on one drive."""
     import numpy as np
 
+    from hornflow import bem_validate as bv
     from hornflow.physics import oracles
+    from hornflow.physics.solvers.webster import WebsterSolver
 
     frequencies = [p["frequency"] for p in points]
 

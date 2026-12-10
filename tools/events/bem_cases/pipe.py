@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import math
 
-from hornflow import bem_validate as bv
-
 from .common import Case, _fit_peak
 
 PIPE_SWEEP = (52.0, 56.0, 0.25)
@@ -41,6 +39,8 @@ def closed_frequencies() -> list:
 
 def point(case: str, frequency: float, adapter) -> dict:
     """One sweep point: the open pipe at its case's level, or the closed cavity."""
+    from hornflow import bem_validate as bv
+
     if case == "pipe-closed":
         mesh = bv.pipe_cavity_mesh(k=CLOSED_PIPE_K, stations=CLOSED_PIPE_STATIONS)
         z = bv.closed_pipe_impedance(float(frequency), mesh=mesh)
@@ -71,6 +71,8 @@ def judge(case: str, points: list) -> tuple:
 
 def _judge_closed_pipe(case: str, points: list) -> tuple:
     """The closed-closed pipe: the first |Z| peak must sit on c / 2L."""
+    from hornflow import bem_validate as bv
+
     frequencies = [p["frequency"] for p in points]
     magnitudes = [math.hypot(p["z_re"], p["z_im"]) for p in points]
     fit = _fit_peak(frequencies, magnitudes)

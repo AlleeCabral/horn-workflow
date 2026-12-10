@@ -5,8 +5,6 @@ One case lives here: ``monopole``.
 
 from __future__ import annotations
 
-from hornflow import bem_validate as bv
-
 from .common import Case
 
 MONOPOLE_FREQUENCIES = (60.0, 120.0)
@@ -20,6 +18,8 @@ def frequencies() -> list:
 
 def point(case: str, frequency: float, adapter) -> dict:
     """One frequency: the dB of the ground pair against the analytic pair."""
+    from hornflow import bem_validate as bv
+
     out = bv.monopole_image(float(frequency))
     return {"z": None, "p": complex(out["measured"]), "elements": out["elements"],
             "extra": {"db": round(float(out["db"]), 3),

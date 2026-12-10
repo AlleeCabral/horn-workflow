@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import math
 
-from hornflow import bem_validate as bv
-
 from .common import Case
 
 # The replacement oracle's four ka rows on the 0.3 m sphere: ka c / (2 pi a), stated
@@ -25,6 +23,8 @@ def frequencies() -> list:
 
 def point(case: str, frequency: float, adapter) -> dict:
     """One ka of the cap oracle: |Z| and phase against the Legendre series."""
+    from hornflow import bem_validate as bv
+
     got = bv.cap_impedance(float(frequency))
     want = bv.cap_impedance_series(float(frequency))
     phase = (math.degrees(math.atan2(got.imag, got.real))
