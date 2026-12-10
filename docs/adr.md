@@ -1097,6 +1097,26 @@ against free-standing **+4.04 dB mean, +8.94 dB worst** at the mic, and the 3-D 
 **+2.71 dB mean above the 1-D model, worst +15.21 dB at 60.0 Hz**. The 1-D model's first dip
 is HORN-153 and the Burton-Miller path is HORN-154.
 
+**Burton-Miller stays out (HORN-154, 2026-12-10).** The combined field is not rebuilt. The
+single-layer exterior formulation stays the only one, and no number in this record waits on
+it. The reasons, all on record already:
+
+- The badge rests on the exact oracles (the D1 amendment above), and every oracle passes
+  without Burton-Miller.
+- The 100 Hz model-check gap is not the mesh: doubling it moves the answer by at most 0.30 dB
+  (runs 46970203804 and 47037956109). By the rule in section 5.2 of
+  `docs/theory/horn-resonance-and-level.md`, the first irregular frequency of a solid is
+  about c / (2 x its smallest inner size), about 2 kHz for an 80 mm wall, so the walls cannot
+  put one near 100 Hz either. The gap describes the 1-D model.
+- The withdrawn version missed the pulsating sphere by about 12 percent (runs 46999336569 and
+  47000176905). A rebuild needs its own oracle and its own convergence check, which is a
+  research task with no number in the band waiting on it.
+
+Reopen it when one of these is true: a model contains a closed body whose smallest inner
+size is more than c / (2 x 200 Hz), about 0.86 m, so its first irregular frequency could
+fall in the 60 to 200 Hz band; or a sweep shows a spike at one frequency that its neighbours
+do not have. Section 5.2 of the theory note says the same.
+
 **The 3-D mouth check (HORN-180, diagnostic, not a gate).** The 1-D mouth table says what a
 smaller mouth costs by the model; this asks the 3-D solver the same question, on the ground,
 for the brief's 1.60 m2 mouth and the 0.90 m2 option: same length, same throat, the flare
