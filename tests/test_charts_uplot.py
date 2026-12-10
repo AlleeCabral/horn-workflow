@@ -176,3 +176,42 @@ def test_every_series_and_the_xmax_limit_have_a_legend_entry(tmp_path, pipeline_
     xmax = float(re.search(r'data-limit="([\d.]+)"', travel).group(1))
     assert xmax == pytest.approx(
         float(_bench_view(pipeline_run)["curves"]["xmax_one_way_peak_mm"]))
+
+
+# The chart's box, its canvas and the canvas height, measured in the browser.
+# A canvas cannot report its own size to a DOM dump any other way.
+_CHART_FIT_PROBE = """(function () {
+  var box = document.querySelector('#pane-bench .chart-box .uplot-box');
+  var canvas = box && box.querySelector('canvas');
+  var root = document.documentElement;
+  root.setAttribute('data-chart-fit', [
+    box ? Math.round(box.getBoundingClientRect().width) : '',
+    canvas ? Math.round(canvas.getBoundingClientRect().width) : '',
+    canvas ? Math.round(canvas.getBoundingClientRect().height) : ''
+  ].join('|'));
+}());"""
+
+
+def test_the_level_chart_is_drawn_inside_its_box_and_follows_the_window(pipeline_run):
+    """The chart is sized from the box it draws in, not from the padded card.
+
+    The card pads its content by 14 px a side, and ``line()`` took its width from
+    that padded parent, so the canvas overhung its own box by the padding and the
+    plot's right edge sat on the card's frame.  The same probe answers the
+    question that opened this task: a chart built for a pane that is not on
+    screen keeps a size, because an inactive pane is hidden by visibility and
+    keeps its layout (HORN-216).
+    """
+    _skip_without_browser()
+    view = _bench_view(pipeline_run)
+    widths = {}
+    for width in (1280, 1440):
+        dom = _dom(_render_with(view, _CHART_FIT_PROBE, at_end=True), tab="bench",
+                   budget=8000, width=width)
+        fit = re.search(r'data-chart-fit="([^"]*)"', dom)
+        assert fit is not None, "the chart probe did not run"
+        box, canvas, height = (int(part) for part in fit.group(1).split("|"))
+        assert box > 0 and height > 0, (width, box, canvas, height)
+        assert abs(canvas - box) <= 1, ("the canvas overhangs its box", width, box, canvas)
+        widths[width] = canvas
+    assert widths[1440] > widths[1280], widths
