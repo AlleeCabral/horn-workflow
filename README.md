@@ -26,13 +26,16 @@ python3 -m hornflow.app
 ```
 
 The app prints the address it serves (default `http://127.0.0.1:8765`) and the run
-it opened. It is a desk tool: no network beyond `127.0.0.1` (D11). Tabs:
+it opened. It is a desk tool: no network beyond `127.0.0.1` (D11). The header
+names the design the app is showing: `Design: straight` until you save a fold
+(ADR-0019). Six tabs, in the order the app shows them:
 
-- **Viewer**: the 3-D horn and its centreline.
-- **Workflow**: the brief, the stages, and what is still missing.
-- **Results**: headline numbers, charts, the architecture and sensitivity tables.
-- **Bench**: sliders that preview a change live; save a variant as a new run.
+- **Bench**: sliders that preview a change live, with the level chart and the cone travel; save a variant as a new run.
+- **Viewer**: the design's drawing and its 3-D scene; edit the bend path and save a fold candidate.
+- **Workflow**: the brief, the nine stages, and what is still missing.
 - **Diary**: every run, the input diff between two runs, curves overlaid, notes.
+- **Build**: the cut list and the portable pieces, and the mouth size decision.
+- **Sound**: what the model says about the level, the ground, the field and the event.
 
 Run a design from the command line with
 `python3 run_pipeline.py params/horn_jbl_1200b.yaml --out runs`, and check the
