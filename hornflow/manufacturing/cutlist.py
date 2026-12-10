@@ -15,9 +15,10 @@ This module turns the horn's area law into the parts to cut:
 - the parts laid onto boards, a row packing with a saw gap, and the board count;
 - a CSV and an R12 DXF (one LINE per edge, a layer per board) for the shop.
 
-``aspect`` is the section's width over its height, the same along the horn,
-as the owner's rectangular sections have it. The area is the horn's own, so
-the 1-D results do not change.
+``aspect`` is the section's width over its height. By default it is the
+horn's own at each point (``printing.aspect_at``): 1 at the throat, growing to
+the brief's ``mouth_aspect`` at the mouth, as the 3-D mesh has it. The area is
+the horn's own, so the 1-D results do not change.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import printing as _printing
 from . import tiles as _tiles
 
 BOARD_MM = (2500.0, 1250.0)      # birch plywood board, the common European size
@@ -77,8 +79,13 @@ class CutList:
         return [p for p in self.parts if p.kind == "tile"]
 
 
-def section_size_m(design, x: float, aspect: float = 1.0) -> tuple:
-    """Inner width and height of the duct at ``x`` [m]."""
+def section_size_m(design, x: float, aspect=None) -> tuple:
+    """Inner width and height of the duct at ``x`` [m].
+
+    ``aspect`` defaults to the horn's own at ``x`` (``printing.aspect_at``).
+    """
+    if aspect is None:
+        aspect = _printing.aspect_at(design, x)
     area = float(design.area(float(x)))
     return math.sqrt(area * aspect), math.sqrt(area / aspect)
 
@@ -115,7 +122,7 @@ def _trapezoid(length: float, w0: float, w1: float) -> np.ndarray:
 
 
 def wall_tiles(design, x0: float, x1: float, which: str, section: int, *,
-               material: str = "birch-ply-9", aspect: float = 1.0, **plan_kw) -> list:
+               material: str = "birch-ply-9", aspect=None, **plan_kw) -> list:
     """The tiles of one wall of one section, as flat trapezoids."""
     mat = _tiles.MATERIALS[material]
     t = mat.total_mm * 1e-3
@@ -146,7 +153,7 @@ def wall_tiles(design, x0: float, x1: float, which: str, section: int, *,
 
 
 def frame_parts(design, x: float, index: int, *, material: str = "birch-ply-15",
-                aspect: float = 1.0, face_mm: float = FRAME_FACE_MM,
+                aspect=None, face_mm: float = FRAME_FACE_MM,
                 wall_mm: float = 9.0) -> list:
     """One rectangular frame at ``x``, as four bars that travel flat.
 
@@ -195,7 +202,7 @@ def nest(parts, board_mm=BOARD_MM, gap_mm: float = GAP_MM) -> tuple:
 
 
 def cut_list(design, frames_m=None, *, sections: int = 3, material: str = "birch-ply-9",
-             frame_material: str = "birch-ply-15", aspect: float = 1.0,
+             frame_material: str = "birch-ply-15", aspect=None,
              printed_to_m: float = 0.0, board_mm=BOARD_MM, **plan_kw) -> CutList:
     """Every tile and frame of the plywood part of the horn, nested onto boards.
 

@@ -52,13 +52,13 @@ def test_the_tiles_cover_the_wall_without_a_gap(cut, design):
 
 def test_top_and_bottom_lap_over_the_sides(cut, design):
     x = cut.tiles[0].info["x_from_m"]
-    w, _ = cl.section_size_m(design, x)
+    w, h = cl.section_size_m(design, x)
     top = next(p for p in cut.tiles if p.info["wall"] == "top")
     left = next(p for p in cut.tiles if p.info["wall"] == "left")
     narrow_top = top.outline_mm[0, 1] * -2.0
     narrow_left = left.outline_mm[0, 1] * -2.0
     assert narrow_top == pytest.approx(w * 1e3 + 18.0, abs=0.1)
-    assert narrow_top - narrow_left == pytest.approx(18.0, abs=0.1)
+    assert narrow_left == pytest.approx(h * 1e3, abs=0.1)
 
 
 def test_the_tiles_clear_the_band_and_the_carry_limit(cut):
@@ -108,3 +108,18 @@ def test_the_plywood_must_start_on_the_horn(design):
     with pytest.raises(ValueError):
         cl.cut_list(design, printed_to_m=design.length)
     assert np.isfinite(cl.cut_list(design, sections=1).mass_kg)
+
+
+def test_the_mouth_has_the_briefs_aspect(design):
+    """The brief asks for a 1599 x 999 mm mouth (aspect 1.6); the cut list cuts that, not a square."""
+    w, h = cl.section_size_m(design, design.length)
+    assert w / h == pytest.approx(design.mouth_aspect)
+    assert (w * 1e3, h * 1e3) == (pytest.approx(1599, abs=2), pytest.approx(999, abs=2))
+    w0, h0 = cl.section_size_m(design, 0.0)
+    assert w0 == pytest.approx(h0)
+
+
+def test_the_mouth_frame_is_cut_to_the_briefs_mouth(cut):
+    """The longest frame bar is the mouth's top bar: 1599 mm duct, two 9 mm walls, two 40 mm faces."""
+    longest = max(max(p.size_mm) for p in cut.parts if p.kind == "frame")
+    assert longest == pytest.approx(1599 + 2 * 9 + 2 * cl.FRAME_FACE_MM, abs=3)
