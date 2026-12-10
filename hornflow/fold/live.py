@@ -128,7 +128,10 @@ def report_from_candidate(candidate: FoldCandidate, limits: dict | None = None) 
                   or f"{box[0]:.2f} x {box[1]:.2f} x {box[2]:.2f} m"),
          "verdict": "ok"},
         {"key": "panels", "label": "Plywood panels",
-         "text": f"{panel_count} - about {mass_kg:.0f} kg", "verdict": "ok"},
+         # the row says what the count counts: "6 panels, about 55 kg" reads as a
+         # sentence, "6 - about 55 kg" reads as an unlabelled dash (HORN-188)
+         "text": (f"{panel_count} panel" + ("s" if panel_count != 1 else "")
+                  + f", about {mass_kg:.0f} kg"), "verdict": "ok"},
     ]
     if depth_limit is not None:
         checks.append({"key": "depth_budget", "label": "Depth budget",

@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -214,6 +215,51 @@ def test_an_impossible_path_is_a_failed_check_not_a_400(project):
     assert report["reasons"] and "does not fit" in report["reasons"][0]
     assert out["glb_base64"] == ""
     assert out["bends"], "the editor still needs its rows to mark the check"
+
+
+def test_the_preview_writes_each_bend_label_from_the_editor_row(project):
+    """One number per bend: the drawing's label is the value its slider holds.
+
+    The U fold is asked for 180 deg, and the bend the model measures covers a little
+    less of the arc than that, so the label used to print 175 deg beside a slider
+    reading 180 (and the built radius beside the editor's own).  The label is
+    written from the editor's row, which is the same row the slider prints.
+    """
+    a = _actions(project)
+    out = a.bend_preview(run_id=a.run_dir.name, path_spec=_spec())
+
+    row = out["bends"][0]
+    label = out["side_view"]["bends"][0]["label"]
+    assert row["angle_deg"] == 180.0, "the editor's own row is the U fold asked for"
+    assert "%.0f deg" % row["angle_deg"] in label, (label, row)
+    assert "%.2f m" % row["radius_m"] in label, (label, row)
+
+
+def test_the_drawing_names_its_box_apart_from_the_outside_size(project):
+    """The picture is the bend plane; the outside size is the finished box.
+
+    The drawing's height is the duct's extent in the plane it turns in, and the
+    outside size's height is the third axis, which this view does not show, so the
+    two numbers cannot agree.  Each is named for what it measures, so a reader sees
+    why they differ (HORN-188).
+    """
+    a = _actions(project)
+    size = a.bend_preview(run_id=a.run_dir.name,
+                          path_spec=_spec())["side_view"]["size"]
+
+    assert size["drawing"][1] != size["outside"][1]
+    assert "in this view" in size["drawing_text"]
+    assert "outside the walls" in size["outside_text"]
+    assert size["drawing_text"] in size["caption"]
+    assert size["outside_text"] in size["caption"]
+
+
+def test_the_panels_row_says_panels_and_not_a_bare_count(project):
+    """"6 panels, about 55 kg": the row names what the count counts (HORN-188)."""
+    a = _actions(project)
+    report = a.bend_preview(run_id=a.run_dir.name, path_spec=_spec())["report"]
+    text = {check["key"]: check["text"] for check in report["checks"]}["panels"]
+    assert re.fullmatch(r"\d+ panels?, about \d+ kg", text), text
 
 
 def _params_copy(tmp_path) -> Path:

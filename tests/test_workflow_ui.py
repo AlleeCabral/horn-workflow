@@ -1044,7 +1044,7 @@ def test_the_bend_panel_compares_no_report_number_itself():
     assert "worst_risk +" not in js          # the word is printed, not assembled
 
 
-def _bend_report(**kw):
+def _bend_report(panel_count=14, worst_risk="medium", **kw):
     report = {
         "ok": True, "reasons": [], "bbox_m": [1.30, 1.60, 0.80],
         "fits_length": True,
@@ -1056,25 +1056,25 @@ def _bend_report(**kw):
             {"key": "self_intersection", "label": "Self-intersection",
              "text": "none", "verdict": "ok"},
             {"key": "risk", "label": "Bend risk",
-             "text": "medium (1.5 to 3 is the band)", "verdict": "warn"},
+             "text": "%s (1.5 to 3 is the band)" % worst_risk, "verdict": "warn"},
             {"key": "outside_size", "label": "Outside size",
-             "text": "1.30 x 1.60 x 0.80 m", "verdict": "ok"},
+             "text": "1.30 x 1.60 x 0.80 m outside the walls", "verdict": "ok"},
             {"key": "panels", "label": "Plywood panels",
-             "text": "14 - about 48 kg", "verdict": "ok"},
+             "text": "%d panels, about 48 kg" % panel_count, "verdict": "ok"},
             {"key": "depth_budget", "label": "Depth budget",
              "text": "fits 900 mm", "verdict": "ok"},
         ],
         "clearance_ok": True, "self_intersection": False,
-        "bends": [{"index": 1, "angle_deg": 175.0, "radius_m": 0.33,
+        "bends": [{"index": 1, "angle_deg": 180.0, "radius_m": 0.33,
                    "radius_ratio": 2.2, "point_m": [0.0, 0.0, 0.5],
-                   "risk": "medium"}],
-        "worst_risk": "medium",
+                   "risk": worst_risk}],
+        "worst_risk": worst_risk,
         "risk_bands": {"low_above": 3.0, "medium_above": 1.5,
                        "over": "bend radius / duct hydraulic radius"},
-        "min_radius_ok": True, "panel_count": 14, "est_mass_kg": 48.3,
+        "min_radius_ok": True, "panel_count": panel_count, "est_mass_kg": 48.3,
         "centreline_length_m": 1.499, "area_law_rms": 0.0001,
         "area_law_max_rel": 0.0002, "depth_limit_mm": 900.0, "fits_depth": True,
-        "fold_id": "path-r0.33-175-ab12", "family": "path",
+        "fold_id": "path-r0.33-180-ab12", "family": "path",
         "evidence": "ANALYTICAL_ESTIMATE",
     }
     report.update(kw)
@@ -1173,8 +1173,8 @@ def test_the_viewer_offers_the_bend_editor_and_draws_the_live_checks(
     assert "Wall clearance" in pane and "Self-intersection" in pane
     assert "Bend risk" in pane
     assert "medium (1.5 to 3 is the band)" in pane
-    assert "1.30 x 1.60 x 0.80 m" in pane
-    assert "14 - about 48 kg" in pane
+    assert "1.30 x 1.60 x 0.80 m outside the walls" in pane
+    assert "14 panels, about 48 kg" in pane
     assert "needs a 3-D check" in pane
     assert "Save as fold candidate" in pane
     assert 'id="bend-done"' in _dom(html, tab="viewer", budget=15000)
@@ -1196,8 +1196,8 @@ def test_bend_ignores_a_stale_answer(tmp_path, pipeline_run):
     pane = _rendered_pane(dom, "pane-viewer")
 
     assert 'id="bend-done"' in dom, "the page never painted an answer"
-    assert "99 - about" not in pane, "the older answer overwrote the newer one"
-    assert "14 - about" in pane
+    assert "99 panels" not in pane, "the older answer overwrote the newer one"
+    assert "14 panels, about 48 kg" in pane
 
 
 def test_bend_save_posts_the_path_and_the_run(tmp_path, pipeline_run):
@@ -1347,9 +1347,9 @@ def test_the_viewer_draws_the_channel_the_centre_the_bend_and_its_sizes(
     # the dimension lines, named, with the numbers the model measured
     for name in ("width", "height", "depth"):
         assert 'data-dim="%s"' % name in pane, name
-    assert "%.2f m wide" % picture["size"]["drawing"][0] in pane
-    assert "%.2f m tall" % picture["size"]["drawing"][1] in pane
-    assert "%.2f m deep" % picture["size"]["outside"][2] in pane
+    assert "%.2f m wide in this view" % picture["size"]["drawing"][0] in pane
+    assert "%.2f m tall in this view" % picture["size"]["drawing"][1] in pane
+    assert "%.2f m deep outside the walls" % picture["size"]["outside"][2] in pane
     # the hint line under the drawing is the model's, and it has the path length
     assert 'data-hint="drawing"' in pane and picture["hint"] in pane
 
@@ -1361,9 +1361,9 @@ def test_the_viewer_says_one_outside_size_and_the_smaller_drawing(
     view, dom = _drawing_page(pipeline_run)
     size = view["bend"]["side_view"]["size"]
 
-    # one string names the outside size, and the drawing's box is named as inside
+    # one string names the outside size, and the drawing's box is named as a view
     assert "outside the walls" in size["outside_text"]
-    assert "inside the walls" in size["drawing_text"]
+    assert "in this view" in size["drawing_text"]
     # the caption over the drawing carries both, each labelled
     assert dom.count(size["caption"]) == 1, size["caption"]
     assert '<div id="info">%s</div>' % size["caption"] in dom
@@ -1372,7 +1372,8 @@ def test_the_viewer_says_one_outside_size_and_the_smaller_drawing(
     # the checks row prints the same outside string, not a second spelling of it
     assert size["outside_text"] in _rendered_pane(dom, "pane-viewer")
     assert size["drawing"][0] < size["outside"][0]
-    assert "m wide" in dom and "m tall" in dom and "m deep" in dom
+    assert "m wide in this view" in dom and "m tall in this view" in dom
+    assert "m deep outside the walls" in dom
 
 
 def test_the_viewer_keeps_labels_numbers_and_points_apart(tmp_path, pipeline_run):
@@ -1505,3 +1506,150 @@ def test_the_bend_label_its_slider_and_the_checks_read_one_value_each(pipeline_r
     # the outside size is one string: the drawing's caption and the checks agree
     assert "outside the walls" in picture["size"]["outside_text"]
     assert picture["size"]["outside_text"] in picture["size"]["caption"]
+
+
+# ---------------------------------------------------------------------------
+#  one number per value, and every size named (HORN-188)
+# ---------------------------------------------------------------------------
+def test_the_drawing_and_the_outside_size_are_each_named_for_what_they_measure(
+        tmp_path, pipeline_run):
+    """The picture is the bend plane; the outside size is the finished box.
+
+    A reader saw "0.91 m tall" beside "Outside size 1.30 x 1.64 x 0.82 m", two
+    heights that cannot agree: the drawing's height is the duct's extent in the
+    plane the path turns in, and the outside height is the axis this view does not
+    show.  Every dimension the drawing prints names its own measure, so the two
+    numbers read as two things rather than one mistake (HORN-188).
+    """
+    _skip_without_browser()
+    view, dom = _drawing_page(pipeline_run)
+    pane = _rendered_pane(dom, "pane-viewer")
+    size = view["bend"]["side_view"]["size"]
+
+    assert size["drawing"][1] != size["outside"][1], "the two heights really differ"
+    captions = re.findall(r'class="bend-dim-label"[^>]*>([^<]*)<', pane)
+    assert len(captions) == 3, captions
+    for text in captions:
+        assert re.fullmatch(r"[-\d.]+ m (wide|tall|deep)", text.strip()) is None, text
+    assert "in this view" in " ".join(captions)
+    # the depth is the one of the three that is the outside size's own number
+    assert "%.2f m deep outside the walls" % size["outside"][2] in captions
+    # and the checks row prints the outside size, named, once
+    assert size["outside_text"] in pane
+
+
+def _preview_answer(pipeline_run):
+    """The model's answer to the U fold's preview, without the mesh to carry around.
+
+    A rendered test needs the picture the *model* sends, not a hand-written one: the
+    label and the rows in it are what the server wrote, which is the thing under
+    test (HORN-188).
+    """
+    from hornflow import config
+    from hornflow.app.bend import bend_preview
+    from hornflow.architecture.front_loaded import build_master
+    from hornflow.fold import PathSpec
+    from hornflow.io.state_store import load_state_file
+
+    state = load_state_file(pipeline_run / "state.json")
+    params = config.load(ROOT / "params" / "horn_jbl_1200b.yaml")
+    _, master = build_master(params, "folded_horn")
+    answer = bend_preview(pipeline_run, state,
+                          PathSpec.u_fold(master.length, 0.33).to_dict())
+    answer["glb_base64"] = ""
+    return answer
+
+
+def test_the_bend_label_and_the_angle_slider_show_one_number(tmp_path, pipeline_run):
+    """Two rendered texts, one bend: the label in the drawing and its slider agree.
+
+    The U fold is asked for 180 deg and the bend the model measures covers a little
+    less of the arc than that, so the label read "175 deg" beside a slider reading
+    180: two numbers for one bend.  The label is written from the editor's own row.
+    """
+    _skip_without_browser()
+    answer = _preview_answer(pipeline_run)
+    action = ("window.HornflowBend.render(window.HornflowView);"
+              " window.HornflowBend.ask(true);")
+    dom = _dom(_render_with(_local_view(pipeline_run),
+                            _bend_script(action, body=answer), at_end=True),
+               tab="viewer", budget=15000)
+    pane = _rendered_pane(dom, "pane-viewer")
+
+    drawn = re.search(r'class="bend-arc-label"[^>]*>([^<]*)<', pane)
+    shown = re.search(r'>Angle</label><span class="bend-value">([^<]*)</span>', pane)
+    assert drawn is not None and shown is not None, pane[:600]
+    angle = re.search(r"(-?\d+) deg", drawn.group(1))
+    slider = re.search(r"(-?\d+) deg", shown.group(1))
+    assert angle and slider, (drawn.group(1), shown.group(1))
+    assert angle.group(1) == slider.group(1), (drawn.group(1), shown.group(1))
+    assert "R %.2f m" % answer["bends"][0]["radius_m"] in drawn.group(1), \
+        drawn.group(1)
+
+
+_ACTIONS_PROBE = """(function () {
+  var root = document.documentElement;
+  function lines(node) {
+    var range = document.createRange();
+    range.selectNodeContents(node);
+    return range.getClientRects().length;
+  }
+  function lastLine(node) {
+    var range = document.createRange();
+    range.selectNodeContents(node);
+    var rects = range.getClientRects();
+    return rects.length ? rects[rects.length - 1] : null;
+  }
+  var panel = document.querySelector('#pane-viewer .bend-panel');
+  var actions = document.querySelector('#pane-viewer .bend-actions');
+  var expected = document.querySelector('#pane-viewer .bend-run-3d-expected');
+  var buttons = [], most = 0, below = 0, inside = 0;
+  Array.prototype.forEach.call(actions ? actions.querySelectorAll('button') : [],
+    function (node) {
+      buttons.push(node);
+      var count = lines(node);
+      if (count > most) { most = count; }
+    });
+  var box = panel ? panel.getBoundingClientRect() : null;
+  if (box) {
+    buttons.concat(expected ? [expected] : []).forEach(function (node) {
+      var last = lastLine(node);
+      if (!last) { return; }
+      if (last.bottom > box.bottom + 0.5 || last.bottom > window.innerHeight + 0.5) {
+        below += 1;
+      }
+    });
+  }
+  if (box && expected) {
+    var e = expected.getBoundingClientRect();
+    inside = (e.left >= box.left - 0.5 && e.right <= box.right + 0.5 &&
+              e.top >= box.top - 0.5) ? 1 : 0;
+  }
+  root.setAttribute('data-actions-probe', 'lines=' + most + ';buttons=' +
+                    buttons.length + ';below=' + below + ';inside=' + inside);
+}());"""
+
+
+def test_the_two_bottom_buttons_fit_and_their_sentence_is_not_cut_at_900(
+        tmp_path, pipeline_run):
+    """At a 900 px window the actions are two buttons and their price, all whole.
+
+    The row was one flex line, so each button broke over three lines and the 3-D
+    check's price was squeezed into a third column; at 900 px the panel cut the end
+    of that sentence off the bottom of the window (HORN-188).
+    """
+    _skip_without_browser()
+    answer = _preview_answer(pipeline_run)
+    action = ("window.HornflowBend.render(window.HornflowView);"
+              " window.HornflowBend.ask(true);")
+    script = _bend_script(action, body=answer) + chr(10) + _ACTIONS_PROBE
+    dom = _dom(_render_with(_local_view(pipeline_run), script, at_end=True),
+               tab="viewer", budget=15000, width=1280, height=900)
+    found = re.search(r'data-actions-probe="([^"]*)"', dom)
+    assert found is not None, "the actions probe did not run"
+    seen = dict(part.split("=", 1) for part in found.group(1).split(";") if part)
+    assert seen["buttons"] == "2", seen     # both actions are in the row
+    assert int(seen["lines"]) <= 2, seen    # a label on one line, two at worst
+    assert seen["below"] == "0", seen       # no last line falls past the panel
+    assert seen["inside"] == "1", seen      # the price stays inside the panel
+

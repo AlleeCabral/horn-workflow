@@ -45,8 +45,14 @@ def outside_size_text(outside) -> str:
 
 
 def drawing_size_text(width_m: float, height_m: float) -> str:
-    """The box this drawing spans, named as inside the walls."""
-    return "%.2f x %.2f m inside the walls" % (float(width_m), float(height_m))
+    """The box this picture spans, named as the view it is.
+
+    It is not the finished horn: the run's outside size is the 3-D box, and its
+    height is the axis this view does not show (the picture is the plane the path
+    turns in).  Naming the picture's own extent keeps the two numbers apart for a
+    reader instead of printing one word, "tall", for both (HORN-188).
+    """
+    return "%.2f x %.2f m in this view" % (float(width_m), float(height_m))
 
 
 def size_caption(outside, width_m: float, height_m: float) -> str:

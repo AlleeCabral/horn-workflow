@@ -94,7 +94,16 @@
   // the text keeps the mockup's size (15 px, the panel's own text) at every window
   // width and never scales with the picture (HORN-188).
   var TEXT_PX = 15;
-  var MARGIN = { left: 12, right: 84, top: 26, bottom: 44 };
+  // The right margin holds the height dimension, whose number is centred ON its
+  // line: half of "0.91 m tall in this view" at 15 px is about 97 px, plus the 18 px
+  // the line stands off the box (HORN-188).
+  var MARGIN = { left: 12, right: 132, top: 26, bottom: 44 };
+
+  // An estimate of a label's width at the fixed text size: used to keep a label
+  // inside the picture and to break a dimension line behind its number.
+  function textWidth(body) {
+    return String(body).length * TEXT_PX * 0.56;
+  }
 
   function scaleOf(model, width, height) {
     var box = model.box_m || [1, 1], origin = model.box_origin || [0, 0];
@@ -131,56 +140,74 @@
   }
 
   // A label kept inside the picture: its width is estimated from its characters at
-  // the fixed text size, so the anchor flips before the text can leave the box.
-  function insideX(scale, x, body, pad) {
-    var textW = String(body).length * TEXT_PX * 0.56;
-    var limit = scale.width - (pad || 6);
-    if (x + textW <= limit) { return { x: x, anchor: 'start' }; }
-    return { x: Math.min(x - 8, limit), anchor: 'end' };
+  // the fixed text size, so the placement flips before the text can leave the box.
+  function fitsLeft(x, body, pad) {
+    return x - textWidth(body) >= (pad || 6);
   }
 
-  // The three dimensions the tab draws, in pixels at the fixed text size.  The
-  // width and the height are lines on the box the model measured; the depth is
-  // across the bend plane, so it is the same number as a caption and no line.
+  // The three dimensions the tab draws, in pixels at the fixed text size.  Each
+  // number sits ON its own line and the line breaks where the text passes through
+  // it, so a dimension reads as one line with its size in the middle of it, not as
+  // a size parked beside a line (HORN-188).
+  //
+  // The width and the height are the picture's own extent in the plane the path
+  // turns in, so both say "in this view".  The depth is across that plane, which is
+  // the run's own outside depth, so it says "outside the walls".  The outside size
+  // names all three (bend_view) and its height is the axis this view does not show:
+  // the drawing's height and the outside height measure different things and are
+  // never printed under the same word.
   function dimensions(scale, size) {
     var origin = scale.origin, box = scale.box;
     var off = 18, tick = 6;
     var out = [];
+
+    var widthText = size.drawing[0].toFixed(2) + ' m wide in this view';
     var width = svgEl('g', { class: 'bend-dim', 'data-dim': 'width' });
-    var y = Math.min(scale.height - 6, scale.Y(origin[1]) + off + TEXT_PX);
-    width.appendChild(svgEl('line', { class: 'bend-dim-line',
-                                      x1: scale.X(origin[0]), y1: y,
-                                      x2: scale.X(origin[0] + box[0]), y2: y }));
-    [scale.X(origin[0]), scale.X(origin[0] + box[0])].forEach(function (x) {
-      width.appendChild(svgEl('line', { class: 'bend-dim-line',
-                                        x1: x, y1: y - tick, x2: x, y2: y + tick }));
+    var y = Math.min(scale.height - MARGIN.bottom / 2,
+                     scale.Y(origin[1]) + off + TEXT_PX);
+    var x1 = scale.X(origin[0]), x2 = scale.X(origin[0] + box[0]);
+    var mid = (x1 + x2) / 2, gap = textWidth(widthText) / 2 + 6;
+    [[x1, mid - gap], [mid + gap, x2]].forEach(function (span) {
+      if (span[1] > span[0]) {
+        width.appendChild(svgEl('line', { class: 'bend-dim-line',
+                                          x1: span[0], y1: y,
+                                          x2: span[1], y2: y }));
+      }
     });
-    width.appendChild(caption(scale, scale.X(origin[0] + box[0] / 2),
-                              Math.min(scale.height - 4, y + TEXT_PX + 2),
-                              size.drawing[0].toFixed(2) + ' m wide',
+    [x1, x2].forEach(function (tickX) {
+      width.appendChild(svgEl('line', { class: 'bend-dim-line',
+                                        x1: tickX, y1: y - tick,
+                                        x2: tickX, y2: y + tick }));
+    });
+    width.appendChild(caption(scale, mid, y + TEXT_PX / 3, widthText,
                               'bend-dim-label', 'middle'));
     out.push(width);
 
+    var heightText = size.drawing[1].toFixed(2) + ' m tall in this view';
     var height = svgEl('g', { class: 'bend-dim', 'data-dim': 'height' });
     var x = scale.X(origin[0] + box[0]) + off;
-    height.appendChild(svgEl('line', { class: 'bend-dim-line',
-                                       x1: x, y1: scale.Y(origin[1]),
-                                       x2: x, y2: scale.Y(origin[1] + box[1]) }));
-    [scale.Y(origin[1]), scale.Y(origin[1] + box[1])].forEach(function (lineY) {
-      height.appendChild(svgEl('line', { class: 'bend-dim-line',
-                                         x1: x - tick, y1: lineY,
-                                         x2: x + tick, y2: lineY }));
+    var top = scale.Y(origin[1] + box[1]), bottom = scale.Y(origin[1]);
+    var middle = (top + bottom) / 2, vGap = TEXT_PX / 2 + 4;
+    [[top, middle - vGap], [middle + vGap, bottom]].forEach(function (span) {
+      if (span[1] > span[0]) {
+        height.appendChild(svgEl('line', { class: 'bend-dim-line',
+                                          x1: x, y1: span[0],
+                                          x2: x, y2: span[1] }));
+      }
     });
-    height.appendChild(caption(scale, x + 6,
-                               scale.Y(origin[1] + box[1] / 2) + TEXT_PX / 3,
-                               size.drawing[1].toFixed(2) + ' m tall',
-                               'bend-dim-label', 'start'));
+    [top, bottom].forEach(function (lineY) {
+      height.appendChild(svgEl('line', { class: 'bend-dim-line',
+                                        x1: x - tick, y1: lineY,
+                                        x2: x + tick, y2: lineY }));
+    });
+    height.appendChild(caption(scale, x, middle + TEXT_PX / 3, heightText,
+                               'bend-dim-label', 'middle'));
     out.push(height);
 
     var depth = svgEl('g', { class: 'bend-dim', 'data-dim': 'depth' });
     depth.appendChild(caption(scale, MARGIN.left,
                               Math.max(TEXT_PX, scale.Y(origin[1] + box[1]) - 8),
-                              size.outside[2].toFixed(2) + ' m deep',
+                              size.outside[2].toFixed(2) + ' m deep outside the walls',
                               'bend-dim-label', 'start'));
     out.push(depth);
     return out;
@@ -194,11 +221,6 @@
                              width: scale.width, height: scale.height,
                              role: 'img',
                              'aria-label': 'Side view of the duct, its bend and its sizes' });
-    if (model.size) {
-      dimensions(scale, model.size).forEach(function (node) {
-        svg.appendChild(node);
-      });
-    }
     svg.appendChild(svgEl('rect', {
       class: 'bend-side-frame', x: scale.X(scale.origin[0]),
       y: scale.Y(scale.origin[1] + scale.box[1]),
@@ -246,7 +268,15 @@
         ask();
       });
       svg.appendChild(node);
-      var spot = insideX(scale, scale.X(handle[0]) + 14, bend.label, 8);
+      // The label goes above the bend and to the left of the handle, as the mockup
+      // draws it: the band is empty there, while the right of the handle runs into
+      // the outer wall.  It flips to the right only when the left has no room.
+      var labelX = scale.X(handle[0]) - 14;
+      var spot = fitsLeft(labelX, bend.label, 8)
+        ? { x: labelX, anchor: 'end' }
+        : { x: Math.min(scale.X(handle[0]) + 14,
+                       scale.width - textWidth(bend.label) - 6),
+            anchor: 'start' };
       var above = scale.Y(handle[1]) - 14;
       svg.appendChild(caption(scale, spot.x, Math.max(TEXT_PX, above), bend.label,
                               'bend-arc-label', spot.anchor));
@@ -267,6 +297,14 @@
       svg.appendChild(caption(scale, Math.min(scale.width - 6, scale.X(model.mouth.at[0])),
                               Math.min(scale.height - 4, scale.Y(model.mouth.at[1]) + TEXT_PX),
                               mouth, 'bend-label', placed));
+    }
+    // The dimensions go on last: a number on its own line crosses the picture's
+    // edge, and the channel's fill would cover it if the picture were painted over
+    // it (HORN-188).
+    if (model.size) {
+      dimensions(scale, model.size).forEach(function (node) {
+        svg.appendChild(node);
+      });
     }
     return svg;
   }
