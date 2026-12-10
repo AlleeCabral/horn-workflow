@@ -97,7 +97,8 @@ Live controls debounce input (about 150 ms) and never block the slider while wai
 - No horizontal overflow at 1280 px on every tab.
 - Token test: no colour literal outside the token block (hex, rgb, rgba; CSS and JS).
 - State tests: empty, error, read-only, stale-answer guard.
-- Run `tools/revert_proof.py`: each new test must fail without the change.
+- Each new test must fail without the change; the `proof` check in CI verifies it. Do not run
+  the revert proof locally.
 
 ## 9. Visual check before the pull request
 

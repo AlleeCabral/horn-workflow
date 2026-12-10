@@ -327,7 +327,7 @@ no labels; the view model is where they exist, and every consumer reads it.
 page renders the badge the model emitted), `tests/test_pipeline.py`
 (`test_report_claim_never_exceeds_weakest_input`).
 
-## ADR-0018 - Headless BEM is the Stage 2 solver (proposed, blocked on an owner decision)
+## ADR-0018 - Headless BEM is the Stage 2 solver (accepted, owner D1 amendment of 2026-12-03)
 
 **Problem.** Stage 2 has to run from Python (spec goal 6). Decision D1 splits the check
 into a tight *solver* check (headless BEM against AKABAK on the same model) and a loose
@@ -892,8 +892,11 @@ history had already recorded the same disagreement. The reference set-up (640-tr
 quarter model, xy symmetry, interior/exterior mouth interface) is to be re-run as a full
 model; that is issue HORN-140, under the Phase 3 epic.
 
-**Status.** Accepted and implemented; the validation evidence is the next Batch B step.
-The phase does not loosen the 1 to 2 dB D1 target.
+**Status.** Accepted on the owner's D1 amendment of 2026-12-03, which replaces the AKABAK
+gate with the three closed-form problems and states the model check on all 24 frequencies.
+Implemented; the validation evidence is the Batch B step. The phase does not loosen the 1 to
+2 dB D1 target, and acceptance moves no badge: every 3-D number keeps "3-D BEM, not validated"
+until the pipe oracle and the model check both pass (HORN-142).
 
 **Validation commands.** `python3 -m hornflow.bem_validate --convergence` (the model check),
 `--solver-check` (the solver check and the two negative controls) and
