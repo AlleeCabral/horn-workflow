@@ -1,0 +1,284 @@
+"""Cut list for the skeleton build: every plywood tile and frame, and the boards.
+
+The horn is a run of rectangular sections with a frame at each joint; inside
+a section, braces split each wall into tiles (`hornflow/manufacturing/tiles.py`).
+This module turns the horn's area law into the parts to cut:
+
+- the four walls of each section, developed along the flare, each split into
+  tiles by ``tiles.plan_wall``; a tile is a flat trapezoid between two braces,
+  and its sag (how far the flared wall leaves the flat tile) is reported;
+- each tile bends onto braces shaped to the flare; its sag and bend radius
+  say how far, so a thicker sheet that will not bend shows up;
+- the top and bottom walls lap over the side walls, so they are two
+  thicknesses wider than the duct;
+- one rectangular frame per joint and at each end, as four bars that travel flat;
+- the parts laid onto boards, a row packing with a saw gap, and the board count;
+- a CSV and an R12 DXF (one LINE per edge, a layer per board) for the shop.
+
+``aspect`` is the section's width over its height, the same along the horn,
+as the owner's rectangular sections have it. The area is the horn's own, so
+the 1-D results do not change.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from . import tiles as _tiles
+
+BOARD_MM = (2500.0, 1250.0)      # birch plywood board, the common European size
+GAP_MM = 6.0                     # saw kerf plus a margin between parts
+FRAME_FACE_MM = 40.0             # the frame's width around the duct
+
+
+@dataclass
+class Part:
+    name: str
+    kind: str                    # "tile" or "frame"
+    outline_mm: np.ndarray       # closed outline, in the part's own frame
+    thickness_mm: float
+    mass_kg: float
+    info: dict = field(default_factory=dict)
+
+    @property
+    def size_mm(self) -> tuple:
+        lo, hi = self.outline_mm.min(axis=0), self.outline_mm.max(axis=0)
+        return float(hi[0] - lo[0]), float(hi[1] - lo[1])
+
+
+@dataclass
+class Placement:
+    part: Part
+    board: int
+    x_mm: float
+    y_mm: float
+    turned: bool
+
+
+@dataclass
+class CutList:
+    parts: list
+    placements: list
+    boards: int
+    board_mm: tuple
+    material: str
+    notes: list = field(default_factory=list)
+
+    @property
+    def mass_kg(self) -> float:
+        return sum(p.mass_kg for p in self.parts)
+
+    @property
+    def tiles(self) -> list:
+        return [p for p in self.parts if p.kind == "tile"]
+
+
+def section_size_m(design, x: float, aspect: float = 1.0) -> tuple:
+    """Inner width and height of the duct at ``x`` [m]."""
+    area = float(design.area(float(x)))
+    return math.sqrt(area * aspect), math.sqrt(area / aspect)
+
+
+def _wall_curve(design, x0: float, x1: float, aspect: float, which: str, n: int = 200):
+    """Points along one wall from x0 to x1: (x, offset from the axis, wall width)."""
+    xs = np.linspace(x0, x1, n)
+    w, h = zip(*(section_size_m(design, x, aspect) for x in xs))
+    w, h = np.array(w), np.array(h)
+    if which in ("top", "bottom"):
+        return xs, h / 2.0, w
+    return xs, w / 2.0, h
+
+
+def _develop(xs, ys):
+    """Arc length along a wall's curve."""
+    ds = np.hypot(np.diff(xs), np.diff(ys))
+    return np.concatenate([[0.0], np.cumsum(ds)])
+
+
+def _sag_mm(xs, ys, i0: int, i1: int) -> float:
+    """Largest distance of the curve from the chord between two of its points."""
+    p0 = np.array([xs[i0], ys[i0]])
+    p1 = np.array([xs[i1], ys[i1]])
+    d = p1 - p0
+    norm = float(np.hypot(*d))
+    pts = np.column_stack([xs[i0:i1 + 1], ys[i0:i1 + 1]]) - p0
+    return float(np.max(np.abs(pts[:, 0] * d[1] - pts[:, 1] * d[0])) / norm) * 1e3
+
+
+def _trapezoid(length: float, w0: float, w1: float) -> np.ndarray:
+    return np.array([[0.0, -w0 / 2.0], [length, -w1 / 2.0], [length, w1 / 2.0],
+                     [0.0, w0 / 2.0], [0.0, -w0 / 2.0]])
+
+
+def wall_tiles(design, x0: float, x1: float, which: str, section: int, *,
+               material: str = "birch-ply-9", aspect: float = 1.0, **plan_kw) -> list:
+    """The tiles of one wall of one section, as flat trapezoids."""
+    mat = _tiles.MATERIALS[material]
+    t = mat.total_mm * 1e-3
+    xs, ys, widths = _wall_curve(design, x0, x1, aspect, which)
+    lap = 2.0 * t if which in ("top", "bottom") else 0.0
+    widths = widths + lap
+    s = _develop(xs, ys)
+    plan = _tiles.plan_wall(float(widths.max()), float(s[-1]), mat,
+                            near_throat=x0 < 0.3, **plan_kw)
+    cuts = np.linspace(0.0, s[-1], plan.tiles + 1)
+    idx = [int(np.argmin(np.abs(s - c))) for c in cuts]
+    parts = []
+    for k in range(plan.tiles):
+        i0, i1 = idx[k], idx[k + 1]
+        chord = float(np.hypot(xs[i1] - xs[i0], ys[i1] - ys[i0]))
+        w0, w1 = float(widths[i0]), float(widths[i1])
+        area = chord * (w0 + w1) / 2.0
+        sag = _sag_mm(xs, ys, i0, i1)
+        radius = chord ** 2 / (8.0 * sag * 1e-3) if sag > 1e-6 else math.inf
+        parts.append(Part(
+            f"S{section} {which} T{k + 1}/{plan.tiles}", "tile",
+            _trapezoid(chord, w0, w1) * 1e3, mat.total_mm, round(area * mat.mass_kg_m2, 3),
+            {"section": section, "wall": which, "x_from_m": round(float(xs[i0]), 4),
+             "x_to_m": round(float(xs[i1]), 4), "first_mode_hz": round(plan.first_mode_hz, 1),
+             "sag_mm": round(sag, 2), "bend_radius_m": round(radius, 2),
+             "verdict": plan.verdict}))
+    return parts
+
+
+def frame_parts(design, x: float, index: int, *, material: str = "birch-ply-15",
+                aspect: float = 1.0, face_mm: float = FRAME_FACE_MM,
+                wall_mm: float = 9.0) -> list:
+    """One rectangular frame at ``x``, as four bars that travel flat.
+
+    The frame rings the walls, so its opening is the duct plus two wall
+    thicknesses. The top and bottom bars run the full outer width; the side
+    bars fit between them.
+    """
+    mat = _tiles.MATERIALS[material]
+    w, h = section_size_m(design, x, aspect)
+    iw, ih = w * 1e3 + 2.0 * wall_mm, h * 1e3 + 2.0 * wall_mm
+    ow = iw + 2.0 * face_mm
+    bars = (("top", ow), ("bottom", ow), ("left", ih), ("right", ih))
+    out = []
+    for side, length in bars:
+        outline = np.array([[0.0, 0.0], [length, 0.0], [length, face_mm], [0.0, face_mm],
+                            [0.0, 0.0]])
+        out.append(Part(f"F{index} {side}", "frame", outline, mat.total_mm,
+                        round(length * face_mm * 1e-6 * mat.mass_kg_m2, 3),
+                        {"x_m": round(float(x), 4),
+                         "opening_mm": (round(iw, 1), round(ih, 1))}))
+    return out
+
+
+def nest(parts, board_mm=BOARD_MM, gap_mm: float = GAP_MM) -> tuple:
+    """Lay the parts onto boards by their bounding boxes, in rows; turned when needed."""
+    bx, by = map(float, board_mm)
+    placements, board, x, y, row = [], 1, 0.0, 0.0, 0.0
+    order = sorted(parts, key=lambda p: -max(p.size_mm))
+    for p in order:
+        a, b = p.size_mm
+        options = [(a, b, False), (b, a, True)]
+        options = [o for o in options if o[0] <= bx and o[1] <= by]
+        if not options:
+            raise ValueError(f"{p.name} ({a:.0f} x {b:.0f} mm) does not fit a "
+                             f"{bx:.0f} x {by:.0f} mm board")
+        # the orientation that keeps the row shallow
+        w, h, turned = min(options, key=lambda o: o[1])
+        if x + w > bx:
+            x, y, row = 0.0, y + row + gap_mm, 0.0
+        if y + h > by:
+            board, x, y, row = board + 1, 0.0, 0.0, 0.0
+        placements.append(Placement(p, board, x, y, turned))
+        x += w + gap_mm
+        row = max(row, h)
+    return placements, board
+
+
+def cut_list(design, frames_m=None, *, sections: int = 3, material: str = "birch-ply-9",
+             frame_material: str = "birch-ply-15", aspect: float = 1.0,
+             printed_to_m: float = 0.0, board_mm=BOARD_MM, **plan_kw) -> CutList:
+    """Every tile and frame of the plywood part of the horn, nested onto boards.
+
+    ``frames_m`` are the joints along the horn; by default ``sections`` equal
+    sections from ``printed_to_m`` (where the printed throat ends) to the mouth.
+    """
+    length = float(design.length)
+    start = float(printed_to_m)
+    if not 0.0 <= start < length:
+        raise ValueError(f"the plywood starts on the horn, 0 to {length:.3f} m")
+    if frames_m is None:
+        if sections < 1:
+            raise ValueError("at least one section")
+        frames_m = list(np.linspace(start, length, int(sections) + 1))
+    frames = sorted({round(float(x), 6) for x in frames_m} | {start, length})
+    frames = [x for x in frames if start <= x <= length]
+    wall_mm = _tiles.MATERIALS[material].total_mm
+    parts = []
+    for i, (x0, x1) in enumerate(zip(frames[:-1], frames[1:]), start=1):
+        for which in ("top", "bottom", "left", "right"):
+            parts += wall_tiles(design, x0, x1, which, i, material=material, aspect=aspect,
+                                **plan_kw)
+    for j, x in enumerate(frames, start=1):
+        parts += frame_parts(design, x, j, material=frame_material, aspect=aspect,
+                             wall_mm=wall_mm)
+    by_material = {}
+    for p in parts:
+        by_material.setdefault(p.thickness_mm, []).append(p)
+    placements, boards, notes = [], 0, []
+    for thick, group in sorted(by_material.items()):
+        placed, n = nest(group, board_mm)
+        for pl in placed:
+            pl.board += boards
+        placements += placed
+        boards += n
+        notes.append(f"{n} boards of {thick:g} mm")
+    tile_parts = [p for p in parts if p.kind == "tile"]
+    worst = max(tile_parts, key=lambda p: p.info["sag_mm"])
+    tightest = min(p.info["bend_radius_m"] for p in tile_parts)
+    notes.append(f"largest tile sag {worst.info['sag_mm']:.1f} mm ({worst.name}): the tiles "
+                 f"bend onto braces shaped to the flare, at a radius of {tightest:.1f} m or more")
+    return CutList(parts, placements, boards, tuple(board_mm), material, notes)
+
+
+def write_csv(cut: CutList, path) -> Path:
+    """One row per part, sizes in mm, for the shop."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = ["part,kind,board,thickness_mm,length_mm,width_mm,mass_kg,x_from_m,x_to_m,"
+            "first_mode_hz,sag_mm,bend_radius_m"]
+    board_of = {id(pl.part): pl.board for pl in cut.placements}
+    for p in cut.parts:
+        a, b = p.size_mm
+        i = p.info
+        rows.append(",".join(str(v) for v in (
+            p.name, p.kind, board_of.get(id(p), ""), p.thickness_mm, round(a, 1), round(b, 1),
+            p.mass_kg, i.get("x_from_m", i.get("x_m", "")), i.get("x_to_m", ""),
+            i.get("first_mode_hz", ""), i.get("sag_mm", ""), i.get("bend_radius_m", ""))))
+    path.write_text("\n".join(rows) + "\n", encoding="ascii")
+    return path
+
+
+def dxf_polylines(cut: CutList) -> list:
+    """Every outline at its place on its board, boards side by side, a layer each."""
+    out = []
+    bx, by = cut.board_mm
+    for pl in cut.placements:
+        shapes = [pl.part.outline_mm]
+        lo = pl.part.outline_mm.min(axis=0)
+        for shape in shapes:
+            pts = shape - lo
+            if pl.turned:
+                pts = pts[:, ::-1]
+            origin = np.array([(pl.board - 1) * (bx + 200.0) + pl.x_mm, pl.y_mm])
+            out.append((f"board{pl.board}", pts + origin))
+    for b in range(1, cut.boards + 1):
+        x0 = (b - 1) * (bx + 200.0)
+        out.append((f"board{b}_edge", np.array([[x0, 0.0], [x0 + bx, 0.0], [x0 + bx, by],
+                                                 [x0, by], [x0, 0.0]])))
+    return out
+
+
+def write_dxf(cut: CutList, path) -> Path:
+    from .. import build
+
+    return build.write_dxf(dxf_polylines(cut), path)
