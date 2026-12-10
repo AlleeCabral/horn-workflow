@@ -1328,9 +1328,11 @@ def test_the_viewer_draws_the_channel_the_centre_the_bend_and_its_sizes(
     pane = _rendered_pane(dom, "pane-viewer")
     picture = view["bend"]["side_view"]
 
-    # the channel is the cells the body is swept through, not one offset polygon
-    assert pane.count('class="bend-channel"') == len(picture["channel"])
-    assert picture["channel"] and len(picture["channel"]) > 10
+    # the channel is the band between the two walls, as the mockup draws it
+    assert pane.count('class="bend-channel"') == 1
+    assert 'data-channel="band"' in pane
+    assert 'data-wall="outer"' in pane and 'data-wall="inner"' in pane
+    assert len(picture["channel"]) == len(picture["outer"]) + len(picture["inner"])
     # the centre path is dashed and the bend is an orange arc with a handle
     assert 'data-centre="path"' in pane
     centre = _rule("bend-centre")
@@ -1359,14 +1361,16 @@ def test_the_viewer_says_one_outside_size_and_the_smaller_drawing(
     view, dom = _drawing_page(pipeline_run)
     size = view["bend"]["side_view"]["size"]
 
-    # the caption over the drawing carries both sizes, each labelled
+    # one string names the outside size, and the drawing's box is named as inside
+    assert "outside the walls" in size["outside_text"]
+    assert "inside the walls" in size["drawing_text"]
+    # the caption over the drawing carries both, each labelled
     assert dom.count(size["caption"]) == 1, size["caption"]
     assert '<div id="info">%s</div>' % size["caption"] in dom
     assert size["outside_text"] in size["caption"]
     assert size["drawing_text"] in size["caption"]
-    # the check row names the same outside numbers, and the drawing labels its box
-    numbers = "%.2f x %.2f x %.2f m" % tuple(size["outside"])
-    assert numbers in _rendered_pane(dom, "pane-viewer")
+    # the checks row prints the same outside string, not a second spelling of it
+    assert size["outside_text"] in _rendered_pane(dom, "pane-viewer")
     assert size["drawing"][0] < size["outside"][0]
     assert "m wide" in dom and "m tall" in dom and "m deep" in dom
 
@@ -1394,27 +1398,27 @@ def test_the_viewer_drawing_fits_at_1280_1440_and_1920(tmp_path, pipeline_run):
         assert int(measured["scroll"]) <= width, (width, measured)
 
 
-def test_the_drawn_channel_has_no_hook_where_the_body_pinches(tmp_path, pipeline_run):
+def test_the_drawn_channel_is_a_band_that_closes_at_the_pinch(tmp_path, pipeline_run):
     """The hook was the drawing; the pinch is the body.
 
-    A single offset polygon folds back on itself where the in-plane half height
-    passes the bend radius, which drew a hook the duct does not have.  The cells
-    are the body's own sections, so consecutive cells share their edge and the
-    union shows the pinch; the model names the closing, and test_fold_live holds
-    that sentence (HORN-188).
+    One offset polygon folded back on itself where the in-plane half height passes
+    the bend radius, and drew a hook the duct does not have.  The band runs along
+    the outer wall and back along the inner one, so the fill closes at the pinch and
+    the model names the closing (test_fold_live holds that sentence).
     """
     _skip_without_browser()
     view, dom = _drawing_page(pipeline_run)
     picture = view["bend"]["side_view"]
 
-    for first, second in zip(picture["channel"], picture["channel"][1:]):
-        shared = [corner for corner in first if corner in second]
-        assert len(shared) == 2, (first, second)
+    band = picture["channel"]
+    assert len(band) == len(picture["outer"]) + len(picture["inner"])
+    assert band[:len(picture["outer"])] == picture["outer"]
     assert picture["pinch"] is not None, "the model did not find the pinch"
     assert picture["pinch"]["mm"] > 0, picture["pinch"]
-    # the drawing is the cells, not the one polygon that hooked
+    # the page draws the band once, with both walls stroked
     pane = _rendered_pane(dom, "pane-viewer")
-    assert pane.count('class="bend-channel"') == len(picture["channel"])
+    assert pane.count('class="bend-channel"') == 1
+    assert 'fill-rule="evenodd"' in pane
 
 
 def _rule(name):
@@ -1422,3 +1426,82 @@ def _rule(name):
     css = (UI / "app.css").read_text(encoding="utf-8")
     at = css.index(".%s {" % name)
     return css[at:css.index("}", at)]
+
+
+# ---------------------------------------------------------------------------
+#  the drawing's text: the mockup's size, inside its box at a 900 px window
+# ---------------------------------------------------------------------------
+_TEXT_PROBE = """(function () {
+  var root = document.documentElement;
+  var svg = document.querySelector('#pane-viewer .bend-side');
+  var panel = document.querySelector('#pane-viewer .bend-panel');
+  var out = [];
+  var texts = svg ? svg.querySelectorAll('text') : [];
+  var box = svg ? svg.getBoundingClientRect() : null;
+  var outside = 0;
+  if (box) {
+    Array.prototype.forEach.call(texts, function (node) {
+      var b = node.getBoundingClientRect();
+      if (b.left < box.left - 0.5 || b.right > box.right + 0.5 ||
+          b.top < box.top - 0.5 || b.bottom > box.bottom + 0.5) { outside += 1; }
+    });
+  }
+  var panelOut = 0;
+  var panelBox = panel ? panel.getBoundingClientRect() : null;
+  if (panelBox) {
+    Array.prototype.forEach.call(panel.querySelectorAll('*'), function (node) {
+      var text = (node.textContent || '').trim();
+      if (!text || node.children.length) { return; }
+      var b = node.getBoundingClientRect();
+      if (b.width <= 0 || b.height <= 0) { return; }
+      if (b.bottom > panelBox.bottom + 0.5 || b.top < panelBox.top - 0.5 ||
+          b.right > panelBox.right + 0.5 || b.left < panelBox.left - 0.5) {
+        panelOut += 1;
+      }
+    });
+  }
+  var drawing = texts.length ? parseFloat(getComputedStyle(texts[0]).fontSize) : 0;
+  var inside = panel ? parseFloat(getComputedStyle(panel).fontSize) : 0;
+  out.push('texts=' + texts.length, 'outside=' + outside,
+           'drawing=' + drawing, 'panel=' + inside, 'panelout=' + panelOut);
+  root.setAttribute('data-text-probe', out.join(';'));
+}());"""
+
+
+def test_every_drawing_and_panel_text_stays_in_its_box_at_900(
+        tmp_path, pipeline_run):
+    """At a 900 px window no text leaves the drawing or the panel, at any width."""
+    _skip_without_browser()
+    view = _local_view(pipeline_run)
+    action = ("window.HornflowBend.render(window.HornflowView);"
+              " window.HornflowBend.ask(true);")
+    script = _bend_script(action) + chr(10) + _TEXT_PROBE
+    measured = {}
+    for width in (1280, 1440, 1920):
+        dom = _dom(_render_with(view, script, at_end=True), tab="viewer",
+                   budget=15000, width=width, height=900)
+        found = re.search(r'data-text-probe="([^"]*)"', dom)
+        assert found is not None, ("the text probe did not run", width)
+        measured[width] = dict(part.split("=", 1)
+                               for part in found.group(1).split(";") if part)
+        seen = measured[width]
+        assert int(seen["texts"]) >= 6, (width, seen)
+        assert seen["outside"] == "0", (width, seen)
+        assert seen["panelout"] == "0", (width, seen)
+        # the mockup's size, and at most 1.2 times the panel's own text
+        assert float(seen["drawing"]) <= 1.2 * float(seen["panel"]), (width, seen)
+        assert float(seen["drawing"]) >= 14.0, (width, seen)
+
+
+def test_the_bend_label_its_slider_and_the_checks_read_one_value_each(pipeline_run):
+    """The label, the slider and the checks read the same values, not copies."""
+    view = _local_view(pipeline_run)
+    picture = view["bend"]["side_view"]
+    row = view["bend"]["bends"][0]
+
+    label = picture["bends"][0]["label"]
+    assert label == "Bend 1 · %d deg · R %.2f m" % (round(row["angle_deg"]),
+                                                   row["radius_m"]), label
+    # the outside size is one string: the drawing's caption and the checks agree
+    assert "outside the walls" in picture["size"]["outside_text"]
+    assert picture["size"]["outside_text"] in picture["size"]["caption"]

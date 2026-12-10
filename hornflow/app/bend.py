@@ -184,7 +184,7 @@ def bend_view(state: dict, *, host: str = "static") -> dict:
             "tail_m": tail,
             "length_m": length,
             "presets": presets(length) if length > 0.0 else {},
-            "side_view": _drawing_for(state, chosen, metadata),
+            "side_view": _drawing_for(state, chosen, metadata, rows),
             "saved": metadata.get("source") == "saved path",
             "saved_note": _saved_note(state, chosen, metadata),
             "fold_id": chosen.get("fold_id"),
@@ -194,15 +194,18 @@ def bend_view(state: dict, *, host: str = "static") -> dict:
             "can_preview": spec is not None and host != "static"}
 
 
-def _drawing_for(state: dict, chosen: dict, metadata: dict) -> dict:
+def _drawing_for(state: dict, chosen: dict, metadata: dict, rows=None) -> dict:
     """The side view the Viewer draws, completed for a run stored before it.
 
     A new run stores the whole picture with its fold candidate.  An older run
     stored the outline, the centreline and the handle, and the drawing is rebuilt
     from those plus the bend rows and the packaging the state does carry, never
     from a new solve (HORN-188).
+
+    ``rows`` are the editor's own bend rows, the values its sliders show; each bend
+    label is written from them, so the label and the slider cannot disagree.
     """
-    from ..fold.side_view import with_drawing
+    from ..fold.side_view import bend_label, with_drawing
 
     stored = metadata.get("side_view") or {}
     if not stored:
@@ -222,8 +225,12 @@ def _drawing_for(state: dict, chosen: dict, metadata: dict) -> dict:
         if area and aspect > 0.0:
             height = math.sqrt(float(area) / aspect)
             mouth_size = (float(area) / height, height)
-    return with_drawing(stored, chosen.get("bends") or [],
-                        chosen.get("packaging") or {}, mouth_size)
+    drawing = with_drawing(stored, chosen.get("bends") or [],
+                           chosen.get("packaging") or {}, mouth_size)
+    for bend, editor in zip(drawing.get("bends") or [], rows or []):
+        bend["label"] = bend_label(bend["index"], float(editor.get("angle_deg") or 0.0),
+                                   float(editor.get("radius_m") or 0.0))
+    return drawing
 
 
 # The 3-D check's price, measured rather than guessed: the JBL U fold on
