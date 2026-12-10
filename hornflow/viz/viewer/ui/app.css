@@ -493,8 +493,15 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .bend-note.warn { border-color: var(--accent); background: var(--accent-band); }
 .bend-note.warn .bend-note-title { color: var(--accent); }
 .bend-error { color: var(--bad); font-weight: 600; }
-.bend-actions { margin-top: auto; display: flex; gap: 10px; }
-.bend-save { flex: 1; }
+/* The two actions are the bottom row, and each keeps its label on one line (two at
+   worst): squeezing them beside the 3-D check's price broke "Save as fold
+   candidate" over three lines.  That price is the model's sentence, so it takes the
+   full width under them, and at a 900 px window the panel has room to show it
+   without a scroll (HORN-188). */
+.bend-actions { margin-top: auto; display: flex; flex-wrap: wrap; gap: 8px;
+                align-items: stretch; flex: 0 0 auto; }
+.bend-actions .btn { flex: 1 1 auto; padding: 0 12px; }
+.bend-run-3d-expected { flex: 1 1 100%; font-size: 12px; line-height: 1.4; }
 #pane-viewer { display: flex; flex-direction: column; min-height: 0; }
 #wrap {
   flex: 1; min-height: 0; display: flex; background: var(--panel);

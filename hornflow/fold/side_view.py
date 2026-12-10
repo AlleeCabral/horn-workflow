@@ -45,8 +45,14 @@ def outside_size_text(outside) -> str:
 
 
 def drawing_size_text(width_m: float, height_m: float) -> str:
-    """The box this drawing spans, named as inside the walls."""
-    return "%.2f x %.2f m inside the walls" % (float(width_m), float(height_m))
+    """The box this picture spans, named as the view it is.
+
+    It is not the finished horn: the run's outside size is the 3-D box, and its
+    height is the axis this view does not show (the picture is the plane the path
+    turns in).  Naming the picture's own extent keeps the two numbers apart for a
+    reader instead of printing one word, "tall", for both (HORN-188).
+    """
+    return "%.2f x %.2f m in this view" % (float(width_m), float(height_m))
 
 
 def size_caption(outside, width_m: float, height_m: float) -> str:
@@ -54,6 +60,18 @@ def size_caption(outside, width_m: float, height_m: float) -> str:
     outer = outside_size_text(outside)
     inner = drawing_size_text(width_m, height_m)
     return "%s, %s" % (outer, inner) if outer else inner
+
+
+def drawing_labels(width_m: float, height_m: float) -> dict:
+    """One label per dimension the picture can measure, written here to place.
+
+    The page places these strings and does not build them, so one module formats
+    every size on the tab: the two drawn dimensions, the caption over the picture
+    and the checks row.  The third outside size, the depth, is across this plane
+    and has no line, so it lives in the caption alone (HORN-188).
+    """
+    return {"width": "%.2f m wide in this view" % float(width_m),
+            "height": "%.2f m tall in this view" % float(height_m)}
 
 
 def _pairs(array) -> list:
@@ -173,7 +191,8 @@ def _drawing(centre, tangents, heights, bends_in, packaging, mouth_size) -> dict
             "outside": [round(value, 3) for value in outside],
             "drawing_text": drawing_size_text(drawing_w, drawing_h),
             "outside_text": outside_size_text(outside),
-            "caption": size_caption(outside, drawing_w, drawing_h)}
+            "caption": size_caption(outside, drawing_w, drawing_h),
+            "labels": drawing_labels(drawing_w, drawing_h)}
 
     # The mouth carries its own size, from the last section the fold built.
     mouth = {"at": _pairs(centre[-1:] + tangents[-1:] * 0.04)[0],

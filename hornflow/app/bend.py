@@ -194,6 +194,40 @@ def bend_view(state: dict, *, host: str = "static") -> dict:
             "can_preview": spec is not None and host != "static"}
 
 
+def _editor_labels(drawing: dict, rows) -> dict:
+    """Write each bend's label from the editor's own row (HORN-188).
+
+    The label and the slider are the same numbers by construction: the row is what
+    the editor holds and what its slider prints.  The bend the model measures covers
+    a little less of the arc than the row asks for (the detection window), so a label
+    built from the measurement printed "175 deg" beside a slider reading 180; the
+    drawing's picture stays the measured geometry, its label is the editor's row.
+    """
+    from ..fold.side_view import bend_label
+
+    for bend, editor in zip(drawing.get("bends") or [], rows or []):
+        bend["label"] = bend_label(bend["index"],
+                                   float(editor.get("angle_deg") or 0.0),
+                                   float(editor.get("radius_m") or 0.0))
+    return drawing
+
+
+def _add_drawing_labels(drawing: dict) -> dict:
+    """Give a stored drawing the three strings the page places (HORN-188).
+
+    ``with_drawing`` completes a run stored before the picture existed.  A run stored
+    since then carries the picture and its sizes but not the labels, and they are
+    written here rather than in the browser, so one module formats every size.
+    """
+    from ..fold.side_view import drawing_labels
+
+    size = drawing.get("size")
+    if size and not size.get("labels"):
+        box = list(size.get("drawing") or [0.0, 0.0])
+        drawing["size"] = dict(size, labels=drawing_labels(box[0], box[1]))
+    return drawing
+
+
 def _drawing_for(state: dict, chosen: dict, metadata: dict, rows=None) -> dict:
     """The side view the Viewer draws, completed for a run stored before it.
 
@@ -205,7 +239,7 @@ def _drawing_for(state: dict, chosen: dict, metadata: dict, rows=None) -> dict:
     ``rows`` are the editor's own bend rows, the values its sliders show; each bend
     label is written from them, so the label and the slider cannot disagree.
     """
-    from ..fold.side_view import bend_label, with_drawing
+    from ..fold.side_view import with_drawing
 
     stored = metadata.get("side_view") or {}
     if not stored:
@@ -227,10 +261,8 @@ def _drawing_for(state: dict, chosen: dict, metadata: dict, rows=None) -> dict:
             mouth_size = (float(area) / height, height)
     drawing = with_drawing(stored, chosen.get("bends") or [],
                            chosen.get("packaging") or {}, mouth_size)
-    for bend, editor in zip(drawing.get("bends") or [], rows or []):
-        bend["label"] = bend_label(bend["index"], float(editor.get("angle_deg") or 0.0),
-                                   float(editor.get("radius_m") or 0.0))
-    return drawing
+    _add_drawing_labels(drawing)
+    return _editor_labels(drawing, rows)
 
 
 # The 3-D check's price, measured rather than guessed: the JBL U fold on
@@ -331,5 +363,7 @@ def bend_preview(run_dir, state, path_spec) -> dict:
 
     return {"report": report, "glb_base64": scene,
             "path_spec": spec.to_dict(), **editor,
-            "side_view": _side_view(candidate),
+            # the drawing comes from the built bend, its labels from the editor's
+            # rows, so the label and the slider print one number (HORN-188)
+            "side_view": _editor_labels(_side_view(candidate), editor["bends"]),
             "elapsed_ms": round((time.perf_counter() - start) * 1e3, 1)}
