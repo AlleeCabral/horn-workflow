@@ -48,7 +48,8 @@ BEM_FIXTURES = ROOT / "tests" / "fixtures" / "bem_export"
 BEM_MANIFEST = Path("deliverables") / "bem" / "bem_manifest.json"
 
 __all__ = ["ACCEPT_REASONS", "ApiError", "AppActions", "copy_exports", "live_server_factory",
-           "load_state_file", "project", "pipeline_run", "run_copy", "update_state"]
+           "load_state_file", "project", "pipeline_run", "run_copy", "update_state",
+           "fold_design_state"]
 
 
 @contextmanager
@@ -165,6 +166,22 @@ def update_state(path, fn):
     """
     from hornflow.io.state_store import update_state as _update
     return _update(path, fn)
+
+
+def fold_design_state(run_dir) -> dict:
+    """The run's state with the fold it ranked first as the design (ADR-0019).
+
+    The app shows the straight horn until the owner saves a fold, so a test that
+    draws, labels or sounds a bend says the fold is the design, which is exactly
+    what a saved path records.
+    """
+    state = json.loads((Path(run_dir) / "state.json").read_text(encoding="utf-8"))
+    chosen = (((state.get("validation") or {}).get("fold_selection") or {})
+              .get("chosen") or {})
+    state.setdefault("validation", {})["design"] = {
+        "kind": "fold", "fold_id": chosen.get("fold_id"),
+        "family": chosen.get("family"), "saved_utc": None}
+    return state
 
 
 def copy_exports(run_dir, pattern: str = "Akabak-Rad1_23Sept26-*") -> Path:

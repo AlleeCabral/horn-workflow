@@ -70,6 +70,86 @@ def chosen_fold(state: dict) -> dict:
     return chosen or {}
 
 
+def design_record(state: dict) -> dict:
+    """The design the run recorded, or straight for a run stored before it did.
+
+    ADR-0019: the app shows straight rings and sections until the owner saves a
+    fold, so a run whose state predates the record is read as straight rather
+    than as the fold D3 happened to rank first.
+    """
+    record = (state.get("validation") or {}).get("design") or {}
+    if record:
+        return record
+    return {"kind": "straight", "fold_id": None, "family": "straight",
+            "saved_utc": None}
+
+
+def design_fold(state: dict) -> dict:
+    """The candidate the design names, found in the run's own candidate list.
+
+    The pipeline records the design's fold id, so the app never re-decides which
+    fold is the design: it reads the id and looks the candidate up.
+    """
+    record = design_record(state)
+    folds = state.get("fold_candidates") or []
+    fold = next((f for f in folds if f.get("fold_id") == record.get("fold_id")), None)
+    if fold is not None:
+        return fold
+    straight = next((f for f in folds if f.get("family") == "straight"), None)
+    return straight if straight is not None else chosen_fold(state)
+
+
+def design_view(state: dict) -> dict:
+    """The design, in the words the header prints: straight, or the saved fold.
+
+    ``label`` is the whole sentence (``Design: straight``, or
+    ``Design: your saved path, saved 10 Dec 2026``), so the page places the
+    model's words and composes nothing (ADR-0019).
+    """
+    record = design_record(state)
+    if record.get("kind") != "fold":
+        label = "Design: straight"
+        return {"kind": "straight", "fold_id": record.get("fold_id"),
+                "name": "straight", "saved": None, "label": label,
+                # The Build tab's parts are the straight portable horn's, which is
+                # the design here, so the two agree without a caveat.
+                "build_note": (label + ". These parts are the straight horn: the "
+                               "throat rings and the L sections.")}
+    fold = design_fold(state)
+    name = _design_name(record.get("family") or fold.get("family"))
+    day = _saved_day(record.get("saved_utc"))
+    label = f"Design: {name}, saved {day}" if day else f"Design: {name}"
+    return {"kind": "fold", "fold_id": record.get("fold_id"), "name": name,
+            "saved": day or None, "label": label,
+            # A folded design's cut list is not built yet (HORN-40), and the parts
+            # below are still the straight horn's; saying so is the honest note.
+            "build_note": (label + ". These parts are the straight horn; the folded "
+                           "design's own cut list is HORN-40 and is not built yet.")}
+
+
+def _design_name(family) -> str:
+    """A fold family as the header names it, saved paths included."""
+    from .view import fold_words
+
+    text = str(family or "").strip()
+    if text in ("", "path", "saved path"):
+        return "your saved path"
+    return fold_words(text)
+
+
+def _saved_day(stamp) -> str:
+    """The day a path was saved, as "10 Dec 2026", in the reader's own zone."""
+    import datetime as _dt
+
+    from .view import MONTHS
+
+    try:
+        moment = _dt.datetime.fromisoformat(str(stamp)).astimezone()
+    except (TypeError, ValueError):
+        return ""
+    return f"{moment.day} {MONTHS[moment.month - 1]} {moment.year}"
+
+
 def acoustics_view(state: dict) -> dict:
     """What a bent design's curve is worth, in the model's words (HORN-98).
 
@@ -80,7 +160,7 @@ def acoustics_view(state: dict) -> dict:
     """
     from ..fold.bends import RISK_ORDER
 
-    chosen = chosen_fold(state)
+    chosen = design_fold(state)
     bends = chosen.get("bends") or []
     bent = bool(bends)
     # One word per bend, and the view reads that word and nothing else: the
@@ -103,7 +183,12 @@ def acoustics_view(state: dict) -> dict:
     if needs_3d:
         reason = _bend_sentence(bends[0], worst, _band_top(state))
     return {"bent": bent,
-            "label": "unchanged by bending (1-D model)" if bent else None,
+            # The Sound tab's 1-D label speaks about the design: a bent curve is
+            # unchanged by the bend, and a straight design has no bend at all.  A
+            # run with no 1-D result has no label, and the tab says "not run yet".
+            "label": ("unchanged by bending (1-D model)" if bent
+                      else "the straight horn" if state.get("simulation_runs")
+                      else None),
             "needs_3d": needs_3d,
             "reason": reason,
             "evidence": "ANALYTICAL_ESTIMATE"}
@@ -168,7 +253,10 @@ def bend_view(state: dict, *, host: str = "static") -> dict:
     from ..fold import PathSpec
     from ..fold.path_spec import editor_bends, spec_from_bends
 
-    chosen = chosen_fold(state)
+    # The editor opens on the design (ADR-0019): straight by default, the saved
+    # path once the owner saved one.  D3's ranking stays in the fold selection
+    # record; it is not what the app shows.
+    chosen = design_fold(state)
     metadata = chosen.get("metadata") or {}
     limits = ((state.get("run") or {}).get("inputs") or {}).get("limits") or {}
     spec = metadata.get("path_spec")
@@ -186,7 +274,7 @@ def bend_view(state: dict, *, host: str = "static") -> dict:
             "presets": presets(length) if length > 0.0 else {},
             "side_view": _drawing_for(state, chosen, metadata, rows),
             "saved": metadata.get("source") == "saved path",
-            "saved_note": _saved_note(state, chosen, metadata),
+            "saved_note": _saved_note(state),
             "fold_id": chosen.get("fold_id"),
             "family": chosen.get("family"),
             "limits": dict(limits),
@@ -296,11 +384,12 @@ def _run_3d_action(state: dict, host: str) -> dict:
             "reason": reason}
 
 
-def _saved_note(state: dict, chosen: dict, metadata: dict) -> dict | None:
+def _saved_note(state: dict) -> dict | None:
     """The sentence about the owner's saved path, or ``None`` (task 0.4).
 
     The run records what happened to the saved path; the Viewer prints this
-    sentence, which is the same fact in the same words.
+    sentence, which is the same fact in the same words.  A saved path that failed
+    leaves the design straight (ADR-0019), so that is what the sentence says.
     """
     record = (((state.get("validation") or {}).get("fold_selection") or {})
               .get("saved_path") or {})
@@ -309,9 +398,8 @@ def _saved_note(state: dict, chosen: dict, metadata: dict) -> dict | None:
     if record.get("used"):
         return {"used": True, "text": "Your saved bend was built.", "reason": ""}
     check = record.get("check") or "a check"
-    used = chosen.get("family") or metadata.get("family") or "another fold"
     return {"used": False,
-            "text": f"Your saved bend failed {check}: the run used {used}.",
+            "text": f"Your saved bend failed {check}. The design stays straight.",
             "reason": record.get("reason") or ""}
 
 

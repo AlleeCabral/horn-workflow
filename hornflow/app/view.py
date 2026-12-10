@@ -28,7 +28,7 @@ from ..io.run_paths import project_rel
 from ..physics.oracles import ONE_D_NOTE
 from ..workflow.stages import (OPTIONAL_STAGES, STAGE_ORDER, Stage,
                                prerequisites)
-from .bend import acoustics_view, bend_view
+from .bend import acoustics_view, bend_view, design_view
 from .evidence import event_view, field_view, ground_view
 
 VIEW_SCHEMA = "1.3"
@@ -1006,8 +1006,11 @@ def internal_names(view: dict) -> list:
               if row.get("stage")]
     names += [row.get("id") for row in view.get("questions") or []
               if row.get("id")]
-    family = (view.get("bend") or {}).get("family")
-    if family:
+    # The bend block's family is the design's family, and the header prints the
+    # design's own words (ADR-0019): "straight" and a saved "path" are on screen on
+    # purpose, while an enum such as "u_fold" is still a name to hide.
+    family = str((view.get("bend") or {}).get("family") or "")
+    if "_" in family:
         names.append(family)
     return sorted({str(name) for name in names if name})
 
@@ -1511,8 +1514,11 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
     outcome = _outcome(bem, s, s.get("critic_findings") or [])
     mode = _mode(s, bem_state, gates, now)
     project = s.get("project") or {}
-    family = ((s.get("final_recommendations") or {}).get("best_folded_horn")
-              or {}).get("family")
+    # The design the app shows (ADR-0019): straight until the owner saved a fold.
+    # The header states it once, and the viewer's own title names the same design.
+    design = design_view(s)
+    design_words = ("straight path" if design.get("kind") != "fold"
+                    else design.get("name") or "a fold")
     runs = runs_available if runs_available is not None else _list_runs(run_dir)
 
     # The curves and the headline come from the stored run and the stored gate
@@ -1604,9 +1610,11 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "tables": tables,
         "artifacts": _artifacts(run_dir),
         "annotations": annotations_for(s),
+        # The design the whole app shows, in the model's words (ADR-0019); the
+        # header prints it and every tab reads this one record.
+        "design": design,
         "viewer": {
-            "title": (f"{project.get('name', '')}, {fold_words(family)}" if family
-                      else project.get("name", "")),
+            "title": f"{project.get('name', '')}, {design_words}",
             "html": "viewer/viewer.html",
             # The scene is per run: the page reloads it when the run changes, so
             # the geometry on screen always belongs to the numbers beside it

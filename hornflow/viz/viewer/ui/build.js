@@ -372,6 +372,14 @@
       return;
     }
     var main = el('div', { class: 'build-main', 'data-portable': 'section' });
+    // The design the whole app shows, in the model's words (ADR-0019): these
+    // parts are the straight horn's, and a folded design says so here.
+    var design = (view || {}).design || {};
+    if (design.build_note) {
+      main.appendChild(el('p', { class: 'note muted build-design',
+                                 'data-design': design.kind || '',
+                                 text: design.build_note }));
+    }
     if (p.build.older_run) {
       var note = el('div', { class: 'card notice', 'data-older-run': 'note' }, []);
       note.appendChild(el('p', { class: 'note', text: p.build.older_run }));

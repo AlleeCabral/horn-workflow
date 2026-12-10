@@ -160,6 +160,17 @@
 
   function dirtyCount() { return Object.keys(live.dirty).length; }
 
+  // The design the whole app shows, in the model's words (ADR-0019). The header
+  // states it once, so no tab can print a different one.
+  function paintDesign() {
+    var node = document.getElementById('design');
+    if (!node) { return; }
+    var design = view.design || {};
+    node.textContent = design.label || '';
+    if (design.label) { node.setAttribute('title', design.label); }
+    else { node.removeAttribute('title'); }
+  }
+
   function refreshActions() {
     // Re-render only the summary band: cheap, and it cannot disturb a form field
     // the user is typing into elsewhere on the page.
@@ -1383,6 +1394,7 @@
     if (window.HornflowDiary) { window.HornflowDiary.render(view); }
     if (window.HornflowBend) { window.HornflowBend.render(view); }
     showStateError();
+    paintDesign();
     syncScene();
     if (tab) { activate(tab); }
   }
@@ -1440,6 +1452,7 @@
   renderBuild();
   renderSound();
   showStateError();
+  paintDesign();
   if (window.HornflowBend) { window.HornflowBend.render(view); }
   activate(chosenTab());
   wireDimensions();

@@ -26,9 +26,18 @@ INTERNAL = ("GUI_REQUIRED", "u_fold", "headless", "pending_external", "n/a dB",
             "ONE_DIMENSIONAL_SIMULATION", "J_FOLD", "BEM_VALIDATED")
 
 
-def _real_view(run_dir, host="local"):
-    """The view a person would open: the run's own artifacts, no trimmed copy."""
-    state = load_state_file(Path(run_dir) / "state.json")
+def _real_view(run_dir, host="local", fold=False):
+    """The view a person would open: the run's own artifacts, no trimmed copy.
+
+    ``fold`` says the ranked fold is the design, which is the one state in which
+    the app draws and labels a bend (ADR-0019).
+    """
+    if fold:
+        from conftest import fold_design_state
+
+        state = fold_design_state(run_dir)
+    else:
+        state = load_state_file(Path(run_dir) / "state.json")
     return V.build_view(state, run_dir=Path(run_dir), host=host,
                         runs_available=[Path(run_dir).name])
 
@@ -140,7 +149,7 @@ def test_the_bend_line_is_plain_words_and_one_wording_for_the_check(pipeline_run
     only a 3-D check can add; the button that starts it is called the same thing
     everywhere.
     """
-    view = _real_view(pipeline_run, "static")
+    view = _real_view(pipeline_run, "static", fold=True)
 
     reason = view["acoustics"]["reason"]
     assert reason.startswith("Bend 1: ")

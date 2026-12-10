@@ -445,6 +445,18 @@ def _local_view(pipeline_run):
     return V.build_view(state, run_dir=pipeline_run, host="local", now=FIXED_NOW)
 
 
+def _bent_view(pipeline_run, **kw):
+    """The run with its ranked fold as the design: the Viewer draws a bend."""
+    from conftest import fold_design_state
+
+    return V.build_view(fold_design_state(pipeline_run), run_dir=pipeline_run,
+                        now=FIXED_NOW, **kw)
+
+
+def _bent_local_view(pipeline_run):
+    return _bent_view(pipeline_run, host="local")
+
+
 def _bench_fetch_script(body, *, wait=20, action="", echo_preview=False, when=200):
     """A page script with a fake /api/preview and one action.
 
@@ -1204,7 +1216,7 @@ def test_bend_save_posts_the_path_and_the_run(tmp_path, pipeline_run):
     _skip_without_browser()
     action = ("window.HornflowBend.render(window.HornflowView);"
               " window.HornflowBend.saveBend();")
-    dom = _dom(_render_with(_local_view(pipeline_run),
+    dom = _dom(_render_with(_bent_local_view(pipeline_run),
                             _bend_script(action), at_end=True), tab="viewer",
                budget=15000)
     assert 'id="bend-saved"' in dom
@@ -1221,7 +1233,7 @@ _BENT_REASON = ("bend 1 is medium risk (radius 0.10 m against the duct's "
 def test_sound_says_a_bent_curve_is_a_one_dimensional_result(tmp_path,
                                                               pipeline_run):
     _skip_without_browser()
-    view = _pipeline_view(pipeline_run)
+    view = _bent_view(pipeline_run)
     view["acoustics"] = {"bent": True,
                          "label": "unchanged by bending (1-D model)",
                          "needs_3d": True, "reason": _BENT_REASON,
@@ -1307,7 +1319,7 @@ _DRAWING_PROBE = """(function () {
 
 def _drawing_page(pipeline_run, width=1440, action=""):
     """The Viewer, rendered, with the drawing measured once it is on the page."""
-    view = _local_view(pipeline_run)
+    view = _bent_local_view(pipeline_run)
     action = action or ("window.HornflowBend.render(window.HornflowView);"
                         " window.HornflowBend.ask(true);")
     script = _bend_script(action) + chr(10) + _DRAWING_PROBE
@@ -1474,7 +1486,7 @@ def test_every_drawing_and_panel_text_stays_in_its_box_at_900(
         tmp_path, pipeline_run):
     """At a 900 px window no text leaves the drawing or the panel, at any width."""
     _skip_without_browser()
-    view = _local_view(pipeline_run)
+    view = _bent_local_view(pipeline_run)
     action = ("window.HornflowBend.render(window.HornflowView);"
               " window.HornflowBend.ask(true);")
     script = _bend_script(action) + chr(10) + _TEXT_PROBE
@@ -1498,7 +1510,7 @@ def test_every_drawing_and_panel_text_stays_in_its_box_at_900(
 
 def test_the_bend_label_its_slider_and_the_checks_read_one_value_each(pipeline_run):
     """The label, the slider and the checks read the same values, not copies."""
-    view = _local_view(pipeline_run)
+    view = _bent_local_view(pipeline_run)
     picture = view["bend"]["side_view"]
     row = view["bend"]["bends"][0]
 

@@ -294,6 +294,40 @@ def test_clicking_a_tab_writes_the_url_and_the_stored_tab(project, live_server_f
     assert _active_pane(dom) == "viewer"
 
 
+# The header states the design the whole app shows (ADR-0019).  The words are the
+# model's: the page places view.design.label in the header and build_note on Build.
+def test_the_header_states_the_design_and_build_names_the_parts(tmp_path, shell_view):
+    _skip_without_browser()
+    dom = _page(shell_view, "build")
+
+    label = re.search(r'<div class="design" id="design"[^>]*>([^<]*)</div>', dom)
+    assert label is not None, "the header has no design line"
+    assert label.group(1).strip() == "Design: straight", label.group(1)
+    note = re.search(r'data-design="straight"[^>]*>([^<]*)</p>', dom)
+    assert note is not None, "Build does not say which design its parts are"
+    assert "Design: straight" in note.group(1), note.group(1)
+    assert "straight horn" in note.group(1), note.group(1)
+
+
+def test_the_header_shows_a_saved_fold_and_the_day_it_was_saved(tmp_path, shell_view):
+    _skip_without_browser()
+    view = json.loads(json.dumps(shell_view))
+    view["design"] = {
+        "kind": "fold", "fold_id": "p1", "name": "your saved path",
+        "saved": "10 Dec 2026",
+        "label": "Design: your saved path, saved 10 Dec 2026",
+        "build_note": ("Design: your saved path, saved 10 Dec 2026. These parts are "
+                       "the straight horn; the folded design's own cut list is "
+                       "HORN-40 and is not built yet.")}
+    dom = _page(view, "build")
+
+    label = re.search(r'<div class="design" id="design"[^>]*>([^<]*)</div>', dom)
+    assert label is not None, "the header has no design line"
+    assert label.group(1).strip() == "Design: your saved path, saved 10 Dec 2026"
+    assert 'data-design="fold"' in dom
+    assert "HORN-40" in _visible_text(dom)
+
+
 def _visible_text(dom: str) -> str:
     """The text a reader sees: no tags, no scripts, no attribute values."""
     dom = re.sub(r"<script.*?</script>", " ", dom, flags=re.S)

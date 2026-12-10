@@ -112,6 +112,12 @@ body {
   color: var(--muted); font-size: 13px; white-space: nowrap;
 }
 .runpick select { max-width: 24ch; text-overflow: ellipsis; }
+/* The design the whole app shows (ADR-0019): one line in the header, and a long
+   saved-path label is cut with an ellipsis rather than breaking the header. */
+.design {
+  color: var(--muted); font-size: 13px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 34ch;
+}
 
 /* ---- panes: hidden panes keep their layout so the viewer canvas never
    collapses to zero size (visibility, not display:none) ------------------- */

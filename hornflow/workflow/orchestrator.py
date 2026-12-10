@@ -315,6 +315,10 @@ class Pipeline:
         # this brief's length is refused in the log, not by crashing the run.
         raw = ((getattr(self.params, "raw", None) or {}).get("fold") or {})
         saved = raw.get("path_spec")
+        # The moment the owner saved the path, when the app wrote it: the fold is
+        # the design from then on and the header prints the day (ADR-0019).
+        saved_utc = (((getattr(self.params, "raw", None) or {}).get("variant")
+                      or {}).get("saved_utc"))
         if saved is not None:
             try:
                 spec = fold.PathSpec.from_dict(saved)
@@ -327,6 +331,8 @@ class Pipeline:
             else:
                 cand.metadata["path_spec"] = spec.to_dict()
                 cand.metadata["source"] = "saved path"
+                if saved_utc:
+                    cand.metadata["saved_utc"] = saved_utc
                 self.saved_fold_candidate = cand
                 self.fold_candidates.append(cand)
         # Every candidate carries the live numbers, so the state says what each
@@ -435,8 +441,23 @@ class Pipeline:
         self.folded_run = self.runs[self.master.candidate_id]
         self.folded_run.fold_id = self.chosen_fold.fold_id
         selection = getattr(self, "fold_selection", None) or {}
+        # The design the app shows from here on (ADR-0019): the saved path when the
+        # run built it, otherwise the straight candidate.  Every view reads this
+        # record, and the exported scene is its geometry.
+        design = _design_record(self.chosen_fold, self.fold_candidates,
+                                getattr(self, "saved_path", None) or {})
+        # The design carries its own picture, because the Viewer draws the design:
+        # the straight channel until a fold is saved, the saved path after.
+        from ..fold.side_view import side_view
+
+        shown = next((c for c in self.fold_candidates
+                      if c.fold_id == design.get("fold_id")), None)
+        if shown is not None:
+            shown.metadata["side_view"] = side_view(shown)
+            self.state.fold_candidates = [c.to_dict() for c in self.fold_candidates]
         self.state.validation = {
             "fold_id": self.chosen_fold.fold_id,
+            "design": design,
             "area_law_rms": self.chosen_fold.area_report.rms,
             "length_error_m": self.chosen_fold.centreline.length - self.master.length,
             "fold_aware_1d": "equals reference (area law + path preserved)",
@@ -783,9 +804,14 @@ class Pipeline:
             from ..app import view as app_view_mod
             view = app_view_mod.build_view(self.state, run_dir=self.run_dir,
                                            host="static")
+            # The scene is the design's geometry (ADR-0019): the straight candidate
+            # until the owner saves a fold, the saved path once they have.
+            design_id = ((self.state.validation or {}).get("design") or {}).get("fold_id")
+            shown = next((c for c in self.fold_candidates if c.fold_id == design_id),
+                         None) or self.chosen_fold
             self.viz_files = viz_export.write_viewer(
-                self.chosen_fold, self.deliverables / "viewer",
-                title=f"{self.params.project} - {self.chosen_fold.family}",
+                shown, self.deliverables / "viewer",
+                title=f"{self.params.project} - {shown.family}",
                 field=self.state.validation.get("field"),
                 app_view=view)
             app_view_mod.emit_view(view, self.deliverables / "viewer" / "app_view.json")
@@ -837,18 +863,38 @@ def _saved_path_record(saved, problem: str, selection: dict, limits: dict) -> di
     ``used`` is true only when the run built that path; otherwise ``check`` names
     what refused it and ``reason`` carries the model's sentence.  A definition with
     no saved path records ``present: false`` and the Viewer shows no note.
+    ``saved_utc`` is the moment the app saved the path, and is absent when the path
+    came from a hand-written definition (ADR-0019).
     """
+    stamp = (saved.metadata or {}).get("saved_utc") if saved is not None else None
     if saved is None:
         return {"present": False, "used": False, "check": None,
-                "reason": problem or ""}
+                "reason": problem or "", "saved_utc": None}
     if selection.get("chosen") is saved:
-        return {"present": True, "used": True, "check": None, "reason": ""}
+        return {"present": True, "used": True, "check": None, "reason": "",
+                "saved_utc": stamp}
     from ..fold import report_from_candidate
 
     report = report_from_candidate(saved, limits)
     return {"present": True, "used": False, "check": _failed_check(report),
             "reason": (report.get("reasons")
-                       or ["it did not pass the run's checks"])[0]}
+                       or ["it did not pass the run's checks"])[0],
+            "saved_utc": stamp}
+
+
+def _design_record(chosen, folds, saved: dict) -> dict:
+    """The design the app shows (ADR-0019): the saved path, else straight.
+
+    D3 still ranks the folds and its winner stays in the fold selection record;
+    a fold is the design only when the owner saved it and the run built it.
+    """
+    if (saved or {}).get("used") and chosen is not None:
+        return {"kind": "fold", "fold_id": chosen.fold_id,
+                "family": chosen.family, "saved_utc": (saved or {}).get("saved_utc")}
+    straight = next((c for c in folds or [] if c.family == "straight"), None)
+    return {"kind": "straight",
+            "fold_id": straight.fold_id if straight is not None else None,
+            "family": "straight", "saved_utc": None}
 
 
 

@@ -957,6 +957,8 @@ def _bent_state():
 def test_bending_is_labelled_unchanged_in_one_dimension():
     bent = V.build_view(_bent_state(), now=FIXED_NOW)["acoustics"]
     straight_state = _state()
+    # a straight run whose 1-D model ran: it has a label, and no bend
+    straight_state["simulation_runs"] = [{"candidate_id": "straight"}]
     straight_state["fold_candidates"] = [
         dict(c, bends=[]) for c in straight_state.get("fold_candidates") or []]
     straight = V.build_view(straight_state, now=FIXED_NOW)["acoustics"]
@@ -965,7 +967,15 @@ def test_bending_is_labelled_unchanged_in_one_dimension():
     assert bent["label"] == "unchanged by bending (1-D model)"
     assert bent["evidence"] == "ANALYTICAL_ESTIMATE"
     assert straight["bent"] is False
-    assert straight["label"] is None
+    # The label still speaks about the design: a straight horn has no bend
+    # (ADR-0019), and the Sound region stays available rather than saying
+    # "not run yet" about a model that did run.
+    assert straight["label"] == "the straight horn"
+    # a state with no 1-D result has no label at all
+    fresh = _state()
+    fresh["fold_candidates"] = [dict(c, bends=[]) for c in
+                                fresh.get("fold_candidates") or []]
+    assert V.build_view(fresh, now=FIXED_NOW)["acoustics"]["label"] is None
 
 
 def test_a_medium_risk_bend_needs_a_three_dimensional_check():
