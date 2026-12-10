@@ -186,8 +186,9 @@
     var ticks = axisTicks();
     var splits = spec.xLog ? ticks.map(function (v) { return Math.log10(v); })
                            : ticks.slice();
+    var width = box.clientWidth || parent.clientWidth || 640;
     var opts = {
-      width: parent.clientWidth || 640,
+      width: width,
       height: HEIGHT,
       padding: [12, 26, 4, 4],
       legend: { show: false },
@@ -241,9 +242,12 @@
     if (typeof limit === 'number') { box.setAttribute('data-limit', String(limit)); }
 
     if (window.ResizeObserver) {
+      // The box the chart draws in, not the padded card around it: the card's
+      // padding made the canvas overhang its own box (HORN-216).
       new window.ResizeObserver(function () {
-        chart.setSize({ width: parent.clientWidth || 640, height: HEIGHT });
-      }).observe(parent);
+        chart.setSize({ width: box.clientWidth || parent.clientWidth || 640,
+                        height: HEIGHT });
+      }).observe(box);
     }
     return chart;
   }
