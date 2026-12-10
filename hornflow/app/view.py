@@ -122,7 +122,7 @@ FIRST_RUN_QUESTIONS = (
     },
     {
         "id": "Q-DRV-01/02",
-        "prompt": "Which driver - and where do its numbers come from?",
+        "prompt": "Which driver, and where do its numbers come from?",
         "wave": "A", "required": True,
         "why": "Provenance sets the confidence on every downstream number, and "
                "the T/S set is the model.",
@@ -137,7 +137,7 @@ FIRST_RUN_QUESTIONS = (
     },
     {
         "id": "Q-DRV-04/05+Q-ELE-02",
-        "prompt": "Driver limits - Xmax (and its convention), thermal rating, "
+        "prompt": "Driver limits: Xmax (and its convention), thermal rating, "
                   "amp's minimum safe impedance",
         "wave": "A", "required": True,
         "why": "The only safety-critical questions: without them excursion and "
@@ -158,7 +158,7 @@ FIRST_RUN_QUESTIONS = (
         "id": "Q-TGT-01/02",
         "prompt": "Band and SPL target",
         "wave": "A", "required": True,
-        "why": "Sets the required path length and mouth area - i.e. whether the "
+        "why": "Sets the required path length and mouth area, so it decides whether "
                "box is physically plausible at all.",
         "fields": (
             {"name": "f_min_hz", "type": "number", "unit": "Hz", "enum": None,
@@ -261,12 +261,12 @@ OPTIONAL_FIELDS = frozenset({"transport_orientation", "max_external_volume_m3",
 
 FIELD_HELP = {
     "deployment": "One line, e.g. 'club subwoofer in a corner'.",
-    "data_source": "Measured beats datasheet beats estimated - it sets the "
+    "data_source": "Measured beats datasheet beats estimated. It sets the "
                    "confidence of every downstream number.",
     "xmax_convention": "Data sheets usually quote one-way peak. Choose "
                        "peak-to-peak only if the sheet says so.",
     "thermal_power_w": "The voice-coil power rating, not the amplifier power.",
-    "max_external_volume_m3": "Optional - derived from width x height x depth "
+    "max_external_volume_m3": "Optional. Derived from width x height x depth "
                               "when left blank.",
     "max_depth_mm": "The outside depth of the finished horn: box depth when "
                     "folded, total extended length when straight. It is not the "
@@ -295,7 +295,7 @@ WORKFLOW_STAGES = (
      "groups": ("Q-DRV-04/05+Q-ELE-02",), "gates": ("INPUT_AUDIT",),
      "requires": ("driver_provenance",)},
     {"id": "acoustic_target", "name": "Acoustic target",
-     "purpose": "Band, level and distance - what the system must actually deliver.",
+     "purpose": "Band, level and distance: what the system must actually deliver.",
      "groups": ("Q-TGT-01/02",),
      "gates": ("LIMIT_IMPACT_ANALYSIS", "PHYSICAL_FEASIBILITY"), "requires": ()},
     {"id": "envelope_manufacturing", "name": "Envelope and manufacturing",
@@ -450,13 +450,13 @@ def brief_actions_for(completion: dict, *, editable: bool = False,
     can_freeze = bool(completion.get("complete"))
     blockers = completion.get("blocker_count") or 0
     if not editable:
-        save_reason = ("No editable values in a static snapshot - start the local "
+        save_reason = ("No editable values in a static snapshot. Start the local "
                        "host with: python3 -m hornflow.app --run-dir <run dir>")
     elif changed:
         save_reason = ("Unsaved changes in the draft; saving records them and the "
                        "frozen revision stays as it is.")
     else:
-        save_reason = "Nothing to save yet - no draft value has changed."
+        save_reason = "Nothing to save yet: no draft value has changed."
     return {
         "save_draft": {
             "label": "Save draft", "enabled": bool(editable and changed),

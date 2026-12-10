@@ -49,6 +49,44 @@ def test_the_history_rule_is_wired_into_main():
     assert '("history", rule_history)' in text
 
 
+def test_a_hyphen_used_as_a_dash_in_a_string_the_app_shows_is_reported(
+        tmp_path, monkeypatch):
+    """The rule reads the sentences the app shows, not only the characters.
+
+    `Nothing to save yet - no draft value has changed` passed the em and en dash
+    rule because its dash is an ordinary hyphen (HORN-215).
+    """
+    (tmp_path / "hornflow" / "app").mkdir(parents=True)
+    (tmp_path / "hornflow" / "viz").mkdir()
+    (tmp_path / "hornflow" / "app" / "view.py").write_text(
+        '"""A module docstring is prose - it is not on screen."""\n'
+        'REASON = "Nothing to save yet - no draft value has changed."\n'
+        'CLEAN = "Nothing to save yet: no draft value has changed."\n',
+        encoding="utf-8")
+    (tmp_path / "hornflow" / "viz" / "app.js").write_text(
+        "var why = 'Disabled - 13 required answers still missing';\n"
+        "// a comment is not on screen - and keeps its hyphen\n"
+        "var ok = 'Disabled: 13 required answers still missing';\n",
+        encoding="utf-8")
+    (tmp_path / "hornflow" / "viz" / "index.html").write_text(
+        "<title>hornflow - viewer</title>\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(preflight, "ROOT", tmp_path)
+
+    found = preflight.rule_ui_strings(["hornflow/app/view.py", "hornflow/viz/app.js",
+                                       "hornflow/viz/index.html", "tests/test_x.py"])
+
+    assert len(found) == 3, found
+    assert "hornflow/app/view.py:2" in found[0], found
+    assert "hornflow/viz/app.js:1" in found[1], found
+    assert "hornflow/viz/index.html:1" in found[2], found
+
+
+def test_the_ui_string_rule_is_wired_into_main():
+    text = (ROOT / "tools" / "preflight.py").read_text(encoding="utf-8")
+    assert '("ui-strings", rule_ui_strings)' in text
+
+
 def test_a_copied_task_lifecycle_command_is_reported(tmp_path, monkeypatch):
     """The rules name `tools/task`; a command copied beside it gets run by hand."""
     (tmp_path / ".clinerules").mkdir()

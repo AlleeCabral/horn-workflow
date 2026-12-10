@@ -10,6 +10,10 @@ paragraph in `.clinerules`, so it cannot be forgotten and it costs nothing to ru
   counts    the theory-check line in the documents an agent reads every batch.
             They said `147/147` for a whole phase after the suite reached 152.
   dashes    generated report and UI text uses no em dash and no en dash.
+  ui text   a string the app shows reads as a sentence, so no spaced hyphen
+            stands in for a dash.  The dashes rule reads characters, and
+            `Nothing to save yet - no draft value has changed` is an ordinary
+            hyphen: the sentence a reader sees is the one place it cannot see.
   absolute  no absolute path in code or generated files.  This was HORN-66:
             four writers, 21 sites, and a task of its own.
   plotting  the app and workflow layers import no plotting library.  A
@@ -32,6 +36,7 @@ Usage:
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import subprocess
@@ -123,6 +128,92 @@ def rule_dashes(files: list[str]) -> list[str]:
                  lambda p: p.startswith("hornflow/") and p.endswith(SOURCE_SUFFIXES),
                  lambda row: "\u2014" in row or "\u2013" in row,
                  "an em or en dash")
+
+
+# A hyphen with a space on each side, where a comma, colon or full stop belongs:
+# the strings the app shows are read as sentences, and this is the dash the
+# character rules cannot see.  Only string literals are read; a comment and a
+# docstring are not on anyone's screen.
+DASH_AS_SPACED_HYPHEN = re.compile(r"\s-\s")
+UI_STRING_LAYERS = ("hornflow/app/", "hornflow/viz/")
+JS_STRING = re.compile(r"'((?:[^'\\\n]|\\.)*)'|\"((?:[^\"\\\n]|\\.)*)\"")
+DOCSTRING_PARENTS = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def rule_ui_strings(files: list[str]) -> list[str]:
+    """The text the app shows uses no spaced hyphen where punctuation belongs.
+
+    Three sentences shipped with one: `Nothing to save yet - no draft value has
+    changed`, `Disabled - 13 required answers still missing`, `in this process -
+    no shell`.  The em and en dash rule reads characters, so an ordinary hyphen
+    went through; a reader sees the sentence, which is what this scans.
+    """
+    bad = []
+    for name in files:
+        if _skip(name) or not name.startswith(UI_STRING_LAYERS):
+            continue
+        if name.endswith(".py"):
+            found = _python_ui_strings(name)
+        elif name.endswith(".js"):
+            found = _js_ui_strings(name)
+        elif name.endswith(".html"):
+            found = _html_ui_strings(name)
+        else:
+            found = []
+        bad += found
+    return bad
+
+
+def _dash_message(name: str, number: int, text: str) -> str:
+    return f"{name}:{number}: a hyphen used as a dash: {text.strip()[:80]}"
+
+
+def _python_ui_strings(name: str) -> list[str]:
+    """Every string constant but the docstrings, which are prose, not screen."""
+    tree = ast.parse((ROOT / name).read_text(encoding="utf-8", errors="replace"))
+    docstrings = set()
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if not isinstance(node, DOCSTRING_PARENTS) or not body:
+            continue
+        first = body[0]
+        if (isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)):
+            docstrings.add(id(first.value))
+    bad = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and id(node) not in docstrings
+                and DASH_AS_SPACED_HYPHEN.search(node.value)):
+            bad.append(_dash_message(name, node.lineno, node.value))
+    return bad
+
+
+def _js_ui_strings(name: str) -> list[str]:
+    """Quoted literals only: a `//` comment ends the row, so it is not read."""
+    bad = []
+    for number, row in _lines(name):
+        if "preflight:ignore" in row:
+            continue
+        end = 0
+        for match in JS_STRING.finditer(row):
+            if "//" in row[end:match.start()]:
+                break
+            end = match.end()
+            text = match.group(1) if match.group(1) is not None else match.group(2)
+            if DASH_AS_SPACED_HYPHEN.search(text):
+                bad.append(_dash_message(name, number, text))
+    return bad
+
+
+def _html_ui_strings(name: str) -> list[str]:
+    """The text between two tags: the title, a label, a sentence."""
+    bad = []
+    for number, row in _lines(name):
+        for match in re.finditer(r">([^<>]+)<", row):
+            if DASH_AS_SPACED_HYPHEN.search(match.group(1)):
+                bad.append(_dash_message(name, number, match.group(1)))
+    return bad
 
 
 def rule_absolute(files: list[str]) -> list[str]:
@@ -229,7 +320,8 @@ def _scan(files: list[str], wanted, hit, label: str) -> list[str]:
 def main() -> int:
     files = tracked_files()
     checks = (("paths", rule_paths), ("counts", rule_counts),
-              ("dashes", rule_dashes), ("absolute", rule_absolute),
+              ("dashes", rule_dashes), ("ui-strings", rule_ui_strings),
+              ("absolute", rule_absolute),
               ("context", rule_context), ("history", rule_history),
               ("plotting", rule_plotting), ("colours", rule_colours),
               ("shards", rule_shards), ("task", rule_task_tool))
