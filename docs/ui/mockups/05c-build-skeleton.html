@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=1440">
+<title>HornFlow skeleton build (mockup)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}a{color:#F2A33A}input[type=range]{accent-color:#F2A33A;width:100%}
+.row{display:flex;justify-content:space-between;gap:12px}.v{font-weight:600;text-align:right}
+.btn{height:40px;padding:0 14px;border-radius:8px;border:1px solid #2A323D;background:transparent;color:#E8ECF1;font:500 13px Inter,sans-serif}
+.on{border-color:#F2A33A;background:rgba(242,163,58,0.15);color:#F2A33A;font-weight:600}
+.card{background:#171C23;border:1px solid #2A323D;border-radius:12px;padding:16px 18px}
+h3.k{margin:0;font-size:13px;text-transform:uppercase;letter-spacing:1px;color:#9AA6B2}
+.ok{color:#5BD18B}.warn{color:#F2A33A}.mut{color:#9AA6B2}
+table{border-collapse:collapse;width:100%;font-size:13px}th{color:#9AA6B2;font-weight:500;text-align:left;padding:6px 0}td{border-top:1px solid #2A323D;padding:7px 0}
+.prim{height:44px;border-radius:10px;border:0;background:#F2A33A;color:#14110B;font:600 14px Inter,sans-serif;width:100%}
+.sec{height:44px;border-radius:10px;border:1px solid #2A323D;background:transparent;color:#E8ECF1;font:500 14px Inter,sans-serif;width:100%}
+</style></head><body>
+<div style="width:1440px;height:900px;box-sizing:border-box;background:#0F1318;color:#E8ECF1;font-family:Inter,system-ui,sans-serif;font-size:14px;display:flex;flex-direction:column">
+<header style="height:64px;display:flex;align-items:center;gap:32px;padding:0 28px;border-bottom:1px solid #2A323D;background:#12171D">
+<div style="font-family:'Space Grotesk',sans-serif;font-size:22px;font-weight:700;letter-spacing:0.5px">Horn<span style="color:#F2A33A">Flow</span></div>
+<nav aria-label="Main" style="display:flex;gap:4px"><a href="01-bench.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Bench</a><a href="06b-viewer-skeleton-3d.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Viewer</a><a href="#workflow" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Workflow</a><a href="04-diary.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Diary</a><a href="05c-build-skeleton.html" style="padding: 10px 16px; border-radius: 8px; background: #F2A33A; color: #14110B; font-weight: 600; text-decoration: none">Build</a><a href="03-sound-at-event.html" style="padding: 10px 16px; border-radius: 8px; color: #C9D2DC; text-decoration: none">Sound</a></nav>
+<div style="margin-left:auto;display:flex;align-items:center;gap:12px;color:#9AA6B2"><span>Run</span><span style="padding:8px 12px;border:1px solid #2A323D;border-radius:8px;color:#E8ECF1">r8, 10 Dec, JBL 1200B, mouth 1.60 × 1.00 m</span></div></header>
+
+<div style="flex:1;display:flex;min-height:0">
+<main style="flex:1;padding:18px 22px;display:flex;flex-direction:column;gap:14px;min-width:0">
+<section class="card" style="flex:0 0 auto">
+<div style="display:flex;align-items:baseline;gap:12px"><h2 style="margin:0;font-family:'Space Grotesk',sans-serif;font-size:17px">Playing: on the ground, 1.50 m</h2><span class="mut">side view, to scale; printed throat to 0.29 m, then 3 plywood sections, a frame at every joint</span></div>
+<svg width="1000" height="360" viewBox="0 0 1000 360" role="img" aria-label="Side view to scale"><polygon points="150.0,137.0 156.4,136.2 162.8,135.3 169.1,134.5 175.5,133.6 181.9,132.8 188.3,131.9 194.7,131.0 201.0,130.1 207.4,129.2 213.8,128.3 220.2,127.4 226.6,126.4 232.9,125.4 239.3,124.4 245.7,123.4 245.7,226.6 239.3,225.6 232.9,224.6 226.6,223.6 220.2,222.6 213.8,221.7 207.4,220.8 201.0,219.9 194.7,219.0 188.3,218.1 181.9,217.2 175.5,216.4 169.1,215.5 162.8,214.7 156.4,213.8 150.0,213.0" fill="#9AA6B2" fill-opacity="0.35" stroke="#9AA6B2" stroke-width="1.5"/>
+
+<text x="198" y="180" fill="#9AA6B2" font-size="13" text-anchor="middle">print</text>
+<polygon points="245.7,123.4 254.6,122.0 263.4,120.6 272.3,119.1 281.2,117.6 290.0,116.0 298.9,114.5 307.8,112.8 316.6,111.2 325.5,109.5 334.4,107.7 343.2,106.0 352.1,104.1 361.0,102.3 369.8,100.3 378.7,98.4 378.7,251.6 369.8,249.7 361.0,247.7 352.1,245.9 343.2,244.0 334.4,242.3 325.5,240.5 316.6,238.8 307.8,237.2 298.9,235.5 290.0,234.0 281.2,232.4 272.3,230.9 263.4,229.4 254.6,228.0 245.7,226.6" fill="#4FC3E8" fill-opacity="0.35" stroke="#4FC3E8" stroke-width="1.5"/>
+<line x1="312.2" y1="112.0" x2="312.2" y2="238.0" stroke="#E8ECF1" stroke-opacity="0.5" stroke-dasharray="4 4"/>
+<text x="312" y="180" fill="#4FC3E8" font-size="13" text-anchor="middle">S1</text>
+<polygon points="378.7,98.4 387.6,96.4 396.4,94.3 405.3,92.2 414.2,90.1 423.0,87.8 431.9,85.6 440.8,83.2 449.6,80.9 458.5,78.4 467.4,75.9 476.2,73.4 485.1,70.7 493.9,68.0 502.8,65.3 511.7,62.4 511.7,287.6 502.8,284.7 493.9,282.0 485.1,279.3 476.2,276.6 467.4,274.1 458.5,271.6 449.6,269.1 440.8,266.8 431.9,264.4 423.0,262.2 414.2,259.9 405.3,257.8 396.4,255.7 387.6,253.6 378.7,251.6" fill="#5BD18B" fill-opacity="0.35" stroke="#5BD18B" stroke-width="1.5"/>
+<line x1="445.2" y1="82.1" x2="445.2" y2="267.9" stroke="#E8ECF1" stroke-opacity="0.5" stroke-dasharray="4 4"/>
+<text x="445" y="180" fill="#5BD18B" font-size="13" text-anchor="middle">S2</text>
+<polygon points="511.7,62.4 520.5,59.5 529.4,56.5 538.3,53.5 547.1,50.4 556.0,47.1 564.9,43.8 573.7,40.5 582.6,37.0 591.5,33.4 600.3,29.8 609.2,26.0 618.1,22.2 626.9,18.3 635.8,14.2 644.7,10.1 644.7,339.9 635.8,335.8 626.9,331.7 618.1,327.8 609.2,324.0 600.3,320.2 591.5,316.6 582.6,313.0 573.7,309.5 564.9,306.2 556.0,302.9 547.1,299.6 538.3,296.5 529.4,293.5 520.5,290.5 511.7,287.6" fill="#C792EA" fill-opacity="0.35" stroke="#C792EA" stroke-width="1.5"/>
+<line x1="578.2" y1="38.7" x2="578.2" y2="311.3" stroke="#E8ECF1" stroke-opacity="0.5" stroke-dasharray="4 4"/>
+<text x="578" y="180" fill="#C792EA" font-size="13" text-anchor="middle">S3</text>
+<rect x="241.7" y="107.3" width="8.0" height="135.4" fill="#D9C7A3" rx="1"/>
+<text x="246" y="101" fill="#D9C7A3" font-size="12" text-anchor="middle">F1</text>
+<rect x="374.7" y="82.2" width="8.0" height="185.6" fill="#D9C7A3" rx="1"/>
+<text x="379" y="76" fill="#D9C7A3" font-size="12" text-anchor="middle">F2</text>
+<rect x="507.7" y="46.3" width="8.0" height="257.5" fill="#D9C7A3" rx="1"/>
+<text x="512" y="40" fill="#D9C7A3" font-size="12" text-anchor="middle">F3</text>
+<rect x="640.7" y="-6.1" width="8.0" height="362.2" fill="#D9C7A3" rx="1"/>
+<text x="645" y="-12" fill="#D9C7A3" font-size="12" text-anchor="middle">F4</text>
+<rect x="133.5" y="137.0" width="16.5" height="76.0" fill="#2A323D" stroke="#9AA6B2" rx="3"/><line x1="150" y1="338" x2="645" y2="338" stroke="#7C8794"/><g><line x1="150" y1="335" x2="150" y2="341" stroke="#7C8794"/><text x="150" y="355" fill="#9AA6B2" font-size="11" text-anchor="middle">0.0 m</text></g><g><line x1="315" y1="335" x2="315" y2="341" stroke="#7C8794"/><text x="315" y="355" fill="#9AA6B2" font-size="11" text-anchor="middle">0.5 m</text></g><g><line x1="480" y1="335" x2="480" y2="341" stroke="#7C8794"/><text x="480" y="355" fill="#9AA6B2" font-size="11" text-anchor="middle">1.0 m</text></g><g><line x1="645" y1="335" x2="645" y2="341" stroke="#7C8794"/><text x="645" y="355" fill="#9AA6B2" font-size="11" text-anchor="middle">1.5 m</text></g>
+<text x="659" y="180" fill="#C9D2DC" font-size="13">mouth</text><text x="659" y="197" fill="#C9D2DC" font-size="13">1.60 × 1.00 m</text></svg>
+</section>
+<div style="display:flex;gap:14px;flex:1;min-height:0">
+<section class="card" style="flex:0 0 700px;box-sizing:border-box">
+<div style="display:flex;align-items:baseline;gap:10px"><h2 style="margin:0;font-family:'Space Grotesk',sans-serif;font-size:16px">Cut boards</h2><span class="mut">24 tiles and 16 frame bars on 3 boards, birch plywood</span></div>
+<svg width="690" height="140" viewBox="0 0 690 140" role="img" aria-label="Three boards with the parts nested"><rect x="6" y="10" width="215" height="107" fill="#1D232B" stroke="#7C8794"/><rect x="6.0" y="10.0" width="139.1" height="18.6" fill="#C792EA" fill-opacity="0.45" stroke="#C792EA"/><rect x="6.0" y="29.1" width="139.1" height="18.6" fill="#C792EA" fill-opacity="0.45" stroke="#C792EA"/><rect x="6.0" y="48.2" width="107.3" height="18.7" fill="#C792EA" fill-opacity="0.45" stroke="#C792EA"/><rect x="6.0" y="67.4" width="107.3" height="18.7" fill="#C792EA" fill-opacity="0.45" stroke="#C792EA"/><rect x="113.8" y="67.4" width="86.0" height="22.4" fill="#C792EA" fill-opacity="0.45" stroke="#C792EA"/><rect x="6.0" y="90.3" width="86.0" height="22.4" fill="#C792EA" fill-opacity="0.45" stroke="#C792EA"/><rect x="92.5" y="90.3" width="82.2" height="18.0" fill="#5BD18B" fill-opacity="0.45" stroke="#5BD18B"/><text x="6" y="133" fill="#9AA6B2" font-size="12">board 1, 9 mm, 2500 × 1250</text><rect x="234" y="10" width="215" height="107" fill="#1D232B" stroke="#7C8794"/><rect x="234.0" y="10.0" width="82.2" height="18.0" fill="#5BD18B" fill-opacity="0.45" stroke="#5BD18B"/><rect x="316.7" y="10.0" width="71.8" height="22.5" fill="#C792EA" fill-opacity="0.45" stroke="#C792EA"/><rect x="234.0" y="33.0" width="71.8" height="22.5" fill="#C792EA" fill-opacity="0.45" stroke="#C792EA"/><rect x="306.3" y="33.0" width="63.5" height="17.9" fill="#5BD18B" fill-opacity="0.45" stroke="#5BD18B"/><rect x="370.3" y="33.0" width="63.5" height="17.9" fill="#5BD18B" fill-opacity="0.45" stroke="#5BD18B"/><rect x="234.0" y="56.0" width="58.7" height="19.2" fill="#5BD18B" fill-opacity="0.45" stroke="#5BD18B"/><rect x="293.2" y="56.0" width="58.7" height="19.2" fill="#5BD18B" fill-opacity="0.45" stroke="#5BD18B"/><rect x="352.4" y="56.0" width="49.0" height="17.6" fill="#4FC3E8" fill-opacity="0.45" stroke="#4FC3E8"/><rect x="234.0" y="75.8" width="49.0" height="17.6" fill="#4FC3E8" fill-opacity="0.45" stroke="#4FC3E8"/><rect x="283.5" y="75.8" width="48.7" height="19.2" fill="#5BD18B" fill-opacity="0.45" stroke="#5BD18B"/><rect x="332.7" y="75.8" width="48.7" height="19.2" fill="#5BD18B" fill-opacity="0.45" stroke="#5BD18B"/><rect x="381.9" y="75.8" width="39.9" height="18.1" fill="#4FC3E8" fill-opacity="0.45" stroke="#4FC3E8"/><rect x="234.0" y="95.6" width="39.9" height="18.1" fill="#4FC3E8" fill-opacity="0.45" stroke="#4FC3E8"/><rect x="274.4" y="95.6" width="38.1" height="17.7" fill="#4FC3E8" fill-opacity="0.45" stroke="#4FC3E8"/><rect x="313.1" y="95.6" width="38.1" height="17.7" fill="#4FC3E8" fill-opacity="0.45" stroke="#4FC3E8"/><rect x="351.7" y="95.6" width="32.9" height="17.9" fill="#4FC3E8" fill-opacity="0.45" stroke="#4FC3E8"/><rect x="385.1" y="95.6" width="32.9" height="17.9" fill="#4FC3E8" fill-opacity="0.45" stroke="#4FC3E8"/><text x="234" y="133" fill="#9AA6B2" font-size="12">board 2, 9 mm, 2500 × 1250</text><rect x="462" y="10" width="215" height="107" fill="#1D232B" stroke="#7C8794"/><rect x="462.0" y="10.0" width="146.0" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="462.0" y="14.0" width="146.0" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="462.0" y="17.9" width="89.1" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="551.6" y="17.9" width="89.1" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="462.0" y="21.9" width="87.5" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="550.0" y="21.9" width="87.5" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="462.0" y="25.8" width="60.2" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="522.7" y="25.8" width="60.2" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="583.5" y="25.8" width="55.9" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="462.0" y="29.8" width="55.9" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="518.4" y="29.8" width="41.5" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="560.4" y="29.8" width="41.5" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="602.4" y="29.8" width="36.7" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="639.6" y="29.8" width="36.7" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="462.0" y="33.7" width="28.4" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><rect x="490.9" y="33.7" width="28.4" height="3.4" fill="#D9C7A3" fill-opacity="0.45" stroke="#D9C7A3"/><text x="462" y="133" fill="#9AA6B2" font-size="12">board 3, 15 mm, 2500 × 1250</text></svg>
+<p class="mut" style="margin:6px 0 0;font-size:12px">Each tile is a flat piece; it bends onto braces shaped to the flare, radius 2.0 m or more. One DXF layer per board.</p>
+</section>
+<section class="card" style="flex:1;min-width:0">
+<h2 style="margin:0 0 6px;font-family:'Space Grotesk',sans-serif;font-size:16px">Sections</h2>
+<table><thead><tr><th>Part</th><th>Tiles</th><th>Mass</th><th>Lowest mode</th></tr></thead><tbody>
+<tr><td style="color:#9AA6B2">Throat</td><td>8 prints</td><td>2.7 kg</td><td class="mut">printed</td></tr>
+<tr><td style="color:#4FC3E8">S1</td><td>8</td><td>4.2 kg</td><td class="ok">394 Hz</td></tr>
+<tr><td style="color:#5BD18B">S2</td><td>8</td><td>7.0 kg</td><td class="ok">324 Hz</td></tr>
+<tr><td style="color:#C792EA">S3</td><td>8</td><td>12.1 kg</td><td class="ok">230 Hz</td></tr>
+<tr><td style="color:#D9C7A3">Frames F1 to F4</td><td>16 bars</td><td>5.2 kg</td><td class="mut">15 mm</td></tr>
+</tbody></table>
+<div class="row" style="margin-top:10px"><span>Sections</span><span><button class="btn" style="height:32px;width:32px;padding:0">−</button> <b class="warn" style="padding:0 8px">3</b> <button class="btn" style="height:32px;width:32px;padding:0">+</button></span></div>
+</section></div></main>
+<aside style="width:400px;box-sizing:border-box;padding:20px;border-left:1px solid #2A323D;background:#141920;display:flex;flex-direction:column;gap:12px">
+<h2 style="margin:0;font-family:'Space Grotesk',sans-serif;font-size:18px">Parts and checks</h2>
+<div style="display:flex;flex-direction:column;gap:7px">
+<div class="row"><span>Plywood, tiles and frames</span><span class="v">28.4 kg</span></div>
+<div class="row"><span>Printed throat, PETG</span><span class="v">2.7 kg</span></div>
+<div class="row"><span>Heaviest piece</span><span class="v">1.9 kg (S3 top tile)</span></div>
+<div class="row"><span>Longest piece</span><span class="v">1.70 m (F4 top bar)</span></div>
+<div class="row"><span>Printer</span><span><select style="background:#0F1318;color:#E8ECF1;border:1px solid #2A323D;border-radius:8px;height:32px;padding:0 8px"><option>Bambu Lab A1, P1S, X1C (256 mm)</option></select></span></div>
+</div>
+<h3 class="k" style="border-top:1px solid #2A323D;padding-top:12px">Checks</h3>
+<div style="display:flex;flex-direction:column;gap:7px;font-size:13px">
+<div class="row"><span>Area law same as the master</span><span class="ok">ok</span></div>
+<div class="row"><span>Every tile rings above 200 Hz</span><span class="ok">ok, lowest 230 Hz</span></div>
+<div class="row"><span>Frame steps, level change</span><span class="ok">under 0.07 dB</span></div>
+<div class="row"><span>Joint seal at 24 V rms</span><span class="ok">4 mm EPDM cord</span></div>
+<div class="row"><span>Heaviest piece under 10 kg</span><span class="ok">ok</span></div>
+<div class="row"><span>Packed on the platform</span><span class="warn">1.70 m long, stack open</span></div>
+</div>
+<div style="margin-top:auto;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;gap:10px"><a href="06b-viewer-skeleton-3d.html" class="sec" style="display:flex;align-items:center;justify-content:center;text-decoration:none;box-sizing:border-box">Open in 3-D</a><a href="07b-joint-frames.html" class="sec" style="display:flex;align-items:center;justify-content:center;text-decoration:none;box-sizing:border-box">Joint detail</a></div>
+<button class="prim">Download cut files (3 DXF + CSV)</button><button class="sec">Throat prints (8 STL)</button></div>
+</aside></div></div></body></html>
