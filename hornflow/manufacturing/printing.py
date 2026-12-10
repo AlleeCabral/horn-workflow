@@ -211,11 +211,28 @@ def printer_table(tile, *args, printers=None, **kw) -> list:
     return out
 
 
-def section_mm(design, x_m: float, aspect: float = 1.0) -> tuple:
+def aspect_at(design, x_m: float, morph: float = 1.5) -> float:
+    """Width over height of the section at ``x_m``, as the 3-D mesh has it.
+
+    A rectangular mouth's aspect grows from 1 at the throat to the brief's
+    ``mouth_aspect`` at the mouth, with the same law as ``mesh.section_outline``,
+    so the parts are cut to the horn the 3-D check solves. A round mouth is 1.
+    """
+    if str(getattr(design, "mouth_shape", "round")) != "rectangular":
+        return 1.0
+    length = float(design.length)
+    t = 0.0 if length <= 0.0 else min(max(float(x_m) / length, 0.0), 1.0)
+    return 1.0 + (float(getattr(design, "mouth_aspect", 1.0)) - 1.0) * t ** morph
+
+
+def section_mm(design, x_m: float, aspect=None) -> tuple:
     """Inner width and height of the rectangular section at ``x_m`` [mm].
 
-    ``aspect`` is width over height; the area is the horn's own at that point.
+    ``aspect`` is width over height, by default the horn's own at that point
+    (``aspect_at``); the area is the horn's own at that point.
     """
+    if aspect is None:
+        aspect = aspect_at(design, x_m)
     if aspect <= 0.0:
         raise ValueError("the aspect ratio must be > 0")
     area = float(design.area(float(x_m))) * 1e6
@@ -223,7 +240,7 @@ def section_mm(design, x_m: float, aspect: float = 1.0) -> tuple:
 
 
 def printed_reach_m(design, printer="bambu-256", wall_mm: float = 6.0,
-                    aspect: float = 1.0, step_m: float = 0.005) -> dict:
+                    aspect=None, step_m: float = 0.005) -> dict:
     """How far from the throat each way of printing still fits the bed.
 
     Returns ``{"ring": x, "half": x, "wall": x}`` in metres, or None where even
