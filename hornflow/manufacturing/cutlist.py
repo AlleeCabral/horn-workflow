@@ -4,11 +4,16 @@ The horn is a run of rectangular sections with a frame at each joint; inside
 a section, braces split each wall into tiles (`hornflow/manufacturing/tiles.py`).
 This module turns the horn's area law into the parts to cut:
 
-- the four walls of each section, developed along the flare, each split into
-  tiles by ``tiles.plan_wall``; a tile is a flat trapezoid between two braces,
-  and its sag (how far the flared wall leaves the flat tile) is reported;
-- each tile bends onto braces shaped to the flare; its sag and bend radius
-  say how far, so a thicker sheet that will not bend shows up;
+- the four walls of each section, developed along the flare. Each wall is one
+  tile from frame to frame; ``tiles.plan_wall`` says where ribs go across it,
+  so the wall rings above the band (owner decision, 2026-12-10: one tile plus
+  ribs, no seam in the middle of a section, half the joints to seal). A wall
+  that is over the piece mass limit or wider than a board is split at its ribs
+  instead, and then each rib carries a seam;
+- each rib is a 15 mm bar glued across the outside of its tile, as long as the
+  wall is wide, a part of its own;
+- each tile bends onto its ribs along the flare; its sag and bend radius say
+  how far, so a thicker sheet that will not bend shows up;
 - the top and bottom walls lap over the side walls, so they are two
   thicknesses wider than the duct;
 - one rectangular frame per joint and at each end, as four bars that travel flat;
@@ -40,7 +45,7 @@ FRAME_FACE_MM = 40.0             # the frame's width around the duct
 @dataclass
 class Part:
     name: str
-    kind: str                    # "tile" or "frame"
+    kind: str                    # "tile", "rib" or "frame"
     outline_mm: np.ndarray       # closed outline, in the part's own frame
     thickness_mm: float
     mass_kg: float
@@ -77,6 +82,10 @@ class CutList:
     @property
     def tiles(self) -> list:
         return [p for p in self.parts if p.kind == "tile"]
+
+    @property
+    def ribs(self) -> list:
+        return [p for p in self.parts if p.kind == "rib"]
 
 
 def section_size_m(design, x: float, aspect=None) -> tuple:
@@ -122,9 +131,19 @@ def _trapezoid(length: float, w0: float, w1: float) -> np.ndarray:
 
 
 def wall_tiles(design, x0: float, x1: float, which: str, section: int, *,
-               material: str = "birch-ply-9", aspect=None, **plan_kw) -> list:
-    """The tiles of one wall of one section, as flat trapezoids."""
+               material: str = "birch-ply-9", rib_material: str = "birch-ply-15",
+               aspect=None, board_mm=None, rib_mm: float = None, **plan_kw) -> list:
+    """The tile, or tiles, of one wall of one section, and the ribs across it.
+
+    One tile runs from frame to frame. ``tiles.plan_wall`` gives the rib
+    positions that bring the wall's first mode above the band; each rib is a
+    bar glued across the outside. Only when one tile would be over the piece
+    mass limit or would not fit a board is the wall cut at its ribs.
+    """
     mat = _tiles.MATERIALS[material]
+    rib_mat = _tiles.MATERIALS[rib_material]
+    rib_mm = FRAME_FACE_MM if rib_mm is None else float(rib_mm)
+    board = tuple(map(float, board_mm or BOARD_MM))
     t = mat.total_mm * 1e-3
     xs, ys, widths = _wall_curve(design, x0, x1, aspect, which)
     lap = 2.0 * t if which in ("top", "bottom") else 0.0
@@ -134,21 +153,40 @@ def wall_tiles(design, x0: float, x1: float, which: str, section: int, *,
                             near_throat=x0 < 0.3, **plan_kw)
     cuts = np.linspace(0.0, s[-1], plan.tiles + 1)
     idx = [int(np.argmin(np.abs(s - c))) for c in cuts]
+
+    whole_chord = float(np.hypot(xs[-1] - xs[0], ys[-1] - ys[0]))
+    whole_area = whole_chord * float(widths[0] + widths[-1]) / 2.0
+    big, small = sorted((whole_chord * 1e3, float(widths.max()) * 1e3), reverse=True)
+    fits = big <= max(board) and small <= min(board)
+    max_kg = float(plan_kw.get("max_piece_kg", _tiles.DEFAULT_MAX_PIECE_KG))
+    split = not fits or whole_area * mat.mass_kg_m2 > max_kg
+    spans = [(idx[k], idx[k + 1]) for k in range(plan.tiles)] if split else [(0, len(xs) - 1)]
+
     parts = []
-    for k in range(plan.tiles):
-        i0, i1 = idx[k], idx[k + 1]
+    for k, (i0, i1) in enumerate(spans):
         chord = float(np.hypot(xs[i1] - xs[i0], ys[i1] - ys[i0]))
         w0, w1 = float(widths[i0]), float(widths[i1])
         area = chord * (w0 + w1) / 2.0
         sag = _sag_mm(xs, ys, i0, i1)
         radius = chord ** 2 / (8.0 * sag * 1e-3) if sag > 1e-6 else math.inf
+        name = (f"S{section} {which} T{k + 1}/{len(spans)}" if split
+                else f"S{section} {which}")
         parts.append(Part(
-            f"S{section} {which} T{k + 1}/{plan.tiles}", "tile",
-            _trapezoid(chord, w0, w1) * 1e3, mat.total_mm, round(area * mat.mass_kg_m2, 3),
+            name, "tile", _trapezoid(chord, w0, w1) * 1e3, mat.total_mm,
+            round(area * mat.mass_kg_m2, 3),
             {"section": section, "wall": which, "x_from_m": round(float(xs[i0]), 4),
              "x_to_m": round(float(xs[i1]), 4), "first_mode_hz": round(plan.first_mode_hz, 1),
              "sag_mm": round(sag, 2), "bend_radius_m": round(radius, 2),
-             "verdict": plan.verdict}))
+             "verdict": plan.verdict, "ribs": plan.tiles - 1, "split_at_ribs": split}))
+    for r, i in enumerate(idx[1:-1], start=1):
+        length = float(widths[i]) * 1e3
+        outline = np.array([[0.0, 0.0], [length, 0.0], [length, rib_mm], [0.0, rib_mm],
+                            [0.0, 0.0]])
+        parts.append(Part(
+            f"S{section} {which} R{r}", "rib", outline, rib_mat.total_mm,
+            round(length * rib_mm * 1e-6 * rib_mat.mass_kg_m2, 3),
+            {"section": section, "wall": which, "x_m": round(float(xs[i]), 4),
+             "seam": split}))
     return parts
 
 
@@ -223,8 +261,9 @@ def cut_list(design, frames_m=None, *, sections: int = 3, material: str = "birch
     parts = []
     for i, (x0, x1) in enumerate(zip(frames[:-1], frames[1:]), start=1):
         for which in ("top", "bottom", "left", "right"):
-            parts += wall_tiles(design, x0, x1, which, i, material=material, aspect=aspect,
-                                **plan_kw)
+            parts += wall_tiles(design, x0, x1, which, i, material=material,
+                                rib_material=frame_material, aspect=aspect,
+                                board_mm=board_mm, **plan_kw)
     for j, x in enumerate(frames, start=1):
         parts += frame_parts(design, x, j, material=frame_material, aspect=aspect,
                              wall_mm=wall_mm)
@@ -243,7 +282,7 @@ def cut_list(design, frames_m=None, *, sections: int = 3, material: str = "birch
     worst = max(tile_parts, key=lambda p: p.info["sag_mm"])
     tightest = min(p.info["bend_radius_m"] for p in tile_parts)
     notes.append(f"largest tile sag {worst.info['sag_mm']:.1f} mm ({worst.name}): the tiles "
-                 f"bend onto braces shaped to the flare, at a radius of {tightest:.1f} m or more")
+                 f"bend onto their ribs along the flare, at a radius of {tightest:.1f} m or more")
     return CutList(parts, placements, boards, tuple(board_mm), material, notes)
 
 
