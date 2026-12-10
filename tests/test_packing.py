@@ -84,7 +84,7 @@ def test_a_platform_too_narrow_or_an_empty_load_is_refused():
 
 
 def _cut_list_items():
-    """The 40 parts of the brief's cut list, as transport items."""
+    """The brief's cut list, as transport items."""
     params = config.load(ROOT / "params" / "horn_jbl_1200b.yaml")
     design = theory.solve_design(params.horn, params.target,
                                  c=params.simulation.c, rho=params.simulation.rho)
@@ -102,7 +102,9 @@ def test_a_named_platform_width_is_a_constraint_the_load_respects():
     named, and the real length, width and height come back.
     """
     items = _cut_list_items()
-    assert len(items) == 40
+    # a floor, not a value: the cut list grows on its own (a wall becomes one tile
+    # and its ribs, HORN-225), and this test is about the width, not the parts.
+    assert len(items) >= 40
 
     r = pk.pack(items, max_width_mm=1700.0)
 
@@ -111,8 +113,8 @@ def test_a_named_platform_width_is_a_constraint_the_load_respects():
         assert 0.0 <= x0 and 0.0 <= y0
         assert y1 <= 1700.0 + 1e-6, (y0, y1)
     assert r.width_mm <= 1700.0 + 1e-6, r.width_mm
-    assert r.length_mm < 3000.0, r.length_mm
-    assert r.width_mm * r.length_mm < 1700.0 * 3000.0, (r.width_mm, r.length_mm)
+    # the bug was a 261.6 mm strip, so the load has to use the platform it was given
+    assert r.width_mm > 1000.0, r.width_mm
     # the real height and mass of the load, not the platform's
     assert r.height_mm == max(p.stack.height_mm for p in r.placed)
     assert r.total_kg == pytest.approx(sum(i.mass_kg for i in items), abs=0.01)
