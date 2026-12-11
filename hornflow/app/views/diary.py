@@ -53,5 +53,10 @@ def _diary_block(run_dir, run_rec) -> dict:
     # completed one (HORN-72: a view reads one run's state, not every run's).
     rows = [_diary.row(run_dir)]
     card = _diary.current_card(root, only_run_id=want)
+    from .common import drive_conditions
+
     return {"timeline": rows,
+            # The level curve's own conditions, so the Diary says its drive the way
+            # the Bench does (HORN-224).
+            "drive": drive_conditions(_diary._state(Path(run_dir)) or {}),
             "current": card if (card or {}).get("run_id") == want else None}
