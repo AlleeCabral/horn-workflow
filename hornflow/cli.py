@@ -166,10 +166,19 @@ def _newest_run(root: Path) -> Path | None:
 
 
 def _print_view(run_dir: Path) -> int:
-    """What `--emit-ui` and `view` print: the run, its mode and the three files."""
+    """What `--emit-ui` and `view` print: the run, its mode and the three files.
+
+    A run whose pipeline built no geometry is a plain "not yet", not a crash: the
+    message `emit_ui_for_run` raises says what to do, so it is printed as one
+    `error:` line and the command exits 2 (HORN-192 follow-up).
+    """
     from .app import emit as emit_mod
     run_dir = Path(run_dir)
-    res = emit_mod.emit_ui_for_run(run_dir)
+    try:
+        res = emit_mod.emit_ui_for_run(run_dir)
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     print(f"run:      {run_dir.name}")
     print(f"mode:     {res['view']['mode']}")
     print(f"viewer:   {res['files']['viewer']}")
