@@ -85,6 +85,23 @@ def test_view_command_refuses_a_folder_without_a_state(monkeypatch, tmp_path):
     assert rec.calls == []
 
 
+def test_view_command_reports_a_run_without_a_scene(monkeypatch, tmp_path, capsys):
+    """A run with no geometry is one error line, not a traceback."""
+    run_dir = tmp_path / "runs" / "run_20261210T000000+0000_aaaaaa"
+    run_dir.mkdir(parents=True)
+    (run_dir / "state.json").write_text("{}", encoding="utf-8")
+
+    def no_scene(path):
+        raise FileNotFoundError(f"no scene.glb under {path}/deliverables/viewer; "
+                                "run the pipeline once to build the geometry")
+
+    monkeypatch.setattr(app_emit, "emit_ui_for_run", no_scene)
+    assert cli.main(["view", str(run_dir)]) == 2
+    captured = capsys.readouterr()
+    assert "error: no scene.glb" in captured.err
+    assert "Traceback" not in captured.err
+
+
 def _run_with_export(tmp_path) -> tuple[Path, Path]:
     run_dir = tmp_path / "runs" / "run_20261210T000000+0000_aaaaaa"
     export = run_dir / "deliverables" / "bem" / "export"
