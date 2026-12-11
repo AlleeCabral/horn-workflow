@@ -483,16 +483,21 @@ def test_the_run_records_the_fold_choice_and_the_depth_budget(tmp_path):
 
 
 def test_depth_budget_filters_folds_by_outside_depth(tmp_path):
-    """A fold whose box is deeper than the budget is never chosen (D6, HORN-41)."""
-    s = _run(tmp_path, limits={"wall_mm": 18.0, "max_outside_depth_mm": 900.0})
+    """A fold whose box is deeper than the budget is never chosen (D6, HORN-41).
+
+    1450 mm fits the J folds the JBL run can pick since HORN-209 (1357 and 1419 mm
+    deep) and refuses the deepest (1480 mm) and the straight reference (1535 mm).
+    """
+    budget = 1450.0
+    s = _run(tmp_path, limits={"wall_mm": 18.0, "max_outside_depth_mm": budget})
     state = json.loads(Path(s["run_dir"], "state.json").read_text())
     by_id = {c["fold_id"]: c for c in state["fold_candidates"]}
     chosen = state["final_recommendations"]["best_folded_horn"]["fold_id"]
     assert by_id[chosen]["fits_depth"] is True
-    assert by_id[chosen]["packaging"]["bbox_d_m"] * 1000.0 <= 900.0
+    assert by_id[chosen]["packaging"]["bbox_d_m"] * 1000.0 <= budget
     assert any(c["fits_depth"] is False for c in by_id.values())
     for cand in by_id.values():
-        fits = cand["packaging"]["bbox_d_m"] * 1000.0 <= 900.0
+        fits = cand["packaging"]["bbox_d_m"] * 1000.0 <= budget
         assert cand["fits_depth"] is fits
 
 

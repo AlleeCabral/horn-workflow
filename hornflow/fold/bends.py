@@ -35,6 +35,20 @@ def hydraulic_radius(sections, i0: int, i1: int) -> float:
     return float(np.mean(areas)) / perimeter
 
 
+def widest_height(sections, i0: int, i1: int) -> float:
+    """The tallest in-plane station through a bend: where the wall crosses first.
+
+    The wall of a bend sees the duct at its widest, not at its mean: a fold whose
+    mean height still leaves clearance can pinch shut at the wide end (HORN-188).
+    The live check and the pipeline's validity screen both read this one number,
+    so the editor and the run cannot disagree about a pinch (HORN-209).
+    """
+    window = [float(sec.height) for sec in sections[int(i0):int(i1) + 1]]
+    if not window:
+        return max((float(sec.height) for sec in sections), default=0.0)
+    return max(window)
+
+
 def bend_risk(radius_m: float, hydraulic_radius_m: float) -> str:
     """The radius-ratio band for one bend: gentle, tight, or in between."""
     if hydraulic_radius_m <= 0.0:
@@ -124,6 +138,10 @@ def _one_bend(i0, i1, t, s, sections, f_max, c, construction) -> Bend:
     phase_skew = 360.0 * f_max * path_diff / c
     transverse = c / (2.0 * width) if width > 0 else float("inf")
     severity = width / (2.0 * radius) if radius > 0 else float("inf")
+    # The clearance reads the widest station through the bend, the same rule the
+    # live check uses; the mean width still describes the whole bend (path
+    # difference, phase skew, transverse mode, severity).  HORN-209.
+    widest = widest_height(sections, i0, i1)
 
     rh = hydraulic_radius(sections, i0, i1)
     ratio = float(radius) / rh if rh > 0.0 else float("inf")
@@ -136,8 +154,8 @@ def _one_bend(i0, i1, t, s, sections, f_max, c, construction) -> Bend:
     return Bend(
         i0=i0, i1=i1, s0=float(s[i0]), s1=float(s[i1 + 1] if i1 + 1 < len(s) else s[i1]),
         angle_rad=float(angle), radius_m=float(radius),
-        inner_radius_m=float(radius - width / 2.0),
-        outer_radius_m=float(radius + width / 2.0),
+        inner_radius_m=float(radius - widest / 2.0),
+        outer_radius_m=float(radius + widest / 2.0),
         duct_width_m=float(width), severity=float(severity),
         path_diff_m=float(path_diff), phase_skew_deg=float(phase_skew),
         transverse_mode_hz=float(transverse), risk=risk,

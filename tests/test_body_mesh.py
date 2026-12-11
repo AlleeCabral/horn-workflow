@@ -29,11 +29,17 @@ def _master():
 
 
 def _candidates():
-    """Straight, J, U and a two-bend S path, each a real fold candidate."""
+    """Straight, J, U and a two-bend S path, each a real fold candidate.
+
+    The JBL U folds are refused since HORN-209 (their inner wall closes at the
+    widest station through the bend), and this test is about the mesh the builder
+    makes, not the verdict: the widest-radius U still has to close and face out.
+    """
     _, master = _master()
     straight = fold.StraightFold().generate(master, LIMITS)[0]
     j = next(c for c in fold.JFold().generate(master, LIMITS) if c.valid)
-    u = next(c for c in fold.UFold().generate(master, LIMITS) if c.valid)
+    u = max(fold.UFold().generate(master, LIMITS),
+            key=lambda c: float(c.metadata["requested_R_m"]))
     spec = fold.PathSpec.serpentine(master.length, 0.4)
     two_bend = fold.evaluate_path(spec, master, LIMITS, family="s_fold")
     return {"straight": straight, "j_fold": j, "u_fold": u, "two_bend": two_bend}

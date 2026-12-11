@@ -105,11 +105,10 @@ def test_the_jbl_u_fold_answers_within_250_ms():
 
 def test_two_folds_with_equal_risk_are_reported_as_a_tie():
     _, master = _master()
-    spec = fold.PathSpec.u_fold(master.length, 0.33)
-    first = fold.build_fold_candidate("u_fold", master,
-                                      spec.to_centreline(master.length), LIMITS)
-    second = fold.build_fold_candidate("u_fold", master,
-                                       spec.to_centreline(master.length), LIMITS)
+    valid = [c for c in fold.JFold().generate(master, LIMITS) if c.valid]
+    assert valid, "the JBL J fold has no valid candidate"
+    first = fold.build_fold_candidate("j_fold", master, valid[0].centreline, LIMITS)
+    second = fold.build_fold_candidate("j_fold", master, valid[0].centreline, LIMITS)
     assert first.fold_id == second.fold_id     # the same geometry, so a tie
 
     choice = fold.choose_fold([first, second], LIMITS)
@@ -120,9 +119,9 @@ def test_two_folds_with_equal_risk_are_reported_as_a_tie():
 
 def test_selection_names_the_depth_budget_when_no_fold_fits():
     _, master = _master()
-    spec = fold.PathSpec.u_fold(master.length, 0.33)
-    candidate = fold.build_fold_candidate("u_fold", master,
-                                          spec.to_centreline(master.length), LIMITS)
+    valid = [c for c in fold.JFold().generate(master, LIMITS) if c.valid]
+    assert valid, "the JBL J fold has no valid candidate"
+    candidate = fold.build_fold_candidate("j_fold", master, valid[0].centreline, LIMITS)
     depth_mm = candidate.packaging["bbox_d_m"] * 1e3
 
     choice = fold.choose_fold([candidate],
@@ -174,7 +173,9 @@ def test_d3_pins_the_jbl_fold_choice():
 
     At 200 Hz every folded candidate is high risk (the horn is 1.6 m wide, so a
     90 deg turn already carries more than 90 deg of phase skew), so the risk word
-    cannot separate them and compactness decides.  The id is pinned so a silent
+    cannot separate them and compactness decides.  Since HORN-209 the U folds are
+    refused (their inner wall closes at the widest station through the bend), so
+    the J fold with the best packing is chosen.  The id is pinned so a silent
     change of rule fails here.  ``test_a_low_risk_fold_beats_a_better_packing_one``
     proves the risk word does decide when it can.
     """
@@ -183,13 +184,15 @@ def test_d3_pins_the_jbl_fold_choice():
     for generator in fold.generators():
         candidates.extend(generator.generate(master, LIMITS))
     valid = [c for c in candidates if c.valid]
+    assert len(candidates) == 9, [c.fold_id for c in candidates]
+    assert len(valid) == 4, [c.fold_id for c in valid]
 
     choice = fold.choose_fold(valid, LIMITS)
 
     chosen = choice["chosen"]
     reason = (f"{chosen.family} ({chosen.fold_id}) worst risk "
               f"{choice['worst_risk']}; considered: {choice['considered']}")
-    assert chosen.fold_id == "u_fold-r0.33-175-bd34", reason
+    assert chosen.fold_id == "j_fold-r0.34-88-d03e", reason
     assert choice["fold_id"] == chosen.fold_id, reason
     assert chosen.family != "straight", reason
     assert choice["worst_risk"] == "high", reason
@@ -209,10 +212,9 @@ def test_a_risk_tie_is_the_same_risk_word_not_the_same_packing():
     tie whose packages differed was reported as no tie at all (plan task 0.7).
     """
     _, master = _master()
-    specs = [fold.PathSpec.u_fold(master.length, r) for r in (0.28, 0.33)]
-    candidates = [fold.build_fold_candidate("u_fold", master,
-                                            spec.to_centreline(master.length), LIMITS)
-                  for spec in specs]
+    valid = [c for c in fold.JFold().generate(master, LIMITS) if c.valid]
+    assert len(valid) >= 2, "the JBL needs two valid J folds for this tie"
+    candidates = valid[:2]
     risks = {fold.report_from_candidate(c, LIMITS)["worst_risk"] for c in candidates}
     packings = {round(c.packaging["eta_pack"], 6) for c in candidates}
     assert len(risks) == 1, risks            # both are high at 200 Hz

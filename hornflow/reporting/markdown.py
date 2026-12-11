@@ -389,6 +389,8 @@ def _render_sections(ctx: dict) -> str:
                      f"{b.severity:.3f} | {b.path_diff_m*1e3:.1f} | {b.phase_skew_deg:.1f} | "
                      f"{b.transverse_mode_hz:.0f} | {b.risk} | {b.construction} |")
         L.append("\n_Phase skew is a screening metric, not a substitute for field simulation._")
+        L.append("_The inner radius is measured at the widest station through the bend, "
+                 "the same rule the live check uses; the width column is the mean (HORN-209)._")
     else:
         L.append("* no bends (straight reference).")
     L += [""]

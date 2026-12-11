@@ -139,7 +139,22 @@ Applied in: Phase 0 Task 15.
 
 Lowest bend risk among the folds that fit the size limits. Compactness only breaks ties.
 
-Applied in: Phase 2 Task 2.4.
+Amended by HORN-209 on 2026-12-11: a bend's clearance is measured at the widest station
+through the bend, not at the mean height of the bend. The mean let a U fold whose duct is
+0.73 m tall inside a 0.33 m bend read as clear while its inner wall closed by 38 mm; the
+live check and the pipeline's validity screen now read one number,
+`bends.widest_height`, so the editor and the run cannot disagree about a pinch. The mean
+still carries the path difference, the phase skew, the transverse mode and the severity.
+
+On the JBL brief (`params/horn_jbl_1200b.yaml`, 200 Hz, 18 mm wall) the run picked
+`u_fold-r0.33-175-bd34` before the amendment (9 candidates, 6 valid, eta_pack 0.411, box
+1.297 x 1.635 x 0.823 m, 55.3 kg, 6 panels) and picks `j_fold-r0.34-88-d03e` after it
+(9 candidates, 4 valid, eta_pack 0.336, box 1.019 x 1.635 x 1.357 m, 56.0 kg, 6 panels).
+Every fold is still high risk at 200 Hz, so compactness still breaks the tie; what
+changed is that the two large U folds are refused (inner radius -0.038 m against a
+0.732 m station, and -0.023 m against a 1.000 m station) instead of being called clear.
+
+Applied in: Phase 2 Task 2.4. Re-baselined in: Phase 6, HORN-209.
 
 ### D4. Folded preference (HORN-34)
 

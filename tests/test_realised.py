@@ -76,8 +76,12 @@ def test_slice_reads_the_mesh_not_the_sections():
 
 
 def test_jbl_chosen_fold_passes_the_area_law():
-    _, candidates = _u_folds()
-    chosen = next(c for c in candidates if c.fold_id.startswith("u_fold-r0.33"))
+    """The fold the JBL run picks (HORN-209: the J fold) keeps the area law."""
+    _, master = _master()
+    candidates = [c for gen in fold.generators() for c in gen.generate(master, LIMITS)]
+    choice = fold.choose_fold([c for c in candidates if c.valid], LIMITS)
+    chosen = choice["chosen"]
+    assert chosen is not None and chosen.family == "j_fold", choice["fold_id"]
     assert chosen.valid is True
     assert chosen.area_report.rms < 0.01
     assert chosen.metadata["area_law_failure"] is None
