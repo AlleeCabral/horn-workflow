@@ -193,7 +193,9 @@ def test_the_rendered_page_exposes_the_six_tabs_and_one_panel(tmp_path, shell_vi
     assert selected == ["Build"], selected
     panels = re.findall(r'<section[^>]*id="pane-([a-z]+)"[^>]*role="tabpanel"'
                         r'[^>]*aria-hidden="(true|false)"', dom)
-    assert len(panels) == 6, panels
+    # The six tabs of the mockups, and the joint page's own panel, which the joint
+    # module adds beside them (HORN-223).
+    assert len(panels) == 7, panels
     assert [name for name, hidden in panels if hidden == "false"] == ["build"]
 
 

@@ -980,10 +980,9 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 .joint-aside .row .v { text-align: right; }
 .joint-aside .aside-actions { margin-top: auto; display: flex; flex-direction: column;
                               gap: 10px; }
-.joint-aside .btn-secondary { width: 100%; }
+.joint-aside .aside-actions > button { width: 100%; }
 .joint-table { table-layout: fixed; font-size: 12px; }
 .joint-table th, .joint-table td { padding: 5px 2px; }
-.joint-table .badge { display: inline-block; font-size: 10px; padding: 1px 6px; }
 .joint-picked { color: var(--sec-3); }
 .joint-svg { width: 100%; height: auto; display: block; }
 .joint-label { fill: var(--text-soft); font-family: "Inter", sans-serif; }
@@ -1003,10 +1002,8 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 .joint-insert { fill: var(--accent); fill-opacity: .85; }
 .joint-table td { white-space: nowrap; }
 .joint-table .joint-name { font-size: 11px; }
-.joint-table .badge { display: inline-block; font-size: 9px; padding: 0 4px;
-                      letter-spacing: 0; }
 .joint-gap { white-space: normal; }
-.joint-evidence { display: block; font-size: 9px; padding: 0 4px; margin-top: 2px; }
 .joint-table .joint-evidence { display: block; white-space: nowrap; font-size: 9px;
-                               padding: 0; border: 0; color: var(--muted); }
+                               padding: 0; margin-top: 2px; border: 0;
+                               color: var(--muted); }
 .joint-table .joint-gap { width: 34%; }
