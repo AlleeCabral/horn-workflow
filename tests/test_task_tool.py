@@ -988,3 +988,25 @@ def test_land_stops_on_a_conflict_and_names_the_file(tmp_path):
     assert "conflicts in" in said and "a.txt" in said, said
     status = _git(second, "status", "--porcelain").stdout.strip()
     assert status == "", f"the failed rebase was left in the worktree: {status}"
+
+
+def test_every_case_the_bem_workflow_offers_is_dispatchable_from_the_tool():
+    """A case CI can run and the laptop cannot ask for is a case nobody runs."""
+    import ast
+    import re
+
+    tree = ast.parse(TOOL.read_text(encoding="utf-8"))
+    cases = None
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "BEM_CASES":
+            cases = set(ast.literal_eval(node.value))
+    assert cases, "tools/task names no BEM_CASES tuple"
+
+    workflow = (ROOT / ".github" / "workflows" / "bem.yml").read_text(encoding="utf-8")
+    options = re.search(r"options:\n((?:          - [a-z0-9.-]+\n)+)", workflow)
+    assert options, "bem.yml lists no case options"
+    offered = set(re.findall(r"          - ([a-z0-9.-]+)", options.group(1)))
+
+    assert offered - cases == set(), (
+        "bem.yml offers cases `tools/task remote` refuses: "
+        + ", ".join(sorted(offered - cases)))
