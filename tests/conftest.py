@@ -35,6 +35,7 @@ for entry in (ROOT, TOOLS):
         sys.path.insert(0, str(entry))
 
 import dom_support                                                      # noqa: E402
+import layout_support                                                   # noqa: E402
 
 from hornflow.app.actions import ACCEPT_REASONS, ApiError, AppActions  # noqa: E402
 from hornflow.app.server import create_server                          # noqa: E402
@@ -268,6 +269,29 @@ def _hornflow_dom_browser(request, playwright):
     dom_support.register_module(name, launch)
     yield
     dom_support.unregister_module(name)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _hornflow_layout_browser(request, playwright):
+    """Hand the layout check the same chromium, so one driver serves the session.
+
+    `tests/layout_support.py` reads mockups and screens; it asks this fixture for a
+    browser rather than starting a second playwright driver, which the session's own
+    driver refuses (HORN-240).
+    """
+
+    def launch():
+        try:
+            return playwright.chromium.launch()
+        except Exception as exc:               # noqa: BLE001 - any failure skips
+            pytest.skip(f"{layout_support.MISSING} ({exc.__class__.__name__})")
+
+    name = request.module.__name__
+    layout_support.register_module(name, launch)
+    token = layout_support.hold(name)
+    yield
+    layout_support.release(token)
+    layout_support.unregister_module(name)
 
 
 @pytest.fixture(autouse=True)
