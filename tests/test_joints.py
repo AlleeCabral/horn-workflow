@@ -105,3 +105,55 @@ def test_the_latch_load_is_the_peak_pressure_on_one_tile(run):
     r = joints.joint_report(params, 0.0, perimeter_m=1.0, tile_area_m2=0.2,
                             latches_per_tile=10, result=result)
     assert r.latch_load_n == pytest.approx(r.peak_pa * 0.2 / 10, abs=0.1)
+
+
+# --------------------------------------------------------------------------- #
+#  the corner rail, its latch and the test corner (HORN-228)
+# --------------------------------------------------------------------------- #
+def test_a_corner_rail_carries_its_latches_and_its_gasket():
+    """The rail along one corner: a printable bar, a latch, and the cord it seals."""
+    rail = joints.corner_rail(0.15, 120.0)
+
+    assert rail.length_mm == pytest.approx(150.0)
+    assert rail.section_mm == joints.RAIL_SECTION_MM
+    assert rail.wall_mm == joints.RAIL_WALL_MM
+    assert rail.latches == 1
+    assert rail.latch_load_n == pytest.approx(120.0)
+    assert rail.segments == 1
+    assert rail.gasket.cord_mm == 4.0        # 0.5 mm of flatness, as the joint test
+    assert rail.fits is True, rail.section_mm
+
+
+def test_a_long_rail_is_printed_in_bars_and_latched_more_than_once():
+    """A rail longer than the bed is one bar per bed length, one latch per 200 mm."""
+    rail = joints.corner_rail(1.2, 600.0)
+
+    assert rail.segments == 6               # 200 mm bars on the common bed
+    assert rail.latches == 6
+    assert rail.latch_load_n == pytest.approx(100.0)
+    assert rail.fits is True
+
+
+def test_the_test_corner_is_printed_and_measured_before_the_horn():
+    """Two walls, one rail and one latch: the joint is measured on the bench first.
+
+    The corner costs an hour of printing and tells the builder the gap the cord
+    must close, the squeeze it gets and the load the latch carries, before any of
+    the horn's own parts are made (HORN-228).
+    """
+    corner = joints.test_corner(load_n=120.0, flatness_mm=0.5)
+
+    assert corner.leg_mm == joints.TEST_CORNER_MM == 150.0
+    assert corner.rail.length_mm == pytest.approx(corner.leg_mm)
+    assert corner.rail.latches == 1
+    assert corner.rail.latch_load_n == pytest.approx(120.0)
+    assert corner.gap_mm == pytest.approx(0.5)
+    cord = corner.rail.gasket.cord_mm
+    assert cord * joints.SQUEEZE_MIN <= corner.squeeze_mm <= cord * joints.SQUEEZE_MAX
+    assert corner.spare_mm == pytest.approx(corner.rail.gasket.travel_mm - corner.gap_mm,
+                                            abs=0.01)
+    assert {part["name"] for part in corner.parts} == {"wall", "rail", "latch"}
+    for part in corner.parts:
+        assert part["fits"] is True, part
+        assert min(part["size_mm"]) > 0.0, part
+    assert corner.notes
