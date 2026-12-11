@@ -849,3 +849,90 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 .corner-part-box { text-align: center; }
 .corner-parts .build-svg { width: auto; height: auto; }
 .corner-measure { stroke: var(--ghost); stroke-width: 1; }
+
+/* ---- Build to mockup 05c (HORN-242) --------------------------------------
+   The mockup draws a 1440 px screen: a main column 1040 wide and an aside 400
+   wide, flush to the right edge.  The tab keeps that working width at every
+   window, so a card is where the mockup puts it and a narrower window scrolls. */
+:root { --shell-width: 1440px; }
+
+#pane-build { padding: 0; }
+.build-layout {
+  display: flex; align-items: flex-start;
+  width: var(--shell-width); min-width: var(--shell-width);
+}
+.build-main {
+  flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 14px;
+  padding: 18px 22px;
+}
+.build-aside {
+  flex: 0 0 400px; width: 400px; box-sizing: border-box;
+  background: var(--panel-2); border-left: 1px solid var(--border);
+  padding: 20px; display: flex; flex-direction: column; gap: 12px;
+}
+.build-row { display: flex; gap: 14px; align-items: flex-start; }
+.build-row > .card:first-child { flex: 0 0 700px; }
+.build-row > .card + .card { flex: 1 1 auto; }
+.aside-title { margin: 0; font-family: "Space Grotesk", "Inter", sans-serif;
+               font-size: 18px; font-weight: 600; }
+.aside-rows { display: flex; flex-direction: column; gap: 7px; font-size: 13px; }
+.aside-rows .row { display: flex; justify-content: space-between; gap: 12px; }
+.aside-rows .v { font-weight: 600; text-align: right; }
+.aside-actions { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+.aside-pair { display: flex; gap: 10px; }
+.aside-pair .btn { flex: 1 1 0; }
+
+/* the side view's frames, seams and axis (mockup 05c) */
+.build-frame-bar { fill: var(--sec-frame); stroke: var(--sec-frame); }
+.build-frame-label { fill: var(--sec-frame); stroke: none;
+                     font: 12px "Inter", sans-serif; }
+.build-seam { stroke: var(--text); stroke-opacity: .5; stroke-dasharray: 4 4; }
+.build-sec-label { stroke: none; fill: var(--text-soft);
+                   font: 600 12px "Inter", sans-serif; }
+/* The throat's own label: light text on the throat fill, 6.6 to 1 or better
+   (HORN-238; a unit test computes the ratio from the tokens above). */
+.build-sec-label-throat { stroke: none; fill: var(--text);
+                          font: 600 12px "Inter", sans-serif; }
+.build-axis { stroke: var(--ghost); stroke-width: 1; }
+.build-board { fill: var(--panel-2); stroke: var(--ghost); }
+.build-board-part { fill-opacity: .45; stroke-width: 1; }
+.build-board-tile { fill: var(--model); stroke: var(--model); }
+.build-board-rib, .build-board-frame { fill: var(--sec-frame); stroke: var(--sec-frame); }
+.build-board-print { fill: var(--sec-throat); stroke: var(--sec-throat); }
+.section-name-0 { color: var(--muted); }
+.section-name-1 { color: var(--sec-1); }
+.section-name-2 { color: var(--sec-2); }
+.section-name-3 { color: var(--sec-3); }
+.section-name-4 { color: var(--sec-4); }
+.section-name-5 { color: var(--sec-5); }
+.section-name-6 { color: var(--sec-frame); }
+.section-stepper { display: flex; justify-content: space-between; align-items: center;
+                   border-top: 1px solid var(--border); padding-top: 10px; }
+.stepper-buttons { display: flex; align-items: center; gap: 8px; }
+.btn.stepper { min-width: 32px; width: 32px; height: 32px; padding: 0; }
+.stepper-value { padding: 0 8px; }
+/* An inline pill that is no taller than its own text line (HORN-238). */
+.badge { align-self: flex-start; display: inline-block; line-height: 1.4; }
+
+/* The sections card is 282 px wide in the mockup, so its own table is compact and
+   a header or a number never wraps or clips (05c visual check, HORN-242). */
+.build-row .data { font-size: 12px; table-layout: fixed; width: 100%; }
+.build-row .data th, .build-row .data td { padding: 4px 2px; }
+.section-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* the aside at the mockup's scale, so six checks and four buttons fit 900 px */
+.build-aside { font-size: 12px; }
+.build-aside .aside-title { font-size: 17px; }
+.build-aside .aside-rows { font-size: 12px; gap: 5px; }
+.build-aside .build-checks { font-size: 12px; gap: 4px; }
+.build-aside .check, .build-aside .row { display: flex; justify-content: space-between;
+                                        gap: 10px; }
+.build-aside .check span:last-child, .build-aside .row .v { text-align: right; }
+
+/* the boards are coloured by the section a piece belongs to (mockup 05c) */
+.build-board-throat { fill: var(--sec-throat); stroke: var(--sec-throat); }
+.build-board-sec-1 { fill: var(--sec-1); stroke: var(--sec-1); }
+.build-board-sec-2 { fill: var(--sec-2); stroke: var(--sec-2); }
+.build-board-sec-3 { fill: var(--sec-3); stroke: var(--sec-3); }
+.build-board-sec-4 { fill: var(--sec-4); stroke: var(--sec-4); }
+.build-board-sec-5 { fill: var(--sec-5); stroke: var(--sec-5); }

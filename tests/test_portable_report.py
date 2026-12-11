@@ -300,16 +300,17 @@ def test_build_shows_the_side_view_the_skeleton_its_joint_and_the_files(
 
     dom = _dom(_render(view), tab="build")
 
-    # the skeleton's own side view, inside its card: the printed throat, the sections
-    assert 'data-skeleton-side="view"' in dom
-    assert "Side view, drawn from this run" in dom
-    assert "Printed throat to 0.29 m" in dom
-    assert "1599 x 1000 mm mouth" in dom
+    # the side view 05c draws: to scale, inside the card that plays the horn
+    # (re-pointed by HORN-242: the card is "Playing: on the ground").
+    assert 'data-playing="card"' in dom
+    assert "side view, to scale; printed throat to 0.29 m" in dom
+    assert "1.60 x 1.00 m mouth" in dom
     # the old portable side drawing is not this design: nine printed rings and a
     # joint that was never designed must not appear beside the skeleton (round 3)
     assert "9 printed rings" not in dom
     assert "joint, rings to sheets: not designed" not in dom
-    # the skeleton: its parts, its joint B and its own checks
+    # the skeleton: its parts, its joint B and its own checks (HORN-242: the parts
+    # list keeps its card, last, because 05c does not draw it)
     assert 'data-skeleton="card"' in dom
     for column in ("Section", "Ring", "Part", "Size (mm)", "Mass", "First mode"):
         assert ">%s<" % column in dom, column
@@ -321,7 +322,7 @@ def test_build_shows_the_side_view_the_skeleton_its_joint_and_the_files(
                   "Joint B, straps over cauls, no frames"):
         assert label in dom, label
     # the portable L card and its files left the view with it: those DXFs and STLs
-    # belong to the old build and must not sit inside the skeleton card
+    # belong to the old build and must not sit inside the skeleton cards
     assert 'data-cut-sheets="head"' not in dom
     assert 'data-parts="S10 R1 ne"' not in dom
     assert "/portable/ls/S10-R1-ne.dxf" not in dom
@@ -425,5 +426,7 @@ def test_the_build_side_view_keeps_its_own_height_at_every_width():
 
     for width, (height, _w) in measured.items():
         assert abs(height - 420) <= 2, (width, measured[width])
-    # and the width is the card's: the drawing does not shrink with the window
-    assert measured[1920][1] > measured[1440][1], measured
+    # The drawing is the card's width, not the window's: since HORN-242 the tab keeps
+    # the mockup's 1440 px working width, so the same drawing is the same size at
+    # every window, and a wider window adds space beside it, not a wider card.
+    assert measured[1920][1] == measured[1440][1], measured
