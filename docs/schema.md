@@ -77,6 +77,11 @@ joint and no frame (HORN-245):
   `sections` row per piece (the printed throat and S1 to S5) with its span in
   millimetres and its own closed `outline`, and the mouth's width and height. Build
   draws this instead of the portable side drawing, which is the L build's;
+- `files`, every file a fresh run writes for this build (HORN-243): `folder`
+  (`skeleton`), `dxf` (one per board, `skeleton/board1.dxf`), `csv`
+  (`skeleton/parts.csv`, one row per part with its section, ring and board), `stl`
+  (one per printed piece, `skeleton/print/<part>.stl`) and the `boards` and
+  `printed` counts. Build offers exactly these and no other file;
 - `mouth`, `mass_kg`, `checks` and `notes`. The check that used to read "Frame steps"
   reads "Lap steps, level change", with the 1-D model's number.
 

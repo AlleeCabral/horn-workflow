@@ -512,6 +512,9 @@ def write_run_folder(out_dir, params, master, wall_mm: float = 18.0) -> dict:
                  "made": part["made"]} for part in lap["parts"]])
     _write_csv(root / "mouth_options.csv", MOUTH_COLUMNS,
                _mouth_rows(params, master))
+    # The skeleton horn's own files: one DXF per board, the CSV of every part with
+    # its section and ring, and one STL per printed piece (HORN-243).
+    skeleton_files = _skeleton.write_files(params, out_dir)
 
     throat = root / "throat"
     throat.mkdir(parents=True, exist_ok=True)
@@ -533,6 +536,7 @@ def write_run_folder(out_dir, params, master, wall_mm: float = 18.0) -> dict:
         "stl": [f"portable/throat/{pieces.file_stem(index + 1, 1, 'throat ring')}.stl"
                 for index in range(len(sections) - 1)],
         "test_lap": "portable/test_lap_parts.csv",
+        "skeleton": skeleton_files,
         "split_mm": round(split * 1e3, 1),
         "mouth_mm": [round(float(width) * 1e3, 1), round(float(height) * 1e3, 1)],
     }

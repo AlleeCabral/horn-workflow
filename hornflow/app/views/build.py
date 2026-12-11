@@ -449,4 +449,23 @@ def _portable_for_view(portable, state) -> dict:
     if "build" not in filled:
         filled["build"] = _report.build_from_rows(portable,
                                                   state.get("constraints") or {})
+    files = (portable.get("skeleton") or {}).get("files")
+    if files:
+        # The skeleton's own files, as the run wrote them: one DXF per board, the
+        # CSV and one STL per printed piece.  Build offers what the block names and
+        # nothing else (HORN-243).
+        build = dict(filled.get("build") or {})
+        downloads = dict(build.get("downloads") or {})
+        downloads["skeleton"] = {
+            "folder": files["folder"],
+            "boards": files["boards"],
+            "printed": files["printed"],
+            "dxf": [{"name": path.rsplit("/", 1)[-1], "href": "/" + path}
+                    for path in files["dxf"]],
+            "csv": {"name": files["csv"].rsplit("/", 1)[-1], "href": "/" + files["csv"]},
+            "stl": [{"name": path.rsplit("/", 1)[-1], "href": "/" + path}
+                    for path in files["stl"]],
+        }
+        build["downloads"] = downloads
+        filled["build"] = build
     return filled
