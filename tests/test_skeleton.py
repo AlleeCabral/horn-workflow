@@ -88,6 +88,24 @@ def test_the_block_says_what_is_estimated(block):
     assert any("estimate" in note for note in block["notes"])
 
 
+def test_a_joint_pressure_that_cannot_be_taken_keeps_the_parts(params, monkeypatch):
+    """A run must not die because Build's joint pressures cannot be taken at its band."""
+    from hornflow.manufacturing import joints as J
+
+    def boom(*_args, **_kw):
+        raise ValueError("the simulated range does not cover the passband")
+
+    monkeypatch.setattr(J, "joint_report", boom)
+
+    block = skeleton.block(params)
+
+    assert block["parts"]
+    assert block["joint_b"]["rows"]
+    assert all(row["peak_pa"] is None for row in block["joint_b"]["rows"])
+    assert all(row["straps"] >= 1 for row in block["joint_b"]["rows"])
+    assert any("not taken" in note for note in block["notes"])
+
+
 def test_every_part_fits_the_machine_it_is_made_on(block):
     """A printed part goes on the 256 mm bed, a plywood part on a 2500 x 1250 board."""
     assert all(row["fits"] for row in block["parts"])

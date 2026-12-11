@@ -77,6 +77,12 @@ def block(params) -> dict:
     plywood_kg = sum(row["mass_kg"] for row in rows
                      if row["kind"] in ("tile", "rib", "frame"))
     printed_kg = sum(row["mass_kg"] for row in rows if row["kind"] == "print")
+    notes = ["Sizes, masses, tile modes and strap counts: estimate.  The joint "
+             "pressures are the 1-D model at the D2 drive."]
+    if joint_b.pop("pressure_note", None):
+        notes.append("The joint pressures were not taken for this run's band, so the "
+                     "pressure columns are empty; the strap, caul and end bar counts "
+                     "are geometry and stand.")
     return {
         "title": TITLE,
         "section_note": SECTION_NOTE,
@@ -91,10 +97,7 @@ def block(params) -> dict:
         "mass_kg": {"plywood": round(plywood_kg, 1), "printed": round(printed_kg, 1),
                     "total": round(plywood_kg + printed_kg, 1)},
         "checks": _checks(rows, joint_b),
-        "notes": [
-            ("Sizes, masses, tile modes and strap counts: estimate.  The joint "
-             "pressures are the 1-D model at the D2 drive."),
-        ],
+        "notes": notes,
     }
 
 
@@ -172,23 +175,34 @@ def _cut_rows(cut) -> list:
 
 
 def _joint_b(params, design, joints_m, result) -> dict:
-    """Joint B at every frame: the pressure, the gap it may take, and what pulls it."""
+    """Joint B at every frame: the pressure, the gap it may take, and what pulls it.
+
+    A run whose own band the simulation does not cover still gets its parts and its
+    strap and caul counts: the pressure columns stay empty and the note says why,
+    instead of the whole run failing on a card's extra number (HORN-222).
+    """
     from . import cutlist, joints
 
-    rows, straps = [], 0
+    rows, straps, reason = [], 0, None
     for index, x_m in enumerate(joints_m, start=1):
         w, h = cutlist.section_size_m(design, x_m)
         perimeter = 2.0 * (w + h)
         per_joint = max(1, int(math.ceil(perimeter / STRAP_SPACING_M)))
-        report = joints.joint_report(params, x_m, perimeter_m=perimeter,
-                                     seal_depth_m=LAP_MM * 1e-3, result=result)
+        try:
+            report = joints.joint_report(params, x_m, perimeter_m=perimeter,
+                                         seal_depth_m=LAP_MM * 1e-3, result=result)
+        except ValueError as exc:
+            report, reason = None, str(exc)
         hold = STRAP_SPACING_M * LAP_MM * 1e-3       # the lap one strap pulls closed
         rows.append({"section": index, "x_m": round(float(x_m), 3),
-                     "peak_pa": report.peak_pa, "level_db": report.level_db,
-                     "allowed_gap_mm": report.allowed_gap_mm, "straps": per_joint,
-                     "load_per_strap_n": round(report.peak_pa * hold, 1)})
+                     "peak_pa": None if report is None else report.peak_pa,
+                     "level_db": None if report is None else report.level_db,
+                     "allowed_gap_mm": None if report is None else report.allowed_gap_mm,
+                     "straps": per_joint,
+                     "load_per_strap_n": (None if report is None
+                                          else round(report.peak_pa * hold, 1))})
         straps += per_joint
-    return {
+    joint = {
         "lap_mm": LAP_MM, "foam": LAP_FOAM, "straps": straps, "cauls": straps,
         "end_bars": END_BARS, "screws": SCREWS, "strap_spacing_m": STRAP_SPACING_M,
         "rows": rows,
@@ -198,6 +212,9 @@ def _joint_b(params, design, joints_m, result) -> dict:
                  f"(one per wall at each end of the shell).  There are no screws "
                  f"anywhere: nothing pierces a tile or a frame."),
     }
+    if reason:
+        joint["pressure_note"] = f"The joint pressures were not taken: {reason}"
+    return joint
 
 
 def _checks(rows: list, joint_b: dict) -> list:
