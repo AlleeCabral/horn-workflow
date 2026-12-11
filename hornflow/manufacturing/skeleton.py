@@ -29,6 +29,8 @@ ring takes its own number, 1 to 8.
 from __future__ import annotations
 
 import math
+import re
+from pathlib import Path
 
 from . import cutlist
 SIDE_SAMPLES = 40            # stations the side outline is read at
@@ -66,6 +68,18 @@ def joint_positions(design) -> list:
     return cutlist.skeleton_frames(design)
 
 
+def cut_list_for(design, positions=None):
+    """The run's own cut list: its joints, its tiles and its bars (HORN-245).
+
+    ``skeleton_frames`` and the printed throat's end are read here and nowhere else
+    in this module, so the block and the files a run writes are the same parts.
+    """
+    frames = list(positions) if positions is not None else joint_positions(design)
+    return cutlist.cut_list(design, frames_m=frames, printed_to_m=cutlist.THROAT_END_M,
+                            material=TILE_MATERIAL, bar_material=BAR_MATERIAL,
+                            max_piece_kg=MAX_PIECE_KG)
+
+
 def block(params, *, result=None) -> dict:
     """The whole skeleton horn: the parts, the laps, the mouth and the checks."""
     from .. import response, theory
@@ -74,9 +88,7 @@ def block(params, *, result=None) -> dict:
     design = theory.solve_design(params.horn, params.target, c=sim.c, rho=sim.rho)
     positions = joint_positions(design)
     laps = positions[:-1]
-    cut = cutlist.cut_list(design, frames_m=positions, printed_to_m=cutlist.THROAT_END_M,
-                           material=TILE_MATERIAL, bar_material=BAR_MATERIAL,
-                           max_piece_kg=MAX_PIECE_KG)
+    cut = cut_list_for(design, positions)
     result = result if result is not None else response.simulate(params)
     cut_rows = _cut_rows(cut)
     corners, corner_rows = _corner_rows(params, design, positions, cut_rows, result)
@@ -113,6 +125,7 @@ def block(params, *, result=None) -> dict:
                   "area_m2": round(width * height, 3)},
         "parts": rows,
         "counts": counts,
+        "files": file_names(cut, rows),
         "section_rows": _sections(rows, positions, design),
         "cut_sheets": _cut_sheets(rows),
         "side": side,
@@ -128,6 +141,111 @@ def block(params, *, result=None) -> dict:
 def _kind_count(rows: list, kind: str) -> int:
     """How many parts of one kind the block carries (no frame, so that one is 0)."""
     return sum(1 for row in rows if row["kind"] == kind)
+
+
+SKELETON_FOLDER = "skeleton"
+
+
+def _stem(name: str) -> str:
+    """A part's name as a file stem: `S01 R1 throat collar top` -> `S01-R1-...`.
+
+    Anything that is not a letter or a digit becomes one hyphen, so a piece whose
+    name carries a slash (`wide wall 1/2`) still lands in the print folder as one
+    file (HORN-243).
+    """
+    return re.sub(r"[^A-Za-z0-9]+", "-", str(name)).strip("-")
+
+
+def file_names(cut, rows: list) -> dict:
+    """Every file the run writes for this build, named before it is written (HORN-243).
+
+    One DXF per board, one CSV of every part with its section and ring, and one STL
+    per printed piece.  The block carries the list, so a screen can offer a file it
+    can see is there and a test can compare the two lists.
+    """
+    printed = [row for row in rows if row["kind"] == "print"]
+    return {
+        "folder": SKELETON_FOLDER,
+        "dxf": [f"{SKELETON_FOLDER}/board{board}.dxf"
+                for board in range(1, int(cut.boards) + 1)],
+        "csv": f"{SKELETON_FOLDER}/parts.csv",
+        "stl": [f"{SKELETON_FOLDER}/print/{_stem(row['name'])}.stl" for row in printed],
+        "boards": int(cut.boards),
+        "printed": len(printed),
+    }
+
+
+def _box_mesh(size_mm):
+    """A closed box the size of one printed piece: 8 nodes, 12 outward triangles."""
+    from .. import mesh
+
+    a, b, c = (float(value) for value in size_mm)
+    if min(a, b, c) <= 0.0:
+        raise ValueError("a printed piece has three positive sizes")
+    nodes = [(0.0, 0.0, 0.0), (a, 0.0, 0.0), (a, b, 0.0), (0.0, b, 0.0),
+             (0.0, 0.0, c), (a, 0.0, c), (a, b, c), (0.0, b, c)]
+    faces = ((0, 3, 2), (0, 2, 1), (4, 5, 6), (4, 6, 7),
+             (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5),
+             (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7))
+    return mesh.SurfaceMesh(nodes=nodes, tris=[(*face, 1) for face in faces],
+                            physical={1: "part"}, meta={"size_mm": (a, b, c)})
+
+
+def printed_meshes(data: dict) -> dict:
+    """One closed box per printed piece, keyed by the file stem the run writes."""
+    return {_stem(row["name"]): _box_mesh(row["size_mm"])
+            for row in data.get("parts") or [] if row["kind"] == "print"}
+
+
+def write_parts_csv(data: dict, cut, path) -> Path:
+    """One row per part the build carries, plywood and printed, with a board or none.
+
+    The plywood parts name the board they are cut from; a printed part has no board
+    and says so with an empty cell.  Every row carries the section and the ring a
+    builder places the part by (HORN-243).
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    board_of = {placement.part.name: placement.board for placement in cut.placements}
+    lines = [",".join(cutlist.CSV_COLUMNS)]
+    for row in data.get("parts") or []:
+        size = row.get("size_mm") or ["", "", ""]
+        values = (row["name"], row["section"], row["ring"], row["kind"],
+                  board_of.get(row["name"], ""), size[2], size[0], size[1],
+                  row["mass_kg"], row.get("x_from_m") or "", row.get("x_to_m") or "",
+                  row.get("first_mode_hz") or "", row.get("sag_mm") or "",
+                  row.get("bend_radius_m") or "")
+        lines.append(",".join(str(value) for value in values))
+    path.write_text("\n".join(lines) + "\n", encoding="ascii")
+    return path
+
+
+def write_files(params, folder, *, data: dict = None) -> list:
+    """Write the skeleton's cut files and printed STLs, and list what was written.
+
+    The files are the block's own `files`: one DXF per board, the CSV of every part
+    with its section and ring, and one STL per printed piece, each a closed box of
+    the size the part's row prints (HORN-243).
+    """
+    from .. import theory
+    from . import exporters
+
+    data = data if data is not None else block(params)
+    sim = params.simulation
+    design = theory.solve_design(params.horn, params.target, c=sim.c, rho=sim.rho)
+    cut = cut_list_for(design)
+    root = Path(folder)
+    files = data["files"]
+    folder_mm = root / files["folder"]
+    cutlist.write_board_dxfs(cut, folder_mm)
+    write_parts_csv(data, cut, root / files["csv"])
+    meshes = printed_meshes(data)
+    for row in data.get("parts") or []:
+        if row["kind"] != "print":
+            continue
+        stem = _stem(row["name"])
+        exporters.write_stl(meshes[stem], folder_mm / "print" / f"{stem}.stl", stem)
+    return list(files["dxf"]) + [files["csv"]] + list(files["stl"])
 
 
 def _printed_rows(design) -> list:

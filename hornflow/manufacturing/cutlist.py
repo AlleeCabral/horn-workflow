@@ -49,6 +49,11 @@ FOAM_MM = 3.0                    # the closed cell EPDM foam strip in every over
 # The lap is the joint: the model owes one number per lap and it is this one, so
 # the step the bore takes and the stiff bar's width both read it here (HORN-245).
 STIFF_BAR_MM = LAP_MM
+# The CSV the shop reads: one row per part, with the section and the ring a builder
+# places it by (HORN-243).
+CSV_COLUMNS = ("part", "section", "ring", "kind", "board", "thickness_mm", "length_mm",
+               "width_mm", "mass_kg", "x_from_m", "x_to_m", "first_mode_hz", "sag_mm",
+               "bend_radius_m")
 # The ring each wall has in every part's name, the same order the mouth pieces use
 # for their quarters: a builder places a tile by its section and this number
 # (HORN-222, after HORN-227).
@@ -314,28 +319,36 @@ def cut_list(design, frames_m=None, *, sections: int = 3, material: str = "birch
 
 
 def write_csv(cut: CutList, path) -> Path:
-    """One row per part, sizes in mm, for the shop."""
+    """One row per part, sizes in mm, with the section and ring it is placed by."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    rows = ["part,kind,board,thickness_mm,length_mm,width_mm,mass_kg,x_from_m,x_to_m,"
-            "first_mode_hz,sag_mm,bend_radius_m"]
+    rows = [",".join(CSV_COLUMNS)]
     board_of = {id(pl.part): pl.board for pl in cut.placements}
     for p in cut.parts:
         a, b = p.size_mm
         i = p.info
         rows.append(",".join(str(v) for v in (
-            p.name, p.kind, board_of.get(id(p), ""), p.thickness_mm, round(a, 1), round(b, 1),
+            p.name, i.get("section", ""), i.get("ring", ""), p.kind,
+            board_of.get(id(p), ""), p.thickness_mm, round(a, 1), round(b, 1),
             p.mass_kg, i.get("x_from_m", i.get("x_m", "")), i.get("x_to_m", ""),
             i.get("first_mode_hz", ""), i.get("sag_mm", ""), i.get("bend_radius_m", ""))))
     path.write_text("\n".join(rows) + "\n", encoding="ascii")
     return path
 
 
-def dxf_polylines(cut: CutList) -> list:
-    """Every outline at its place on its board, boards side by side, a layer each."""
+def dxf_polylines(cut: CutList, board: int = None) -> list:
+    """Every outline at its place on its board, a layer per board.
+
+    ``board`` limits the drawing to one board's parts and its own edge, so a shop
+    can be handed one file per sheet (HORN-243); without it every board is drawn
+    side by side, one layer each.
+    """
     out = []
     bx, by = cut.board_mm
+    boards = [int(board)] if board is not None else list(range(1, cut.boards + 1))
     for pl in cut.placements:
+        if board is not None and pl.board != board:
+            continue
         shapes = [pl.part.outline_mm]
         lo = pl.part.outline_mm.min(axis=0)
         for shape in shapes:
@@ -344,14 +357,23 @@ def dxf_polylines(cut: CutList) -> list:
                 pts = pts[:, ::-1]
             origin = np.array([(pl.board - 1) * (bx + 200.0) + pl.x_mm, pl.y_mm])
             out.append((f"board{pl.board}", pts + origin))
-    for b in range(1, cut.boards + 1):
+    for b in boards:
         x0 = (b - 1) * (bx + 200.0)
         out.append((f"board{b}_edge", np.array([[x0, 0.0], [x0 + bx, 0.0], [x0 + bx, by],
                                                  [x0, by], [x0, 0.0]])))
     return out
 
 
-def write_dxf(cut: CutList, path) -> Path:
+def write_dxf(cut: CutList, path, board: int = None) -> Path:
+    """The cut list as a DXF: every board side by side, or one board (HORN-243)."""
     from .. import build
 
-    return build.write_dxf(dxf_polylines(cut), path)
+    return build.write_dxf(dxf_polylines(cut, board=board), path)
+
+
+def write_board_dxfs(cut: CutList, folder) -> list:
+    """One DXF per board, each drawing that board on its own layer, for the shop."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    return [write_dxf(cut, folder / f"board{board}.dxf", board=board)
+            for board in range(1, cut.boards + 1)]

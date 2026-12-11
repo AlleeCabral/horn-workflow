@@ -125,7 +125,7 @@ def test_a_part_too_big_for_the_board_is_named(design):
 
 def test_the_csv_and_the_dxf(cut, tmp_path):
     csv = cl.write_csv(cut, tmp_path / "cut.csv").read_text().splitlines()
-    assert len(csv) == len(cut.parts) + 1 and csv[0].startswith("part,kind,board")
+    assert len(csv) == len(cut.parts) + 1 and csv[0].startswith("part,section,ring,kind")
     dxf = cl.write_dxf(cut, tmp_path / "cut.dxf").read_text()
     assert "AC1009" in dxf and dxf.count("\nLINE\n") == 4 * (len(cut.parts) + cut.boards)
     for b in range(1, cut.boards + 1):
