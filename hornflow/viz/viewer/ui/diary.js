@@ -39,6 +39,7 @@
     b: null,
     diff: null,
     overlay: null,
+    compare: null,
     error: null,
     note: '',
     seq: 0                 // the pick whose answer is allowed on screen
@@ -202,10 +203,56 @@
     return box;
   }
 
+  // Two designs side by side: every number the model sent, the difference it signed,
+  // the side it named and the badge for where the number comes from.  The page formats
+  // and places; it derives nothing (HORN-231).
+  function compareTable(compare) {
+    if (!compare) { return null; }
+    var box = tableCard('Designs side by side');
+    if (!compare.rows) {
+      box.appendChild(el('p', { class: 'note muted',
+        text: compare.reason || 'no comparison' }));
+      return box;
+    }
+    var table = el('table', { class: 'data', 'data-compare': 'designs' }, [
+      el('tr', {}, [el('th', { text: 'Metric' }), el('th', { class: 'num', text: 'A' }),
+                    el('th', { class: 'num', text: 'B' }),
+                    el('th', { class: 'num', text: 'A to B' }),
+                    el('th', { text: 'Better' })])]);
+    function value(row, number) {
+      return window.HornflowDom.fmt(number, row.digits) +
+             (row.unit ? ' ' + row.unit : '');
+    }
+    function signed(row) {
+      var d = row.delta;
+      if (d === null || d === undefined) { return 'n/a'; }
+      var text = window.HornflowDom.fmt(Math.abs(d), row.digits);
+      return (d > 0 ? '+' : d < 0 ? '-' : '') + text +
+             (row.unit ? ' ' + row.unit : '');
+    }
+    compare.rows.forEach(function (row) {
+      var label = el('td', {}, [el('span', { text: row.label })]);
+      if (row.note) { label.appendChild(el('div', { class: 'muted', text: row.note })); }
+      if (row.badge) {
+        label.appendChild(el('div', {}, [
+          el('span', { class: 'chip optional', text: row.badge })]));
+      }
+      table.appendChild(el('tr', { 'data-metric': row.key }, [
+        label,
+        el('td', { class: 'num', text: value(row, row.a) }),
+        el('td', { class: 'num', text: value(row, row.b) }),
+        el('td', { class: 'num', text: signed(row) }),
+        el('td', { text: row.better_text || '' })]));
+    });
+    box.appendChild(table);
+    return box;
+  }
+
   function pick(which, runId) {
     if (which === 'a') { state.a = runId; } else { state.b = runId; }
     state.diff = null;
     state.overlay = null;
+    state.compare = null;
     // Every pick is a new question, whether or not it starts a comparison: an
     // answer already in flight belongs to the previous pick and must not paint
     // (HORN-75).
@@ -229,6 +276,16 @@
       get('/api/diary/overlay?ids=' + qa + ',' + qb).then(function (o) {
         if (seq !== state.seq) { return; }
         state.overlay = o;
+        state.error = null;
+        render();
+      }).catch(function (err) {
+        if (seq !== state.seq) { return; }
+        state.error = err.message;
+        render();
+      });
+      get('/api/diary/compare?a=' + qa + '&b=' + qb).then(function (c) {
+        if (seq !== state.seq) { return; }
+        state.compare = c;
         state.error = null;
         render();
       }).catch(function (err) {
@@ -430,6 +487,8 @@
     var diff = diffTable(state.diff);
     if (diff) { main.appendChild(diff); }
     main.appendChild(overlayChart(state.overlay));
+    var compare = compareTable(state.compare);
+    if (compare) { main.appendChild(compare); }
     main.appendChild(noteBox(view));
     main.appendChild(architectureCard(view));
     main.appendChild(sensitivityCard(view));
