@@ -175,6 +175,113 @@ def pick_gasket(flatness_mm: float = 0.5) -> Gasket:
 
 
 # --------------------------------------------------------------------------- #
+#  the corner rail and the test corner (HORN-228)
+# --------------------------------------------------------------------------- #
+RAIL_SECTION_MM = (30.0, 30.0)      # the rail's outer square, mm
+RAIL_WALL_MM = 4.0                  # the rail's printed wall, mm
+LATCH_SPACING_MM = 200.0            # one latch every 200 mm of rail
+LATCH_MM = (40.0, 25.0, 20.0)       # a printed hook latch, mm
+TEST_CORNER_MM = 150.0              # the leg of the printable test corner, mm
+TEST_WALL_MM = 9.0                  # the test corner's wall, mm
+
+
+@dataclass
+class CornerRail:
+    """One corner's rail: its printed bars, its latches and the cord it seals."""
+
+    length_mm: float
+    section_mm: tuple
+    wall_mm: float
+    latches: int
+    latch_load_n: float          # the outward load one latch takes
+    segments: int                # printed bars the rail is made of
+    gasket: Gasket
+    fits: bool
+
+
+def corner_rail(length_m: float, load_n: float, *, printer: str = "common",
+                flatness_mm: float = 0.5) -> CornerRail:
+    """The rail along one corner, and the latches that hold it (HORN-228).
+
+    ``load_n`` is the outward load on the whole rail, from the peak pressure on
+    the walls it joins, and each latch takes an equal share.  The rail is a
+    printed square bar, one bar per bed length, and the cord is the one the
+    joint's flatness needs, so the corner printed to test it is the horn's corner.
+    """
+    from . import printing
+
+    if float(length_m) <= 0.0:
+        raise ValueError("a corner rail has a positive length")
+    if float(load_n) < 0.0:
+        raise ValueError("the outward load on a rail cannot be negative")
+    length_mm = float(length_m) * 1e3
+    segments = max(1, int(math.ceil(length_mm / printing.bed(printer)[0])))
+    latches = max(1, int(math.ceil(length_mm / LATCH_SPACING_MM)))
+    bar_mm = length_mm / segments
+    return CornerRail(
+        length_mm=round(length_mm, 1),
+        section_mm=RAIL_SECTION_MM,
+        wall_mm=RAIL_WALL_MM,
+        latches=latches,
+        latch_load_n=round(float(load_n) / latches, 1),
+        segments=segments,
+        gasket=pick_gasket(flatness_mm),
+        fits=printing.fits((bar_mm, RAIL_SECTION_MM[0], RAIL_SECTION_MM[1]), printer),
+    )
+
+
+@dataclass
+class TestCorner:
+    """The printable corner: two walls, one rail, one latch, and what to measure."""
+
+    leg_mm: float
+    rail: CornerRail
+    gap_mm: float                # the flatness the cord has to close
+    squeeze_mm: float            # the squeeze the cord gets at that gap
+    spare_mm: float              # the travel the cord has left
+    parts: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
+
+
+def test_corner(load_n: float, *, flatness_mm: float = 0.5,
+                leg_mm: float = TEST_CORNER_MM, printer: str = "common") -> TestCorner:
+    """The corner to print and measure before the horn is made (HORN-228).
+
+    Two wall stubs ``leg_mm`` square, one rail and one latch: it fits the smallest
+    common bed, costs about an hour, and tells the builder what the full horn will
+    ask of the cord and the latch.  The squeeze is the middle of the cord's range,
+    as a static face seal is set, and the spare is the travel left over a worse gap.
+    """
+    from . import printing
+
+    rail = corner_rail(float(leg_mm) / 1e3, load_n, printer=printer,
+                       flatness_mm=flatness_mm)
+    travel = float(rail.gasket.travel_mm)
+    gap = min(float(flatness_mm), travel)
+    squeeze = rail.gasket.cord_mm * 0.5 * (SQUEEZE_MIN + SQUEEZE_MAX)
+    parts = [
+        {"name": "wall", "count": 2,
+         "size_mm": (float(leg_mm), float(leg_mm), TEST_WALL_MM),
+         "fits": printing.fits((float(leg_mm), float(leg_mm), TEST_WALL_MM), printer)},
+        {"name": "rail", "count": 1,
+         "size_mm": (round(rail.length_mm / rail.segments, 1), *rail.section_mm),
+         "fits": rail.fits},
+        {"name": "latch", "count": 1, "size_mm": LATCH_MM,
+         "fits": printing.fits(LATCH_MM, printer)},
+    ]
+    notes = [
+        (f"{rail.gasket.cord_mm:.0f} mm EPDM cord in a "
+         f"{rail.gasket.groove_depth_mm:.2f} mm deep, "
+         f"{rail.gasket.groove_width_mm:.2f} mm wide groove"),
+        (f"close the latch to {rail.latch_load_n:.0f} N and measure the gap: it has "
+         f"to close {gap:.2f} mm"),
+    ]
+    return TestCorner(leg_mm=float(leg_mm), rail=rail, gap_mm=round(gap, 2),
+                      squeeze_mm=round(squeeze, 2), spare_mm=round(travel - gap, 2),
+                      parts=parts, notes=notes)
+
+
+# --------------------------------------------------------------------------- #
 #  one joint
 # --------------------------------------------------------------------------- #
 @dataclass
