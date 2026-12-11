@@ -19,7 +19,8 @@ from __future__ import annotations
 import numpy as np
 
 from .base import FoldCandidate
-from .bends import RISK_GENTLE_RATIO, RISK_ORDER, RISK_TIGHT_RATIO, hydraulic_radius
+from .bends import (RISK_GENTLE_RATIO, RISK_ORDER, RISK_TIGHT_RATIO,
+                    hydraulic_radius, widest_height)
 from .evaluate import build_fold_candidate
 from .side_view import outside_size_text
 
@@ -64,9 +65,7 @@ def report_from_candidate(candidate: FoldCandidate, limits: dict | None = None) 
     # clear while the body pinches shut (HORN-188).
     pinched = []
     for index, bend in enumerate(candidate.bends, start=1):
-        window = [float(sec.height)
-                  for sec in candidate.sections[int(bend.i0):int(bend.i1) + 1]]
-        widest = max(window) if window else 0.0
+        widest = widest_height(candidate.sections, bend.i0, bend.i1)
         margin = float(bend.radius_m) - 0.5 * widest
         if margin < 0.0:
             pinched.append((index, bend, widest, margin))
