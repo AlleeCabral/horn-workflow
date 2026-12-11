@@ -439,7 +439,10 @@ def test_the_better_side_follows_the_metric_and_a_choice_ranks_nothing(diary_roo
         assert row["better"] == expected, key
     assert rows["mass_kg"]["a"] != rows["mass_kg"]["b"]
     level = rows["spl_mean_db"]
-    assert level["note"].startswith("at ") and level["note"].endswith(" m")
+    # These two runs carry different mouths (1.28 and 2.01 m2): the length moves the
+    # mouth with the flare, so the 1-D level cannot rank them (HORN-233).
+    assert level["better_text"] == "not ranked"
+    assert "cannot judge a mouth size" in level["note"]
     assert rows["mouth_area_m2"]["better"] is None
     assert rows["mouth_area_m2"]["better_text"] == "a choice"
     assert rows["path_length_m"]["better"] is None
@@ -449,6 +452,17 @@ def test_the_better_side_follows_the_metric_and_a_choice_ranks_nothing(diary_roo
     assert area["better"] is None
     assert area["better_text"] == "even"
     assert area["delta"] == 0.0
+
+
+def test_the_level_note_names_the_drive_and_the_stored_distance(diary_root):
+    """The same design twice: one drive, one stored distance, and the note says both."""
+    short = _ids(diary_root)[0]
+
+    rows = {row["key"]: row for row in diary.compare(diary_root, short, short)["rows"]}
+
+    level = rows["spl_mean_db"]
+    assert level["note"].startswith("at ") and level["note"].endswith(" m")
+    assert level["better_text"] == "even"
 
 
 def test_a_metric_one_run_does_not_carry_is_left_out(diary_root, tmp_path):
@@ -516,6 +530,53 @@ def test_two_horns_are_labelled_and_the_built_deltas_named(two_horns):
     assert rows["mass_kg"]["delta"] != 0.0
     assert rows["panel_count"]["delta"] != 0.0
     assert rows["panel_count"]["better_text"] in ("A", "B")
+
+
+def test_two_mouths_that_differ_are_not_ranked_by_the_one_d_model(two_horns):
+    """The 1-D model cannot judge a mouth size, and the 3-D table says how much.
+
+    The figures in the reason are the recorded mouth check's own, read from the
+    module the Build card draws, so the sentence cannot drift from ADR-0018's table.
+    """
+    brief = next(p for p in Path(two_horns).iterdir()
+                 if _snapshot_value(p, "mouth_area") == 16000.0)
+    small = next(p for p in Path(two_horns).iterdir()
+                 if _snapshot_value(p, "mouth_area") == 9000.0)
+
+    rows = {row["key"]: row
+            for row in diary.compare(two_horns, brief.name, small.name)["rows"]}
+
+    for key in ("spl_mean_db", "spl_variation_db"):
+        row = rows[key]
+        assert row["better"] is None, key
+        assert row["better_text"] == "not ranked", key
+        assert row["badge"] == "1-D model", key
+        assert "cannot judge a mouth size" in row["note"], key
+        assert "1.60 m2" in row["note"] and "0.90 m2" in row["note"], key
+        assert "5.49 dB below" in row["note"], key
+        assert "47150587075" in row["note"], key
+
+
+def test_a_run_that_stores_no_distance_ranks_no_level(diary_root, tmp_path):
+    """A run written before the distance was stored is not assumed to be at 1 m."""
+    short, long = _ids(diary_root)
+    root = tmp_path / "runs"
+    for run_id in (short, long):
+        shutil.copytree(Path(diary_root) / run_id, root / run_id)
+    target = root / long / "state.json"
+    raw = json.loads(target.read_text(encoding="utf-8"))
+    raw["validation"]["excursion"].pop("observation_distance_m", None)
+    target.write_text(json.dumps(raw), encoding="utf-8")
+
+    rows = {row["key"]: row for row in diary.compare(root, short, long)["rows"]}
+
+    for key in ("spl_mean_db", "spl_variation_db"):
+        row = rows[key]
+        assert row["better"] is None, key
+        assert row["better_text"] == "not ranked", key
+        assert "distance" in row["note"] and "not stored" in row["note"], key
+    # The distance has nothing to do with the built numbers: they stay ranked.
+    assert rows["mass_kg"]["better"] in ("a", "b")
 
 
 def test_the_compare_route_answers_two_runs(diary_root, live_server_factory):

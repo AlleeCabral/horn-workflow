@@ -172,6 +172,11 @@ COMPARISON_METRICS = (
     ("path_length_m", "Path length", "m", 2, None, "ANALYTICAL_ESTIMATE"),
 )
 
+# The two rows the 1-D model produces.  They are ranked only when the comparison can
+# bear it: one drive and one stored distance, and the same mouth on both designs
+# (HORN-233).
+LEVEL_METRICS = ("spl_mean_db", "spl_variation_db")
+
 
 def design_values(state: dict) -> dict:
     """The comparison's numbers from one run's state, as stored, never recomputed.
@@ -204,17 +209,71 @@ def design_values(state: dict) -> dict:
     }
 
 
+# Two mouths closer than this are the same mouth for a comparison: the difference is
+# inside the rounding of the stored area (HORN-233).
+MOUTH_EQUAL_M2 = 0.01
+
+
+def _mouth_reason(left: float, right: float) -> str:
+    """Why two mouths this different cannot be ranked by the 1-D model (HORN-233).
+
+    The figures are the recorded 3-D mouth check's, read from the module the Build
+    card draws, so this sentence cannot drift from ADR-0018's table.  The 1-D model's
+    level rises with the mouth; the 3-D answer on the ground does not, because a
+    bigger mouth is not a louder one once the mouth itself is what radiates.
+    """
+    from ...manufacturing.portable import mouth_ground
+
+    def known(area: float):
+        return next((key for key in mouth_ground.NUMBERS if abs(key - area) < 0.005), None)
+
+    head = (f"the mouths differ ({left:.2f} m2 and {right:.2f} m2), and the 1-D model "
+            "cannot judge a mouth size")
+    large, small = max(left, right), min(left, right)
+    large_key, small_key = known(large), known(small)
+    if large_key is None or small_key is None:
+        sizes = ", ".join(f"{key:.2f}" for key in sorted(mouth_ground.NUMBERS, reverse=True))
+        return (f"{head}: the 3-D mouth check is recorded for {sizes} m2 only, so "
+                "neither row is ranked")
+
+    def mean(table, key):
+        return mouth_ground.curve_summary(mouth_ground.CURVES_HZ, table[key])["mean_db"]
+
+    three_d = mean(mouth_ground.CURVES, large_key) - mean(mouth_ground.CURVES, small_key)
+    one_d = mean(mouth_ground.CURVES_1D, large_key) - mean(mouth_ground.CURVES_1D, small_key)
+    return (f"{head}: on the band mean the 3-D mouth check reads {small_key:.2f} m2 "
+            f"{three_d:.2f} dB below {large_key:.2f} m2, where the 1-D model reads it "
+            f"{one_d:.2f} dB below, so neither row is ranked (ADR-0018, run "
+            f"{mouth_ground.RUN})")
+
+
 def comparison(a_state: dict, b_state: dict) -> list:
     """One row per metric both runs carry: both values, the signed delta, the better side.
 
-    A metric only one run carries is left out rather than filled with a zero, and the
-    level row prints the drive and the distance it was taken at: two levels at two
-    drives are shown, never ranked (the app's level rule).
+    A metric only one run carries is left out rather than filled with a zero.  The two
+    1-D level rows are ranked only when the comparison can bear it: the two levels were
+    taken at one drive and one stored distance, and the two designs have the same mouth.
+    A run that stores no distance is not assumed to be at 1 m, and two mouths that
+    differ are a question the 1-D model cannot answer (HORN-233).
     """
     from ...domain.evidence import known_label, short_label
 
     values_a, values_b = design_values(a_state), design_values(b_state)
     level_a, level_b = _level_text(a_state), _level_text(b_state)
+    mouth_a, mouth_b = values_a.get("mouth_area_m2"), values_b.get("mouth_area_m2")
+    mouths_differ = (mouth_a is not None and mouth_b is not None
+                     and abs(float(mouth_a) - float(mouth_b)) > MOUTH_EQUAL_M2)
+    reasons = []
+    missing = [side for side, head in (("A", level_a), ("B", level_b))
+               if head["distance_m"] is None]
+    if missing:
+        reasons.append(f"the distance a level was taken at is not stored in run "
+                       f"{' and '.join(missing)}: the levels are shown, not ranked")
+    elif level_a["text"] != level_b["text"]:
+        reasons.append(f"taken {level_a['text']} and {level_b['text']}: the levels are "
+                       "shown, not ranked")
+    if mouths_differ:
+        reasons.append(_mouth_reason(float(mouth_a), float(mouth_b)))
     rows = []
     for key, label, unit, digits, direction, evidence in COMPARISON_METRICS:
         left, right = values_a.get(key), values_b.get(key)
@@ -223,12 +282,12 @@ def comparison(a_state: dict, b_state: dict) -> list:
         left, right = float(left), float(right)
         note = None
         ranked = True
-        if key == "spl_mean_db":
-            if level_a == level_b:
-                note = level_a
-            else:
-                note = f"taken {level_a} and {level_b}: the levels are shown, not ranked"
+        if key in LEVEL_METRICS:
+            if reasons:
+                note = "; ".join(reasons)
                 ranked = False
+            else:
+                note = level_a["text"]
         better = _better(left, right, direction) if ranked else None
         # A difference the reader cannot see at the row's own precision is no
         # difference: naming a winner on it would be noise (HORN-231).
@@ -260,14 +319,20 @@ def _better(a: float, b: float, direction) -> str | None:
     return "a" if a > b else "b"
 
 
-def _level_text(state: dict) -> str:
-    """The drive and the distance a run's level was taken at, in words."""
+def _level_text(state: dict) -> dict:
+    """The drive and the distance a run's level was taken at, in words, or the lack.
+
+    A run written before the distance was stored is not assumed to be at 1 m: the
+    text says the distance is not stored and the caller ranks no level (HORN-233).
+    """
     runs = state.get("simulation_runs") or []
     volts = (runs[0] or {}).get("drive_voltage_v") if runs else None
     analysis = (state.get("validation") or {}).get("excursion") or {}
-    distance = float(analysis.get("observation_distance_m") or 1.0)
+    distance = analysis.get("observation_distance_m")
     level = "the simulation level" if volts is None else f"{float(volts):g} V"
-    return f"at {level}, {distance:g} m"
+    if distance is None:
+        return {"text": f"at {level}, the distance is not stored", "distance_m": None}
+    return {"text": f"at {level}, {float(distance):g} m", "distance_m": float(distance)}
 
 
 def _portable_for_view(portable, state) -> dict:
