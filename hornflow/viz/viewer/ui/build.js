@@ -272,74 +272,6 @@
     return box;
   }
 
-  // The skeleton horn from the side (HORN-222, round 3): the printed throat, then
-  // the five plywood sections between the frames, at the height the parts are cut.
-  // It sits under the card's title, where the mockup puts it; nothing is computed
-  // here, every point comes from the run's skeleton block.
-  function skeletonSideView(sk) {
-    var side = sk.side;
-    if (!side) { return null; }
-    var box = el('div', { class: 'skeleton-side', 'data-skeleton-side': 'view' }, []);
-    var kids = [];
-    var half = Math.max.apply(null, side.outline.map(function (point) {
-      return Math.abs(point[1]);
-    }));
-    // The drawing's own scale: the duct fills 980 px across and 170 px up, the way
-    // the mockup draws it.  A millimetre is not a pixel here; the shape, the sizes
-    // and the joints are the run's.
-    var span = 980;
-    var rise = 170;
-    var view_width = span + 240;
-    var view_height = 232;
-    function px(point) {
-      return [40 + point[0] * span / side.length_mm,
-              100 - point[1] * rise / (2 * Math.max(1, half))];
-    }
-    // Each section is drawn as itself, in the tone the 3-D viewer gives that piece
-    // (mockup 09 and 11): the printed throat grey, then S1 to S5.
-    (side.sections || []).forEach(function (section) {
-      var points = (section.outline || []).map(px);
-      var d = points.map(function (point, index) {
-        return (index ? 'L' : 'M') + point[0].toFixed(1) + ' ' + point[1].toFixed(1);
-      }).join(' ') + ' Z';
-      var group = shape('g', { class: 'build-sec build-sec-' + section.index,
-                               'data-section': String(section.index) });
-      group.appendChild(shape('path', { d: d }));
-      var label = shape('text', {
-        x: (40 + (section.from_mm + section.to_mm) / 2 * span / side.length_mm).toFixed(1),
-        y: 104, 'text-anchor': 'middle' });
-      label.appendChild(document.createTextNode(section.label));
-      group.appendChild(label);
-      kids.push(group);
-    });
-    (side.joints_mm || []).forEach(function (joint) {
-      var x = 40 + joint * span / side.length_mm;
-      kids.push(shape('line', { x1: x, y1: 8, x2: x, y2: view_height - 40,
-                                class: 'build-joint' }));
-    });
-    kids.push(textAt(40 + side.printed_to_mm / 2 * span / side.length_mm,
-                     view_height - 22, 'Printed throat to ' +
-                     (side.printed_to_mm / 1000).toFixed(2) + ' m',
-                     'build-label', 'middle'));
-    kids.push(textAt(40 + span + 12, 104,
-                     side.mouth.width_mm + ' x ' + side.mouth.height_mm + ' mm mouth',
-                     'build-label', 'start'));
-    [[0, '0.0 m'], [0.5, '0.5 m'], [1.0, '1.0 m'], [1.5, '1.5 m']].forEach(function (tick) {
-      if (tick[0] * 1000 > side.length_mm) { return; }
-      kids.push(textAt(40 + tick[0] * 1000 * span / side.length_mm, view_height - 2,
-                       tick[1], 'build-tick', 'middle'));
-    });
-    box.appendChild(svg('0 0 ' + view_width + ' ' + view_height, kids,
-      'Side view of the skeleton horn: the printed throat to ' +
-      (side.printed_to_mm / 1000).toFixed(2) + ' m, then ' + sk.sections +
-      ' plywood sections to the ' + side.mouth.width_mm + ' by ' +
-      side.mouth.height_mm + ' mm mouth'));
-    box.appendChild(el('p', { class: 'note muted', 'data-skeleton-side': 'note', text:
-      'Side view, drawn from this run: the printed throat in grey, then the five ' +
-      'plywood sections, a frame at every joint.' }));
-    return box;
-  }
-
   function cutSheetsCard(build) {
     var box = card('Cut sheets');
     var seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Mouth build',
@@ -453,85 +385,6 @@
       return box;
     }
     box.appendChild(downloadsEl(build));
-    return box;
-  }
-
-  function notesCard(p) {
-    // The two notes the model owns: the corner rule the sheets keep and what is
-    // estimated rather than measured.  Both used to be data with no reader.
-    var box = el('div', { class: 'build-notes', 'data-portable-notes': 'true' }, []);
-    if (p.corners_note) {
-      box.appendChild(el('p', { class: 'note muted', 'data-corners-note': 'true',
-                                text: p.corners_note }));
-    }
-    if (p.evidence_note) {
-      box.appendChild(el('p', { class: 'note muted', 'data-evidence-note': 'true',
-                                text: p.evidence_note }));
-    }
-    return box;
-  }
-
-  // The skeleton horn (HORN-222): the printed throat rings and the plywood tiles,
-  // one row per part, with joint B's straps, cauls and end bars.  The model owns
-  // every number and every word; this function only places them.
-  function skeletonCard(sk, build) {
-    var box = card(sk.title || 'The skeleton horn',
-                   sk.sections + ' plywood sections from ' +
-                   Number(sk.printed_to_m).toFixed(2) + ' m, a frame at every joint');
-    box.setAttribute('data-skeleton', 'card');
-    if (sk.section_note) {
-      box.appendChild(el('p', { class: 'note muted', 'data-skeleton': 'section-note',
-                                text: sk.section_note }));
-    }
-    if (sk.mouth) {
-      box.appendChild(el('p', { class: 'note', 'data-skeleton': 'mouth', text:
-        'Mouth ' + num(sk.mouth.width_m, 3) + ' x ' + num(sk.mouth.height_m, 3) +
-        ' m, ' + num(sk.mouth.area_m2, 3) + ' m2. Mass ' +
-        num((sk.mass_kg || {}).total, 1) + ' kg: ' +
-        num((sk.mass_kg || {}).plywood, 1) + ' kg plywood, ' +
-        num((sk.mass_kg || {}).printed, 1) + ' kg printed.' }));
-    }
-    // One row per section, and the parts of a section only when it is opened: 80
-    // rows at once was a wall of numbers (HORN-222, round 2).  The side drawing
-    // sits above them, where the mockup puts it (round 3).
-    var side = skeletonSideView(sk);
-    if (side) { box.appendChild(side); }
-    box.appendChild(skeletonSections(sk));
-    var joint = sk.joint_b;
-    if (joint) {
-      box.appendChild(el('h3', { class: 'k', text: 'Joint B' }));
-      box.appendChild(el('p', { class: 'note', 'data-joint-b': 'note', text: joint.note }));
-      box.appendChild(el('div', { class: 'build-checks', 'data-joint-b': 'counts' }, [
-        el('div', { class: 'check' }, [
-          el('span', { text: 'Lap, foam' }),
-          el('span', { text: num(joint.lap_mm, 0) + ' mm, ' + joint.foam })]),
-        el('div', { class: 'check' }, [
-          el('span', { text: 'Ratchet straps, one every ' +
-                              num(joint.strap_spacing_m, 2) + ' m' }),
-          el('span', { text: String(joint.straps) })]),
-        el('div', { class: 'check' }, [
-          el('span', { text: 'Curved cauls' }), el('span', { text: String(joint.cauls) })]),
-        el('div', { class: 'check' }, [
-          el('span', { text: 'End bars' }), el('span', { text: String(joint.end_bars) })]),
-        el('div', { class: 'check' }, [
-          el('span', { text: 'Screws' }), el('span', { text: String(joint.screws) })])]));
-      box.appendChild(dataTable((joint.rows || []).map(function (row) {
-        return [num(row.x_m, 3), num(row.peak_pa, 0), num(row.level_db, 1),
-                num(row.allowed_gap_mm, 2), row.straps, num(row.load_per_strap_n, 1)];
-      }), [{ label: 'Joint at (m)', num: true }, { label: 'Peak (Pa)', num: true },
-           { label: 'Level (dB)', num: true }, { label: 'Bare gap (mm)', num: true },
-           { label: 'Straps', num: true }, { label: 'Load per strap (N)', num: true }]));
-    }
-    var checks = el('div', { class: 'build-checks', 'data-skeleton': 'checks' });
-    (sk.checks || []).forEach(function (row) {
-      checks.appendChild(el('div', { class: 'check', 'data-check': row.key }, [
-        el('span', { text: row.label }),
-        el('span', { class: 'build-check-' + row.tone, text: row.value })]));
-    });
-    box.appendChild(checks);
-    (sk.notes || []).forEach(function (note) {
-      box.appendChild(el('p', { class: 'note muted', 'data-skeleton': 'note', text: note }));
-    });
     return box;
   }
 
@@ -671,120 +524,174 @@
     return box;
   }
 
-  function testCornerCard(corner, downloads) {
-    var box = card(corner.title || 'Test corner: print this first',
-                   'check the joint before the horn is made');
-    box.setAttribute('data-test-corner', 'card');
-    if (corner.purpose) {
-      box.appendChild(el('p', { class: 'note', 'data-test-corner': 'purpose',
-                                text: corner.purpose }));
+  // The test lap: two tile ends, a stiff bar, a foam strip, a caul and a strap, with
+  // the pull one strap should reach and the foam it should close (HORN-245).
+  function testLapCard(lap) {
+    var box = card(lap.title || 'Test lap: build this first',
+                   'check the lap before the horn is made');
+    box.setAttribute('data-test-lap', 'card');
+    if (lap.purpose) {
+      box.appendChild(el('p', { class: 'note', 'data-test-lap': 'purpose',
+                                text: lap.purpose }));
     }
-    if (corner.badge) {
-      box.appendChild(el('span', { class: 'badge', 'data-test-corner': 'badge',
-                                   text: corner.badge }));
+    if (lap.badge) {
+      box.appendChild(el('span', { class: 'badge', 'data-test-lap': 'badge',
+                                   text: lap.badge }));
     }
-    var steps = el('ol', { class: 'corner-steps', 'data-test-corner': 'steps' });
-    (corner.steps || []).forEach(function (step) {
+    var steps = el('ol', { class: 'corner-steps', 'data-test-lap': 'steps' });
+    (lap.steps || []).forEach(function (step) {
       steps.appendChild(el('li', { text: step }));
     });
     box.appendChild(steps);
-    box.appendChild(cornerDrawing(corner.parts));
+    box.appendChild(cornerDrawing(lap.parts));
     function line(label, value) {
       return el('div', { class: 'check' }, [el('span', { text: label }),
                                             el('span', { text: value })]);
     }
-    // One latch number, and it is the one the steps print (round 3).
-    box.appendChild(el('div', { class: 'build-checks', 'data-test-corner': 'numbers' }, [
-      line('Cord', num(corner.cord_mm, 0) + ' mm EPDM'),
-      line('Groove, depth by width', num(corner.groove_depth_mm, 2) + ' x ' +
-                                      num(corner.groove_width_mm, 2) + ' mm'),
-      line('Latch pull', corner.latch_text || num(corner.load_per_latch_n, 1) + ' N'),
-      line('Gap the cord closes', num(corner.gap_mm, 2) + ' mm'),
-      line('Cord squeeze', num(corner.squeeze_mm, 2) + ' mm'),
-      line('Travel left', num(corner.spare_mm, 2) + ' mm')]));
-    box.appendChild(dataTable((corner.parts || []).map(function (row) {
+    // One strap pull, and it is the one the steps print.
+    box.appendChild(el('div', { class: 'build-checks', 'data-test-lap': 'numbers' }, [
+      line('Lap', num(lap.lap_mm, 0) + ' mm, over foam'),
+      line('Bore step', num(lap.step_mm, 1) + ' mm'),
+      line('Strap pull', lap.strap_text || num(lap.strap_n, 0) + ' N'),
+      line('Foam, from', num(lap.foam_mm, 2) + ' mm'),
+      line('Foam closes to', num(lap.squeezed_min_mm, 2) + ' to ' +
+                                num(lap.squeezed_max_mm, 2) + ' mm')]));
+    box.appendChild(dataTable((lap.parts || []).map(function (row) {
       return [row.name, row.count, (row.size_mm || []).join(' x ') + ' mm',
-              row.fits ? 'fits the printer' : 'too big for the printer'];
+              row.made, row.material];
     }), [{ label: 'Part' }, { label: 'How many', num: true }, { label: 'Size', num: true },
-         { label: 'Printer' }]));
-    (corner.notes || []).forEach(function (note) {
-      box.appendChild(el('p', { class: 'note muted', 'data-test-corner': 'note',
-                                text: note }));
+         { label: 'Made' }, { label: 'Material' }]));
+    (lap.notes || []).forEach(function (note) {
+      box.appendChild(el('p', { class: 'note muted', 'data-test-lap': 'note', text: note }));
     });
-    if (corner.csv && corner.csv.href) {
-      box.appendChild(el('p', { class: 'note muted', 'data-test-corner': 'csv', text:
-        'The parts list, with sizes and the printer answer, is in this run.' }));
-      box.appendChild(el('a', { class: 'btn-secondary', href: corner.csv.href,
-                                download: corner.csv.name, text: corner.csv.label }));
+    if (lap.csv && lap.csv.href) {
+      box.appendChild(el('p', { class: 'note muted', 'data-test-lap': 'csv', text:
+        'The parts list, with sizes and how each part is made, is in this run.' }));
+      box.appendChild(el('a', { class: 'btn-secondary', href: lap.csv.href,
+                                download: lap.csv.name, text: lap.csv.label }));
     }
-    if (corner.stl_note) {
-      box.appendChild(el('p', { class: 'note', 'data-test-corner': 'stl',
-                                text: corner.stl_note }));
+    if (lap.stl_note) {
+      box.appendChild(el('p', { class: 'note', 'data-test-lap': 'stl',
+                                text: lap.stl_note }));
     }
-    (function () {
-      var files = (downloads || {}).test_corner;
-      if (!files || !files.files.length) { return; }
-      var list = el('div', { class: 'build-downloads', 'data-test-corner': 'stl-files' },
-                    [el('p', { class: 'note muted',
-                               text: 'Test corner STL (' + files.count + ' files)' })]);
-      files.files.forEach(function (file) {
-        list.appendChild(el('a', { class: 'btn-secondary', href: file.href,
-                                   download: file.name, text: file.name }));
-      });
-      box.appendChild(list);
-    }());
     return box;
   }
 
-  // The frames at the joints: tan bars labelled F1 to Fn (mockup 05c), each carrying
-  // its joint in metres so a test can hold them to the cut list.
-  var SIDE_SPAN = 980;
-  var SIDE_RISE = 170;
+  // Drawing 13: the whole horn from the side, to scale, with the laps drawn larger
+  // than they are so a reader can see them (owner's target of 2026-12-11).  A joint
+  // carries its strap above and below the duct and its cauls over the lap, the mouth
+  // carries the one strap that only holds the corners, and every section prints its
+  // own label with the weight of its heaviest tile.
+  var SIDE_SPAN = 760;          // px from the throat (0 m) to the mouth
+  var SIDE_LEFT = 40;           // px where the duct starts, after the driver
+  var SIDE_RISE = 130;          // px for the mouth's full height
+  var SIDE_MID = 128;           // px of the duct's centre line
+  var LAP_PX = 34;              // a 40 mm lap, drawn larger than it is
+  var STRAP_PX = 26;
+  var LABEL_PX = 15;            // every label in the drawing
 
   function sidePx(side) {
     var half = Math.max.apply(null, side.outline.map(function (point) {
       return Math.abs(point[1]);
     }));
+    var sx = SIDE_SPAN / side.length_mm;
+    var sy = SIDE_RISE / (2 * Math.max(1, half));
     return function (x_mm, half_mm) {
-      return [40 + x_mm * SIDE_SPAN / side.length_mm,
-              100 - half_mm * SIDE_RISE / (2 * Math.max(1, half))];
+      return [SIDE_LEFT + x_mm * sx, SIDE_MID - half_mm * sy];
     };
   }
 
-  function frameBars(side, labels, px) {
+  // A strap and its two cauls at one joint, the mouth's own when `seal` is false.
+  function jointMarks(lap, px, halfAt, label) {
     var kids = [];
-    var halfOf = {};
-    (side.outline || []).forEach(function (point) {
-      var at = point[0];
-      halfOf[at] = Math.max(halfOf[at] || 0, Math.abs(point[1]));
-    });
-    (side.joints_mm || []).forEach(function (joint, index) {
-      var label = (labels || [])[index] || ('F' + (index + 1));
-      var nearest = Object.keys(halfOf).reduce(function (best, key) {
-        return Math.abs(Number(key) - joint) < Math.abs(Number(best) - joint) ? key : best;
-      }, Object.keys(halfOf)[0]);
-      var half = halfOf[nearest] || 1;
-      var y = px(joint, half)[1];
-      var low = px(joint, -half)[1];
-      kids.push(shape('rect', { x: (px(joint, 0)[0] - 4).toFixed(1), y: y.toFixed(1),
-                                width: '8', height: (low - y).toFixed(1), rx: '1',
-                                class: 'build-frame-bar', 'data-frame': label,
-                                'data-frame-m': (joint / 1000).toFixed(3) }));
-      var text = textAt(px(joint, 0)[0], 18, label, 'build-frame-label', 'middle');
-      text.setAttribute('data-frame-label', label);
-      kids.push(text);
-    });
+    var x = px(lap.joint_mm, 0)[0];
+    var half = halfAt(lap.joint_mm);
+    var top = px(lap.joint_mm, half)[1];
+    var low = px(lap.joint_mm, -half)[1];
+    var strap = { x: (x - STRAP_PX / 2).toFixed(1), width: String(STRAP_PX), rx: '2',
+                  class: 'build-strap', 'data-strap': label };
+    kids.push(shape('rect', Object.assign({ y: (top - 13).toFixed(1), height: '7' }, strap)));
+    kids.push(shape('rect', Object.assign({ y: (low + 6).toFixed(1), height: '7' }, strap)));
+    kids.push(shape('line', { x1: x.toFixed(1), y1: top.toFixed(1), x2: x.toFixed(1),
+                              y2: low.toFixed(1), class: 'build-joint-line',
+                              'data-joint': label,
+                              'data-joint-m': (lap.joint_mm / 1000).toFixed(3) }));
+    if (lap.seal) {
+      // The two cauls of this joint sit over the lap, one on the top wall and one on
+      // the bottom, as the drawing shows them.
+      kids.push(shape('rect', { x: (x - LAP_PX).toFixed(1), y: (top - 6).toFixed(1),
+                                width: String(LAP_PX), height: '6', rx: '2',
+                                class: 'build-caul', 'data-caul': label }));
+      kids.push(shape('rect', { x: (x + 0).toFixed(1), y: (low).toFixed(1),
+                                width: String(LAP_PX), height: '6', rx: '2',
+                                class: 'build-caul', 'data-caul': label }));
+    }
+    var text = textAt(x, (top - 27).toFixed(1), label, 'build-draw-label', 'middle');
+    text.setAttribute('data-joint-label', label);
+    kids.push(text);
     return kids;
   }
 
-  function seamLines(side, px) {
-    return (side.sections || []).filter(function (section) {
-      return section.kind === 'plywood';
-    }).map(function (section) {
-      var x = px((section.from_mm + section.to_mm) / 2, 0)[0];
-      return shape('line', { x1: x.toFixed(1), y1: '26', x2: x.toFixed(1), y2: '192',
-                             class: 'build-seam', 'data-seam': String(section.index) });
+  function halfSizeAt(side, x_mm) {
+    var best = 1;
+    (side.outline || []).forEach(function (point) {
+      if (Math.abs(point[0] - x_mm) < 6) { best = Math.max(best, Math.abs(point[1])); }
     });
+    return best;
+  }
+
+  // The labels the drawing prints for one section: its name, the weight of its
+  // heaviest tile, and the rib note where the plan puts one (drawing 13).
+  function sectionLabels(row, x, mid) {
+    var kids = [];
+    var name = row.index === 0 ? 'printed' : (row.label === 'Printed throat' ? 'print'
+      : 'S' + row.index);
+    var one = textAt(x, mid - 8, name, 'build-draw-label', 'middle');
+    one.setAttribute('data-section-label', String(row.index === null ? 'bars' : row.index));
+    kids.push(one);
+    if (row.heaviest_tile_kg !== null && row.heaviest_tile_kg !== undefined) {
+      kids.push(textAt(x, mid + 9, num(row.heaviest_tile_kg, 1) + ' kg max',
+                       'build-draw-label muted', 'middle'));
+    } else if (row.index === 0) {
+      kids.push(textAt(x, mid + 9, 'PETG', 'build-draw-label muted', 'middle'));
+    }
+    if (row.ribs) {
+      var note = textAt(x, mid + 26, 'rib on each side wall', 'build-draw-label muted',
+                        'middle');
+      note.setAttribute('data-rib-note', String(row.index));
+      kids.push(note);
+    }
+    return kids;
+  }
+
+  // The legend under the drawing: the six counts the model gives, each with its
+  // colour swatch, so a reader can find them on the drawing (drawing 13).
+  function drawingLegend(sk) {
+    var counts = sk.counts || {};
+    var rows = [
+      { key: 'strap', cls: 'build-swatch-strap',
+        text: 'strap, one per joint and one at the mouth: ' + (counts.straps || 0) },
+      { key: 'caul', cls: 'build-swatch-caul',
+        text: 'caul, one per wall at each joint: ' + sk.joints_m.length + ' x 4 = ' +
+              (counts.cauls || 0) },
+      { key: 'foam', cls: 'build-swatch-foam',
+        text: 'foam strip in every overlap, plus along the 4 corners of every section' },
+      { key: 'stiff', cls: 'build-swatch-stiff',
+        text: 'stiff bar glued on the mouth-side end of each tile: ' +
+              (counts.stiff_bars || 0) },
+      { key: 'tiles', cls: 'build-swatch-tile',
+        text: 'tiles: ' + (counts.tiles || 0) + ', 9 mm birch plywood' +
+              ((sk.heaviest || {}).mass_kg
+                ? ', heaviest ' + num(sk.heaviest.mass_kg, 1) + ' kg' : '') },
+      { key: 'ribs', cls: 'build-swatch-rib',
+        text: 'ribs: ' + (counts.ribs || 0) + ', only on the S4 and S5 side walls' }];
+    var box = el('ul', { class: 'build-legend', 'data-legend': 'counts' });
+    rows.forEach(function (row) {
+      box.appendChild(el('li', { 'data-legend-row': row.key }, [
+        el('span', { class: 'build-swatch ' + row.cls }),
+        el('span', { text: row.text })]));
+    });
+    return box;
   }
 
   function playingCard(sk) {
@@ -793,10 +700,25 @@
     var box = card('Playing: on the ground, ' + (side.length_mm / 1000).toFixed(2) + ' m',
                    'side view, to scale; printed throat to ' +
                    (side.printed_to_mm / 1000).toFixed(2) + ' m, then ' + sk.sections +
-                   ' plywood sections, a frame at every joint');
+                   ' plywood sections that lap 40 mm over one another');
     box.setAttribute('data-playing', 'card');
     var px = sidePx(side);
+    var halfAt = function (x_mm) { return halfSizeAt(side, x_mm); };
     var kids = [];
+    var labels = [];   // the sections' own labels, drawn over the laps
+    // The driver, a plain box on the throat's axis, as drawing 13 puts it.
+    var throat = (side.sections || [])[0] || { outline: [] };
+    var throatHalf = throat.outline.length
+      ? Math.max.apply(null, throat.outline.map(function (p) { return Math.abs(p[1]); }))
+      : 100;
+    var driverTop = px(0, throatHalf)[1];
+    var driverLow = px(0, -throatHalf)[1];
+    kids.push(shape('rect', { x: '6', y: (driverTop - 18).toFixed(1), width: '34',
+                              height: (driverLow - driverTop + 36).toFixed(1), rx: '3',
+                              class: 'build-driver', 'data-driver': 'true' }));
+    kids.push(textAt(23, (driverTop - 24).toFixed(1), 'driver', 'build-draw-label', 'middle'));
+    var rows = {};
+    (sk.section_rows || []).forEach(function (row) { rows[row.index] = row; });
     (side.sections || []).forEach(function (section) {
       var points = (section.outline || []).map(function (point) {
         return px(point[0], point[1]);
@@ -808,34 +730,62 @@
                                     ? 'build-sec-throat' : 'build-sec-' + section.index),
                                'data-section': String(section.index) });
       group.appendChild(shape('path', { d: d }));
-      var label = shape('text', {
-        x: px((section.from_mm + section.to_mm) / 2, 0)[0].toFixed(1), y: 104,
-        'text-anchor': 'middle',
-        class: section.index === 0 ? 'build-sec-label-throat' : 'build-sec-label',
-        'data-section-label': String(section.index) });
-      label.appendChild(document.createTextNode(section.index === 0 ? 'print' : section.label));
-      group.appendChild(label);
       kids.push(group);
+      var mid = px((section.from_mm + section.to_mm) / 2, 0)[0];
+      sectionLabels(rows[section.index] || { index: section.index },
+                    mid, SIDE_MID).forEach(function (kid) { labels.push(kid); });
     });
-    seamLines(side, px).forEach(function (line) { kids.push(line); });
-    frameBars(side, sk.frame_labels, px).forEach(function (kid) { kids.push(kid); });
-    kids.push(shape('line', { x1: '40', y1: '192', x2: String(40 + SIDE_SPAN), y2: '192',
+    // Every joint: the bigger section's tile lapping over the one before, the foam
+    // strip in the overlap, its strap above and below, its two cauls and its label;
+    // the mouth's strap holds the corners and has no caul (drawing 13).
+    (side.laps || []).forEach(function (lap) {
+      if (lap.seal) {
+        var x = px(lap.joint_mm, 0)[0];
+        var half = halfAt(lap.joint_mm);
+        var top = px(lap.joint_mm, half)[1];
+        var low = px(lap.joint_mm, -half)[1];
+        var next = 'build-sec-' + (Number(String(lap.label).replace('J', '')) || 1);
+        kids.push(shape('rect', { x: (x - LAP_PX).toFixed(1), y: (top - 2).toFixed(1),
+                                  width: String(LAP_PX + 1),
+                                  height: (low - top + 4).toFixed(1), rx: '2',
+                                  class: 'build-lap ' + next, 'data-lap': lap.label }));
+        kids.push(shape('rect', { x: (x - 5).toFixed(1), y: (top - 2).toFixed(1),
+                                  width: '3', height: (low - top + 4).toFixed(1),
+                                  class: 'build-foam', 'data-foam': lap.label }));
+      }
+      jointMarks(lap, px, halfAt, lap.label).forEach(function (kid) { kids.push(kid); });
+    });
+    labels.forEach(function (kid) { kids.push(kid); });
+    kids.push(shape('line', { x1: String(SIDE_LEFT), y1: '212',
+                              x2: String(SIDE_LEFT + SIDE_SPAN), y2: '212',
                               class: 'build-axis' }));
     [[0, '0.0 m'], [0.5, '0.5 m'], [1.0, '1.0 m'], [1.5, '1.5 m']].forEach(function (tick) {
       if (tick[0] * 1000 > side.length_mm) { return; }
-      var x = 40 + tick[0] * 1000 * SIDE_SPAN / side.length_mm;
-      kids.push(shape('line', { x1: x.toFixed(1), y1: '187', x2: x.toFixed(1), y2: '197',
+      var x = SIDE_LEFT + tick[0] * 1000 * SIDE_SPAN / side.length_mm;
+      kids.push(shape('line', { x1: x.toFixed(1), y1: '206', x2: x.toFixed(1), y2: '218',
                                 class: 'build-axis' }));
-      kids.push(textAt(x, 214, tick[1], 'build-tick', 'middle'));
+      kids.push(textAt(x, 232, tick[1], 'build-draw-label muted', 'middle'));
     });
-    kids.push(textAt(40 + SIDE_SPAN + 34, 104,
+    var mouthX = SIDE_LEFT + SIDE_SPAN;
+    var mouth = textAt(mouthX + 8, SIDE_MID - 8, 'mouth', 'build-draw-label', 'start');
+    mouth.setAttribute('data-mouth-label', 'true');
+    kids.push(mouth);
+    kids.push(textAt(mouthX + 8, SIDE_MID + 10,
                      (side.mouth.width_mm / 1000).toFixed(2) + ' x ' +
-                     (side.mouth.height_mm / 1000).toFixed(2) + ' m mouth',
-                     'build-label', 'start'));
-    box.appendChild(svg('0 0 ' + (SIDE_SPAN + 240) + ' 232', kids,
-      'Side view of the skeleton horn: the printed throat to ' +
+                     (side.mouth.height_mm / 1000).toFixed(2) + ' m',
+                     'build-draw-label muted', 'start'));
+    var draw = el('div', { class: 'build-playing' });
+    draw.appendChild(svg('0 0 ' + (SIDE_LEFT + SIDE_SPAN + 150) + ' 244', kids,
+      'Side view of the skeleton horn: the driver, the printed throat to ' +
       (side.printed_to_mm / 1000).toFixed(2) + ' m, then ' + sk.sections +
-      ' plywood sections and a frame at every joint, to the mouth'));
+      ' plywood sections that lap 40 mm over one another to the mouth, a strap and ' +
+      'two cauls at every joint, and one strap at the mouth'));
+    box.appendChild(draw);
+    box.appendChild(el('p', { class: 'note muted', 'data-playing': 'note', text:
+      'Laps and the ' + num((side.step_mm || 0), 1) + ' mm steps are drawn larger than ' +
+      'real so you can see them. J1 laps S1 over a printed collar on the throat. At ' +
+      'the mouth the strap only holds the corners: no seal is needed there.' }));
+    box.appendChild(drawingLegend(sk));
     return box;
   }
   // The cut list's own nest, one board per group, every piece at its place (05c).
@@ -882,12 +832,13 @@
   // The section's row label in the width the mockup gives the table: S1, not
   // "Section 1", and "Throat"/"Mouth" for the two ends.
   function shortLabel(row) {
+    if (row.group) { return row.label; }
     if (row.index === 0) { return 'Throat'; }
-    if (row.lowest_mode_hz === null || row.lowest_mode_hz === undefined) {
-      return row.label === 'Mouth frame' ? 'Mouth' : row.label;
-    }
     return 'S' + row.index;
   }
+
+  // The key a row's cells carry, so a test can hold each row to the block.
+  function rowKey(row) { return row.group ? 'bars' : String(row.index); }
 
   // One row per section: what it holds, what it weighs, the mode of its worst tile.
   function sectionsCard(sk) {
@@ -898,29 +849,26 @@
     var table = el('table', { class: 'data', 'data-sections': 'table' }, [
       el('tr', {}, [el('th', { text: 'Part' }), el('th', { class: 'num', text: 'Tiles' }),
                     el('th', { class: 'num', text: 'Mass' }),
-                    el('th', { class: 'num', text: 'Lowest mode' })])]);
+                    el('th', { class: 'num', text: 'Mode', title: 'lowest tile mode' })])]);
+    // One row per section, then the stiff bars as one group row: no frames, and
+    // every cell is short enough for its column at 1280 (HORN-245).
     rows.forEach(function (row) {
-      var mode = row.lowest_mode_hz === null || row.lowest_mode_hz === undefined
-        ? { text: row.index === 0 ? 'printed' : 'n/a', tone: 'muted' }
-        : { text: num(row.lowest_mode_hz, 0) + ' Hz', tone: 'ok' };
-      table.appendChild(el('tr', { 'data-section-row': String(row.index) }, [
-        el('td', { class: 'section-name section-name-' + row.index, text: shortLabel(row) }),
-        el('td', { class: 'num', 'data-section-tiles': String(row.index),
-                   text: row.index === 0 ? String(row.pieces)
-                                        : String(row.tiles || row.pieces) }),
-        el('td', { class: 'num', 'data-section-mass': String(row.index),
+      var key = rowKey(row);
+      var mode = row.group ? { text: '15 mm', tone: 'muted' }
+        : (row.lowest_mode_hz === null || row.lowest_mode_hz === undefined
+            ? { text: row.index === 0 ? 'printed' : 'n/a', tone: 'muted' }
+            : { text: num(row.lowest_mode_hz, 0) + ' Hz', tone: 'ok' });
+      var count = row.group ? String(row.pieces)
+        : (row.index === 0 ? String(row.pieces) : String(row.tiles || row.pieces));
+      table.appendChild(el('tr', { 'data-section-row': key,
+                                  'data-group': row.group ? 'true' : 'false' }, [
+        el('td', { class: 'section-name section-name-' + key, text: shortLabel(row) }),
+        el('td', { class: 'num', 'data-section-tiles': key, text: count }),
+        el('td', { class: 'num', 'data-section-mass': key,
                    text: num(row.mass_kg, 1) + ' kg' }),
-        el('td', { class: 'num ' + mode.tone, 'data-section-mode': String(row.index),
+        el('td', { class: 'num ' + mode.tone, 'data-section-mode': key,
                    text: mode.text })]));
     });
-    if (sk.frames && sk.frames.count) {
-      table.appendChild(el('tr', { 'data-frames-row': 'true' }, [
-        el('td', { class: 'section-name section-name-6',
-                   text: 'Frames' }),
-        el('td', { class: 'num', text: sk.frames.count + ' bars' }),
-        el('td', { class: 'num', text: num(sk.frames.mass_kg, 1) + ' kg' }),
-        el('td', { class: 'num muted', text: num(sk.frames.thickness_mm, 0) + ' mm' })]));
-    }
     box.appendChild(table);
     box.appendChild(el('div', { class: 'section-stepper', 'data-stepper': 'sections' }, [
       el('span', { text: 'Sections' }),
@@ -955,8 +903,8 @@
     var mass = sk.mass_kg || {};
     box.appendChild(el('h2', { class: 'aside-title', text: 'Parts and checks' }));
     var rows = el('div', { class: 'aside-rows', 'data-parts': 'summary' }, [
-      asideRow('Plywood, tiles and frames', num(mass.plywood, 1) + ' kg'),
-      asideRow('Printed throat, PETG', num(mass.printed, 1) + ' kg')]);
+      asideRow('Plywood, tiles and bars', num(mass.plywood, 1) + ' kg'),
+      asideRow('Printed parts, PETG', num(mass.printed, 1) + ' kg')]);
     if (sk.heaviest && sk.heaviest.name) {
       rows.appendChild(asideRow('Heaviest piece',
                                 num(sk.heaviest.mass_kg, 1) + ' kg (' +
@@ -1003,12 +951,27 @@
         });
         return b;
       }())]));
-    // The files the run wrote are the portable L build's and the old throat rings',
-    // not this build's: the skeleton's own DXF and STL export is HORN-243, and until
-    // it lands the card says so rather than offering another build's files (HORN-242).
-    actions.appendChild(el('p', { class: 'note muted', 'data-download': 'missing', text:
-      'The cut files and throat STLs this run wrote belong to the portable L build. ' +
-      'The skeleton\'s own files are filed as HORN-243.' }));
+    // The run's own files, the ones the block names: one DXF per board, the CSV of
+    // every part, and one STL per printed piece (HORN-243).
+    var files = (downloads || {}).skeleton;
+    if (files) {
+      actions.appendChild(el('a', { class: 'btn-primary', 'data-download': 'cut',
+        href: files.csv.href, download: files.csv.name,
+        text: 'Download cut files (' + files.boards + ' DXF + CSV)' }));
+      actions.appendChild(el('a', { class: 'btn-secondary', 'data-download': 'prints',
+        href: files.stl[0] ? files.stl[0].href : files.csv.href,
+        download: 'printed-stl.txt',
+        text: 'Throat prints (' + files.printed + ' STL)' }));
+      var list = el('div', { class: 'aside-files', 'data-download': 'files' },
+                    [el('p', { class: 'note muted', text:
+                      files.dxf.length + ' DXF, ' + files.stl.length + ' STL and the CSV, ' +
+                      'written by this run.' })]);
+      files.dxf.concat(files.stl).forEach(function (file) {
+        list.appendChild(el('a', { class: 'aside-file', href: file.href,
+                                   download: file.name, text: file.name }));
+      });
+      actions.appendChild(list);
+    }
     box.appendChild(actions);
     return box;
   }
@@ -1059,8 +1022,8 @@
       main.appendChild(el('div', { class: 'build-row', 'data-row': 'boards and sections' },
                           [boards, sections].filter(Boolean)));
     }
-    var corner = tables.test_corner;
-    if (corner) { main.appendChild(testCornerCard(corner, (view || {}).downloads || {})); }
+    var lap = tables.test_lap;
+    if (lap) { main.appendChild(testLapCard(lap)); }
     var mouth = mouthDecisionCard(view);
     if (mouth) { main.appendChild(mouth); }
     var mouth3d = mouthCheckCard(p);
@@ -1077,32 +1040,34 @@
                         [main, partsAndChecks(sk, (view || {}).downloads || {})]));
   }
 
-  // Joint B, in its own card under the left column (mockup 05c).
+  // Joint B, in its own card under the left column (mockup 05c): the lap, the
+  // strap round every joint, the cauls, and the mouth's strap that holds only the
+  // corners (HORN-245).
   function jointBCard(sk) {
     var joint = sk.joint_b;
     if (!joint) { return null; }
-    var box = card('Joint B', 'a ' + num(joint.lap_mm, 0) + ' mm lap, pulled closed by ' +
-                   'ratchet straps over curved cauls');
+    var box = card('Joint B', 'a ' + num(joint.lap_mm, 0) + ' mm lap, one strap round ' +
+                   'each joint over the cauls');
     box.setAttribute('data-joint-b', 'card');
     box.appendChild(el('p', { class: 'note', 'data-joint-b': 'note', text: joint.note }));
     box.appendChild(el('div', { class: 'build-checks', 'data-joint-b': 'counts' }, [
       el('div', { class: 'check' }, [
-        el('span', { text: 'Lap, foam' }),
-        el('span', { text: num(joint.lap_mm, 0) + ' mm, ' + joint.foam })]),
+        el('span', { text: 'Lap, foam, bore step' }),
+        el('span', { text: num(joint.lap_mm, 0) + ' mm, ' + joint.foam + ', ' +
+                    num(joint.step_mm, 1) + ' mm' })]),
       el('div', { class: 'check' }, [
-        el('span', { text: 'Ratchet straps, one every ' +
-                            num(joint.strap_spacing_m, 2) + ' m' }),
+        el('span', { text: 'Straps, one per joint and one at the mouth' }),
         el('span', { text: String(joint.straps) })]),
       el('div', { class: 'check' }, [
-        el('span', { text: 'Curved cauls' }), el('span', { text: String(joint.cauls) })]),
-      el('div', { class: 'check' }, [
-        el('span', { text: 'End bars' }), el('span', { text: String(joint.end_bars) })]),
+        el('span', { text: 'Cauls, one per wall at each joint' }),
+        el('span', { text: String(joint.cauls) })]),
       el('div', { class: 'check' }, [
         el('span', { text: 'Screws' }), el('span', { text: String(joint.screws) })])]));
     box.appendChild(dataTable((joint.rows || []).map(function (row) {
-      return [num(row.x_m, 3), num(row.peak_pa, 0), num(row.level_db, 1),
+      return [row.label, num(row.x_m, 3), num(row.peak_pa, 0), num(row.level_db, 1),
               num(row.allowed_gap_mm, 2), row.straps, num(row.load_per_strap_n, 1)];
-    }), [{ label: 'Joint at (m)', num: true }, { label: 'Peak (Pa)', num: true },
+    }), [{ label: 'Joint' }, { label: 'At (m)', num: true },
+         { label: 'Peak (Pa)', num: true },
          { label: 'Level (dB)', num: true }, { label: 'Bare gap (mm)', num: true },
          { label: 'Straps', num: true }, { label: 'Load per strap (N)', num: true }]));
     return box;
@@ -1126,8 +1091,8 @@
     if (p && p.build && p.build.side) { main.appendChild(sideCard(p.build)); }
     if (p && p.build && p.build.cut_sheets) { main.appendChild(cutSheetsCard(p.build)); }
     if (p && p.build) { main.appendChild(asideCard(p.build)); }
-    var corner = ((view || {}).tables || {}).test_corner;
-    if (corner) { main.appendChild(testCornerCard(corner, view.downloads || {})); }
+    var lap = ((view || {}).tables || {}).test_lap;
+    if (lap) { main.appendChild(testLapCard(lap)); }
     return main;
   }
 

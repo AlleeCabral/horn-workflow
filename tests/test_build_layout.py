@@ -63,20 +63,111 @@ def test_build_matches_05c(width):
     L.assert_layout_matches(mock, app, width)
 
 
-def test_the_frame_labels_are_the_cut_lists_joints():
-    """F1 to Fn are the joints the cut list builds the frames at, in metres."""
+def test_the_joint_labels_are_the_cut_lists_stations():
+    """J1 to J5 are the laps the cut list builds, and the mouth is the sixth strap."""
     from hornflow import theory
 
     dom = _dom(_render(build_view()), tab="build", width=1440)
-    frames = re.findall(r'data-frame="(F\d+)"[^>]*data-frame-m="([\d.]+)"', dom)
-    assert frames, "the side view draws no frame bars"
+    marks = re.findall(r'data-joint="([^"]+)"[^>]*data-joint-m="([\d.]+)"', dom)
+    assert marks, "the drawing marks no joint"
 
     params = config.load(PARAMS)
     design = theory.solve_design(params.horn, params.target, c=params.simulation.c,
                                  rho=params.simulation.rho)
-    joints = skeleton.joint_positions(design)
-    assert [float(value) for _, value in frames] == pytest.approx(joints, abs=1e-3)
-    assert [label for label, _ in frames] == [f"F{i}" for i in range(1, len(joints) + 1)]
+    positions = skeleton.joint_positions(design)
+    assert [label for label, _ in marks] == [f"J{index}" for index in range(1, 6)] + [
+        "Mouth"]
+    assert [float(value) for _, value in marks] == pytest.approx(positions, abs=1e-3)
+
+
+def test_every_joint_carries_a_strap_and_each_lap_two_cauls():
+    """6 straps and 20 cauls on the drawing, the mouth's strap with no caul."""
+    dom = _dom(_render(build_view()), tab="build", width=1440)
+    counts = block()["counts"]
+
+    straps = re.findall(r'data-strap="([^"]+)"', dom)
+    cauls = re.findall(r'data-caul="([^"]+)"', dom)
+    assert sorted(set(straps)) == ["J1", "J2", "J3", "J4", "J5", "Mouth"]
+    assert sorted(set(cauls)) == ["J1", "J2", "J3", "J4", "J5"]
+    assert len(straps) == 2 * counts["straps"]
+    # two cauls are drawn per joint; the count is the model's
+    assert counts["cauls"] == 5 * 4
+
+
+def test_the_legend_prints_the_six_counts_from_the_model():
+    view = build_view()
+    counts = block()["counts"]
+    dom = _dom(_render(view), tab="build", width=1440)
+
+    legend = dom[dom.index('data-legend="counts"'):]
+    legend = legend[:legend.index("</ul>")]
+    rows = re.findall(r'data-legend-row="([a-z]+)"', legend)
+    assert rows == ["strap", "caul", "foam", "stiff", "tiles", "ribs"]
+    assert f"one at the mouth: {counts['straps']}" in legend
+    assert f"5 x 4 = {counts['cauls']}" in legend
+    assert f"each tile: {counts['stiff_bars']}" in legend
+    assert f"tiles: {counts['tiles']}" in legend
+    assert f"ribs: {counts['ribs']}" in legend
+    assert "S4 and S5 side walls" in legend
+
+
+_LABEL_PROBE = """(function () {
+  var card = document.querySelector('[data-playing="card"]');
+  var svg = card ? card.querySelector('svg') : null;
+  var texts = svg ? svg.querySelectorAll('text') : [];
+  var size = '', outside = [], names = [];
+  var box = svg ? svg.getBoundingClientRect() : { left: 0, right: 0, top: 0, bottom: 0 };
+  Array.prototype.forEach.call(texts, function (t) {
+    if (!size) { size = getComputedStyle(t).fontSize; }
+    var r = t.getBoundingClientRect();
+    if (r.width && (r.left < box.left - 1 || r.right > box.right + 1 ||
+                    r.top < box.top - 1 || r.bottom > box.bottom + 1)) {
+      outside.push((t.textContent || '').trim());
+    }
+  });
+  document.documentElement.setAttribute('data-labels',
+    [size, outside.length, texts.length, outside.join('/')].join(';'));
+}());"""
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_every_drawing_label_is_15_px_and_inside_its_card(width):
+    """The drawing's labels are 15 px and none is clipped by the card (HORN-245)."""
+    from dom_support import render_with
+
+    dom = _dom(render_with(build_view(), _LABEL_PROBE, at_end=True), tab="build",
+               width=width)
+    found = re.search(r'data-labels="([^;]*);(\d+);(\d+);([^\"]*)"', dom)
+    assert found is not None, "the drawing's labels were not measured"
+    size, outside, count = found.group(1), int(found.group(2)), int(found.group(3))
+
+    assert size == "15px", size
+    assert outside == 0, f"{outside} of {count} labels sit outside: {found.group(4)}"
+    assert count >= 14, count          # driver, print, S1 to S5, J1 to J5 and the mouth
+
+
+_TABLE_PROBE = """(function () {
+  var table = document.querySelector('[data-sections="table"]');
+  var over = [];
+  if (table) {
+    Array.prototype.forEach.call(table.querySelectorAll('td, th'), function (cell) {
+      if (cell.scrollWidth > cell.clientWidth + 1) { over.push((cell.textContent || '').trim()); }
+    });
+  }
+  document.documentElement.setAttribute('data-cells',
+    table ? String(over.length) + ':' + over.join('/') : 'no-table');
+}());"""
+
+
+def test_every_section_cell_stays_inside_its_column_at_1280():
+    """HORN-245: 'Lowest mode' and '4 10.5 kg' no longer overflow their cells."""
+    from dom_support import render_with
+
+    dom = _dom(render_with(build_view(), _TABLE_PROBE, at_end=True), tab="build",
+               width=1280)
+    found = re.search(r'data-cells="([^\"]*)"', dom)
+    assert found is not None, "the sections table was not measured"
+    assert found.group(1) == "0:", found.group(1)
 
 
 def test_the_sections_rows_are_the_blocks_own_masses_and_modes():
@@ -84,29 +175,48 @@ def test_the_sections_rows_are_the_blocks_own_masses_and_modes():
     data = block()
     dom = _dom(_render(build_view()), tab="build", width=1440)
 
-    masses = dict(re.findall(r'data-section-mass="(\d+)">([\d.]+) kg', dom))
-    modes = dict(re.findall(r'data-section-mode="(\d+)">([^<]+)<', dom))
+    masses = dict(re.findall(r'data-section-mass="(\w+)">([\d.]+) kg', dom))
+    modes = dict(re.findall(r'data-section-mode="(\w+)">([^<]+)<', dom))
     assert masses and modes
+    assert not re.search(r'data-section-row="6"', dom), "there is no frames row"
     for row in data["section_rows"]:
-        index = str(row["index"])
-        assert float(masses[index]) == pytest.approx(row["mass_kg"], abs=0.05), index
+        key = "bars" if row.get("group") else str(row["index"])
+        assert float(masses[key]) == pytest.approx(row["mass_kg"], abs=0.05), key
+        if row.get("group"):
+            assert modes[key].strip() == "15 mm"
+            continue
         wanted = (f"{row['lowest_mode_hz']:.0f} Hz" if row["lowest_mode_hz"] is not None
                   else ("printed" if row["index"] == 0 else "n/a"))
-        assert modes[index].strip() == wanted, (index, modes[index], wanted)
+        assert modes[key].strip() == wanted, (key, modes[key], wanted)
 
 
-def test_the_test_corner_names_one_latch_pull_and_its_stl_files():
-    """One number for the latch, and the files the run wrote for the corner."""
+def test_the_test_lap_names_one_strap_pull_and_its_parts_list():
+    """One number for the strap, and the lap's own parts list."""
     view = build_view()
-    corner = view["tables"]["test_corner"]
+    lap = view["tables"]["test_lap"]
     dom = _dom(_render(view), tab="build", width=1440)
 
-    card = dom[dom.index('data-test-corner="card'):]
+    card = dom[dom.index('data-test-lap="card"'):]
     card = card[:card.index("</section>")]
-    pulls = {value for value in re.findall(r"([\d.]+) N\b", card)}
-    assert pulls == {corner["latch_text"].split()[0]}, sorted(pulls)
-    for row in view["downloads"]["test_corner"]["files"]:
-        assert row["name"] in card, row["name"]
+    assert lap["strap_text"] in card
+    assert "Test lap: build this first" in card
+    assert "Test corner" not in card
+    assert "test_lap_parts.csv" in card
+    for part in ("tile end", "stiff bar", "foam strip", "caul", "strap"):
+        assert part in card, part
+
+
+def test_the_downloads_are_the_files_the_run_wrote():
+    """The two buttons point at the run's own DXF, CSV and STL, not another build's."""
+    view = build_view()
+    files = view["downloads"]["skeleton"]
+    dom = _dom(_render(view), tab="build", width=1440)
+
+    assert 'data-download="cut"' in dom and 'data-download="prints"' in dom
+    for row in files["dxf"] + files["stl"]:
+        assert row["href"] in dom, row
+    assert files["csv"]["href"] in dom
+    assert "HORN-243" not in dom
 
 
 def test_the_throat_label_is_legible_on_the_throat_fill():

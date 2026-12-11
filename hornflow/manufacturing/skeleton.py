@@ -83,6 +83,7 @@ def cut_list_for(design, positions=None):
 def block(params, *, result=None) -> dict:
     """The whole skeleton horn: the parts, the laps, the mouth and the checks."""
     from .. import response, theory
+    from . import printing
 
     sim = params.simulation
     design = theory.solve_design(params.horn, params.target, c=sim.c, rho=sim.rho)
@@ -126,6 +127,13 @@ def block(params, *, result=None) -> dict:
         "parts": rows,
         "counts": counts,
         "files": file_names(cut, rows),
+        "boards": _boards(cut),
+        "printer": {"key": PRINTER,
+                    "label": printing.PRINTER_LABELS.get(PRINTER, PRINTER),
+                    "bed_mm": [round(float(size), 0)
+                               for size in printing.bed(PRINTER, margin_mm=0.0)]},
+        "heaviest": _piece(rows, key=lambda row: row["mass_kg"], unit="mass_kg"),
+        "longest": _piece(rows, key=lambda row: max(row["size_mm"]), unit="size_mm"),
         "section_rows": _sections(rows, positions, design),
         "cut_sheets": _cut_sheets(rows),
         "side": side,
@@ -141,6 +149,44 @@ def block(params, *, result=None) -> dict:
 def _kind_count(rows: list, kind: str) -> int:
     """How many parts of one kind the block carries (no frame, so that one is 0)."""
     return sum(1 for row in rows if row["kind"] == kind)
+
+
+def _piece(rows: list, *, key, unit: str) -> dict:
+    """The part that is heaviest or longest, with the number that makes it so."""
+    if not rows:
+        return {"name": None, "label": None, unit: None}
+    row = max(rows, key=key)
+    return {"name": row["name"], "label": row["label"],
+            unit: (row[unit] if unit == "mass_kg" else round(max(row["size_mm"]), 1))}
+
+
+def _boards(cut) -> list:
+    """The boards the parts are nested on, each piece at its place on its board.
+
+    The cut list already packs the parts, one group of boards per sheet thickness,
+    so the drawing is the nest and not a second opinion about it (HORN-242).
+    """
+    boards: dict = {}
+    for placement in cut.placements:
+        part = placement.part
+        a, b = part.size_mm
+        w, h = (b, a) if placement.turned else (a, b)
+        info = part.info or {}
+        boards.setdefault(int(placement.board), []).append({
+            "name": part.name, "kind": part.kind, "section": info.get("section"),
+            "x_mm": round(float(placement.x_mm), 1), "y_mm": round(float(placement.y_mm), 1),
+            "w_mm": round(float(w), 1), "h_mm": round(float(h), 1),
+            "thickness_mm": round(float(part.thickness_mm), 1)})
+    out = []
+    for index in sorted(boards):
+        pieces = boards[index]
+        thickness = pieces[0]["thickness_mm"]
+        out.append({"index": index,
+                    "board_mm": [round(float(size), 0) for size in cut.board_mm],
+                    "thickness_mm": thickness,
+                    "note": f"board {index}, {thickness:g} mm",
+                    "parts": pieces})
+    return out
 
 
 SKELETON_FOLDER = "skeleton"
@@ -560,8 +606,11 @@ def _sections(rows: list, positions: list, design) -> list:
             "joint_m": round(float(positions[index]), 3),
             "joint_label": f"J{index + 1}",
             "heaviest_tile_kg": (max((row["mass_kg"] for row in tiles), default=None)),
-            "lowest_mode_hz": (min((row["first_mode_hz"] for row in tiles),
-                                  default=None)),
+            # Half a hertz rounds up, as the page's own number does, so the table
+            # cannot print 243 Hz for a block that says 242 (HORN-242).
+            "lowest_mode_hz": (None if not tiles else
+                               int(math.floor(min(row["first_mode_hz"] for row in tiles)
+                                              + 0.5))),
             "mouth_end_mm": [int(round(width * 1e3)), int(round(height * 1e3))],
             "ribs": sum(1 for row in parts if row["kind"] == "rib"),
             "kinds": sorted({row["kind"] for row in parts}),

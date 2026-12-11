@@ -304,7 +304,9 @@ def test_build_shows_the_side_view_the_skeleton_its_joint_and_the_files(
     # (re-pointed by HORN-242: the card is "Playing: on the ground").
     assert 'data-playing="card"' in dom
     assert "side view, to scale; printed throat to 0.29 m" in dom
-    assert "1.60 x 1.00 m mouth" in dom
+    # the mouth is labelled on two lines in drawing 13 (HORN-245): its name above
+    # its own size, both inside the card and at 15 px
+    assert "mouth" in dom and "1.60 x 1.00 m" in dom
     # the old portable side drawing is not this design: nine printed rings and a
     # joint that was never designed must not appear beside the skeleton (round 3)
     assert "9 printed rings" not in dom
