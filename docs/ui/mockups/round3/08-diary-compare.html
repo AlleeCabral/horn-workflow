@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=1440">
+<title>Diary compare (mockup)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0F1318;color:#E8ECF1;font-family:Inter,"Segoe UI",system-ui,sans-serif;font-size:14px}
+.page{width:1440px;position:relative}
+header{height:64px;display:flex;align-items:center;gap:32px;padding:0 28px;border-bottom:1px solid #2A323D;background:#12171D}
+.logo{font-family:"Space Grotesk",system-ui,sans-serif;font-size:22px;font-weight:700}.logo span{color:#F2A33A}
+nav{display:flex;gap:4px}nav a{padding:10px 16px;border-radius:8px;color:#C9D2DC;text-decoration:none}nav a.on{background:#F2A33A;color:#14110B;font-weight:600}
+.run{margin-left:auto;color:#9AA6B2;display:flex;gap:12px;align-items:center}.run b{font-weight:500;padding:8px 12px;border:1px solid #2A323D;border-radius:8px;color:#E8ECF1}
+main{padding:18px 22px;display:flex;flex-direction:column;gap:14px}
+.card{background:#171C23;border:1px solid #2A323D;border-radius:12px;padding:16px 18px;position:relative}
+h2{margin:0;font-family:"Space Grotesk",system-ui,sans-serif;font-size:17px}
+.mut{color:#9AA6B2}.ok{color:#5BD18B}.warn{color:#F2A33A}.cy{color:#4FC3E8}
+.top{color:#C9D2DC}
+table{border-collapse:collapse;width:100%;font-size:13px}th{color:#9AA6B2;font-weight:500;text-align:left;padding:7px 0}td{border-top:1px solid #2A323D;padding:8px 0}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.seg{display:inline-flex;border:1px solid #2A323D;border-radius:8px;overflow:hidden}
+.seg button{background:transparent;color:#C9D2DC;border:0;border-right:1px solid #2A323D;padding:9px 16px;font:500 13px Inter,system-ui,sans-serif}
+.seg button:last-child{border-right:0}.seg button.sel{background:rgba(242,163,58,.18);color:#F2A33A;font-weight:600}
+.btn{height:40px;padding:0 16px;border-radius:8px;border:1px solid #2A323D;background:transparent;color:#E8ECF1;font:500 13px Inter,system-ui,sans-serif}
+.prim{height:42px;padding:0 18px;border-radius:10px;border:0;background:#F2A33A;color:#14110B;font:600 14px Inter,system-ui,sans-serif}
+.chip{display:inline-block;padding:3px 10px;border-radius:99px;border:1px solid #2A323D;color:#9AA6B2;font-size:12px}
+.pin{position:absolute;width:26px;height:26px;border-radius:50%;background:#E5484D;color:#fff;font:700 13px Inter,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;border:2px solid #0F1318;z-index:5}
+.legend{margin:6px 22px 26px;border:1px dashed #E5484D;border-radius:12px;padding:14px 18px;background:#1a1416}
+.legend h3{margin:0 0 8px;font-size:14px;color:#FF8A8E;font-family:"Space Grotesk",system-ui,sans-serif}
+.legend p{margin:5px 0;font-size:13px;color:#E8ECF1}.legend b{color:#FF8A8E}
+.note{font-size:12px;color:#9AA6B2}
+</style></head><body><div class="page">
+<header><div class="logo">Horn<span>Flow</span></div>
+<nav><a>Bench</a><a>Viewer</a><a>Workflow</a><a class="on">Diary</a><a >Build</a><a>Sound</a></nav>
+<div class="run"><span>Run</span><b>11 Dec, jbl_1200b_horn_60-200Hz, mouth 1.60 m2</b></div></header>
+<main>
+
+<section class="card">
+<div style="display:flex;align-items:baseline;gap:12px"><h2>Designs side by side</h2><span class="mut">all levels at 24 V rms, 1 m, on the ground</span></div>
+<div style="display:flex;gap:10px;margin:12px 0 0;align-items:center">
+<span class="seg"><button class="sel">A</button><button>Straight horn, mouth 0.90 m2</button></span>
+<span class="seg"><button class="sel" style="background:rgba(79,195,232,.18);color:#4FC3E8">B</button><button>Straight horn, mouth 1.60 m2</button></span>
+<button class="btn">Clear comparison</button></div>
+<div class="pin" style="left:-14px;top:46px">1</div>
+
+<div style="margin:14px 0 4px;padding:12px 14px;border-radius:10px;background:#1D232B;border-left:3px solid #F2A33A;font-size:14px;line-height:1.5">
+These two horns have different mouths, 0.90 and 1.60 m2, so the quick 1-D model cannot compare them. In the 3-D check, <b>B is 5.49 dB louder</b> than A, and its ripple is 3.52 dB larger.</div>
+<div class="pin" style="left:-14px;top:96px">2</div>
+
+<table style="margin-top:8px"><thead><tr><th style="width:34%">3-D check (this decides)</th><th class="n">A, 0.90 m2</th><th class="n">B, 1.60 m2</th><th class="n">B minus A</th><th style="padding-left:24px">Result</th></tr></thead><tbody>
+<tr><td>Mean level, 60 to 200 Hz <span class="chip">3-D check</span></td><td class="n">101.90 dB</td><td class="n">107.39 dB</td><td class="n">+5.49 dB</td><td style="padding-left:24px" class="ok">B is louder</td></tr>
+<tr><td>Ripple in the band <span class="chip">3-D check</span></td><td class="n">14.72 dB</td><td class="n">18.24 dB</td><td class="n">+3.52 dB</td><td style="padding-left:24px" class="ok">A is smoother</td></tr>
+</tbody></table>
+<div class="pin" style="left:-14px;top:152px">3</div>
+
+<table style="margin-top:16px"><thead><tr><th style="width:34%">Quick model only (1-D, ignores mouth size)</th><th class="n">A, 0.90 m2</th><th class="n">B, 1.60 m2</th><th class="n">B minus A</th><th style="padding-left:24px">Result</th></tr></thead><tbody class="mut">
+<tr><td>Mean level <span class="chip">1-D model</span></td><td class="n">104.2 dB</td><td class="n">104.5 dB</td><td class="n">+0.3 dB</td><td style="padding-left:24px">model only, not compared</td></tr>
+<tr><td>Variation in the band <span class="chip">1-D model</span></td><td class="n">8.6 dB</td><td class="n">8.0 dB</td><td class="n">-0.5 dB</td><td style="padding-left:24px">model only, not compared</td></tr>
+</tbody></table>
+<div class="pin" style="left:-14px;top:276px">4</div>
+
+<table style="margin-top:16px"><thead><tr><th style="width:34%">What differs</th><th class="n">A, 0.90 m2</th><th class="n">B, 1.60 m2</th><th class="n">B minus A</th><th></th></tr></thead><tbody>
+<tr><td>Mouth area</td><td class="n">0.90 m2</td><td class="n">1.60 m2</td><td class="n">+0.70 m2</td><td></td></tr>
+<tr><td>Mouth size, width by height</td><td class="n">1.20 x 0.75 m</td><td class="n">1.60 x 1.00 m</td><td class="n">+0.40 x +0.25 m</td><td></td></tr>
+<tr><td>Estimated mass <span class="chip">estimate</span></td><td class="n">47.4 kg</td><td class="n">55.2 kg</td><td class="n">+7.8 kg</td><td></td></tr>
+<tr><td>Outside size <span class="chip">estimate</span></td><td class="n">1535 mm</td><td class="n">1635 mm</td><td class="n">+100 mm</td><td></td></tr>
+</tbody></table>
+<div class="pin" style="left:-14px;top:412px">5</div>
+</section>
+</main><div class="legend"><h3>Mockup 08: Diary, designs side by side (PR 218, HORN-233). Red pins are notes for the builder, not part of the screen.</h3>
+<p><b>1.</b> A and B are named by what they are. Selected state is amber for A and cyan for B. The Clear comparison button empties both. Never write J-fold or U-fold unless the saved path has those bends.</p>
+<p><b>2.</b> One sentence, shown once, only when the mouths differ by more than 0.01 m2. It states the 3-D difference in dB with the sign worded as louder or quieter. No file names, no ADR numbers, no run ids.</p>
+<p><b>3.</b> The 3-D rows come first and decide. If a run has no 3-D result for its mouth, the cell reads "no 3-D result yet" and the Result column says "run the 3-D check".</p>
+<p><b>4.</b> The 1-D rows come second, grey, labelled "model only", with no better or worse verdict when the mouths differ.</p>
+<p><b>5.</b> What differs is a plain table with units. Keep one voltage wording everywhere: "24 V rms, 1 m". The numbers here are from the real runs on 11 Dec 2026; the builder must read them from the runs, not copy them.</p></div></div></body></html>

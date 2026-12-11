@@ -101,6 +101,31 @@ def test_build_says_the_rings_mass_the_material_and_the_l_size(pipeline_run):
     assert "two flats" in build["l_size_note"]
 
 
+def test_build_lists_the_skeleton_horn_and_no_l_rows(pipeline_run):
+    """The Build tab's parts are the skeleton horn's, by section and ring (HORN-222)."""
+    view = _real_view(pipeline_run, "static")
+    skeleton = view["tables"]["skeleton"]
+
+    assert skeleton["sections"] == 5 and skeleton["printed_to_m"] == 0.29
+    assert skeleton["joints_m"] == [0.29, 0.532, 0.774, 1.015, 1.257, 1.499]
+    names = [row["name"] for row in skeleton["parts"]]
+    assert any(name.startswith("S00 ") for name in names)      # the printed throat
+    assert any(row["first_mode_hz"] for row in skeleton["parts"])
+    assert skeleton["joint_b"]["screws"] == 0
+    # The L rows left the default view; their data is still in the state.
+    assert view["tables"]["portable"]["pieces"] == []
+
+    page = _render(view)
+    text = _visible_text(_dom(page, tab="build", budget=8000, width=1280))
+    assert "S10 R1 ne" not in text
+    assert "Joint B" in text and "no screws" in text
+    # One summary row per section, opened to show its parts (round 2)
+    for label in ("Printed throat", "Section 1", "Section 5", "Mouth frame"):
+        assert label in text, label
+    assert "Cut sheets" in text and "Plywood tiles" in text
+    assert "These parts are the straight horn" not in text
+
+
 def test_sound_says_the_run_carries_its_3d_mouth_results(pipeline_run):
     """A run with the mouth record does not pretend the 3-D check never ran (T16)."""
     view = _real_view(pipeline_run, "static")

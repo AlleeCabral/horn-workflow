@@ -124,13 +124,15 @@ def test_a_named_fold_family_is_the_design_name():
     assert B.design_view(state)["name"] == "U-fold"
 
 
-def test_the_build_note_names_the_design_and_the_missing_cut_list():
+def test_the_build_note_names_the_design_and_this_designs_build():
+    """The sentence names the design and its parts, never a ticket (HORN-222)."""
     straight = B.design_view(_fold_state())
     fold = B.design_view(_saved_state())
 
     assert straight["build_note"].startswith("Design: straight"), straight
     assert fold["build_note"].startswith(fold["label"]), fold
-    assert "HORN-40" in fold["build_note"], fold
+    assert "HORN-40" not in fold["build_note"], fold
+    assert fold["build_note"].endswith("These parts are this design's build."), fold
 
 
 def test_the_bend_editor_opens_on_the_design_path():

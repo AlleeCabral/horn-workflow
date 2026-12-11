@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=1440">
+<title>Build skeleton (mockup)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0F1318;color:#E8ECF1;font-family:Inter,"Segoe UI",system-ui,sans-serif;font-size:14px}
+.page{width:1440px;position:relative}
+header{height:64px;display:flex;align-items:center;gap:32px;padding:0 28px;border-bottom:1px solid #2A323D;background:#12171D}
+.logo{font-family:"Space Grotesk",system-ui,sans-serif;font-size:22px;font-weight:700}.logo span{color:#F2A33A}
+nav{display:flex;gap:4px}nav a{padding:10px 16px;border-radius:8px;color:#C9D2DC;text-decoration:none}nav a.on{background:#F2A33A;color:#14110B;font-weight:600}
+.run{margin-left:auto;color:#9AA6B2;display:flex;gap:12px;align-items:center}.run b{font-weight:500;padding:8px 12px;border:1px solid #2A323D;border-radius:8px;color:#E8ECF1}
+main{padding:18px 22px;display:flex;flex-direction:column;gap:14px}
+.card{background:#171C23;border:1px solid #2A323D;border-radius:12px;padding:16px 18px;position:relative}
+h2{margin:0;font-family:"Space Grotesk",system-ui,sans-serif;font-size:17px}
+.mut{color:#9AA6B2}.ok{color:#5BD18B}.warn{color:#F2A33A}.cy{color:#4FC3E8}
+.top{color:#C9D2DC}
+table{border-collapse:collapse;width:100%;font-size:13px}th{color:#9AA6B2;font-weight:500;text-align:left;padding:7px 0}td{border-top:1px solid #2A323D;padding:8px 0}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.seg{display:inline-flex;border:1px solid #2A323D;border-radius:8px;overflow:hidden}
+.seg button{background:transparent;color:#C9D2DC;border:0;border-right:1px solid #2A323D;padding:9px 16px;font:500 13px Inter,system-ui,sans-serif}
+.seg button:last-child{border-right:0}.seg button.sel{background:rgba(242,163,58,.18);color:#F2A33A;font-weight:600}
+.btn{height:40px;padding:0 16px;border-radius:8px;border:1px solid #2A323D;background:transparent;color:#E8ECF1;font:500 13px Inter,system-ui,sans-serif}
+.prim{height:42px;padding:0 18px;border-radius:10px;border:0;background:#F2A33A;color:#14110B;font:600 14px Inter,system-ui,sans-serif}
+.chip{display:inline-block;padding:3px 10px;border-radius:99px;border:1px solid #2A323D;color:#9AA6B2;font-size:12px}
+.pin{position:absolute;width:26px;height:26px;border-radius:50%;background:#E5484D;color:#fff;font:700 13px Inter,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;border:2px solid #0F1318;z-index:5}
+.legend{margin:6px 22px 26px;border:1px dashed #E5484D;border-radius:12px;padding:14px 18px;background:#1a1416}
+.legend h3{margin:0 0 8px;font-size:14px;color:#FF8A8E;font-family:"Space Grotesk",system-ui,sans-serif}
+.legend p{margin:5px 0;font-size:13px;color:#E8ECF1}.legend b{color:#FF8A8E}
+.note{font-size:12px;color:#9AA6B2}
+</style></head><body><div class="page">
+<header><div class="logo">Horn<span>Flow</span></div>
+<nav><a>Bench</a><a>Viewer</a><a>Workflow</a><a >Diary</a><a class="on">Build</a><a>Sound</a></nav>
+<div class="run"><span>Run</span><b>11 Dec, jbl_1200b_horn_60-200Hz, mouth 0.90 m2</b></div></header>
+<main>
+
+<div class="top" style="font-size:14px">Design: straight. Printed throat to 0.29 m, then 5 plywood sections to a 1.200 by 0.750 m mouth.</div>
+
+<section class="card"><div style="display:flex;align-items:baseline;gap:12px"><h2>The skeleton horn</h2><span class="mut">side view, drawn from this run: the printed throat, 5 plywood sections, the mouth frame</span></div>
+<svg width="1100" height="200" viewBox="0 0 1100 200"><polygon points="60.0,82.2 222.4,76.4 222.4,123.6 60.0,117.8" fill="#9AA6B2" fill-opacity=".28" stroke="#9AA6B2"/><text x="141" y="104" fill="#9AA6B2" font-size="12" text-anchor="middle">Throat</text><polygon points="222.4,76.4 357.9,69.5 357.9,130.5 222.4,123.6" fill="#4FC3E8" fill-opacity=".28" stroke="#4FC3E8"/><text x="290" y="104" fill="#4FC3E8" font-size="12" text-anchor="middle">S1</text><polygon points="357.9,69.5 493.4,59.8 493.4,140.2 357.9,130.5" fill="#5BD18B" fill-opacity=".28" stroke="#5BD18B"/><text x="426" y="104" fill="#5BD18B" font-size="12" text-anchor="middle">S2</text><polygon points="493.4,59.8 628.4,46.3 628.4,153.7 493.4,140.2" fill="#C792EA" fill-opacity=".28" stroke="#C792EA"/><text x="561" y="104" fill="#C792EA" font-size="12" text-anchor="middle">S3</text><polygon points="628.4,46.3 763.9,27.5 763.9,172.5 628.4,153.7" fill="#F2A33A" fill-opacity=".28" stroke="#F2A33A"/><text x="696" y="104" fill="#F2A33A" font-size="12" text-anchor="middle">S4</text><polygon points="763.9,27.5 899.4,1.1 899.4,198.9 763.9,172.5" fill="#E5849A" fill-opacity=".28" stroke="#E5849A"/><text x="832" y="104" fill="#E5849A" font-size="12" text-anchor="middle">S5</text><text x="909" y="104" fill="#C9D2DC" font-size="12">mouth 1.20 x 0.75 m</text></svg>
+<div class="pin" style="left:-14px;top:8px">1</div>
+<table><tbody>
+<tr><td><b>Printed throat</b></td><td class="n">32 pieces</td><td class="n">2.47 kg</td><td class="n mut">joint at 0.290 m</td></tr>
+<tr><td><b>Section 1</b></td><td class="n">8 pieces</td><td class="n">2.92 kg</td><td class="n mut">joint at 0.532 m</td></tr>
+<tr><td><b>Section 2</b> to <b>Section 5</b>, and <b>Mouth frame</b></td><td class="n mut" colspan="3">each row opens to its parts</td></tr>
+</tbody></table></section>
+
+<section class="card">
+<div style="display:flex;align-items:baseline;gap:12px"><h2>Mouth size</h2><span class="mut">the owner decides: nothing here is ranked or suggested</span></div>
+<div style="display:flex;gap:16px;align-items:center;margin-top:12px">
+<span class="seg"><button>1.60 m2</button><button>1.20 m2</button><button class="sel">0.90 m2</button></span>
+<span class="mut">Selected: <b style="color:#E8ECF1">0.90 m2</b></span>
+<button class="prim">Use the selected size</button>
+<span class="ok" style="font-size:13px">Started a new design with the 0.90 m2 mouth. It is running now; the diary shows it until it finishes.</span></div>
+<div class="note" style="margin-top:8px">Saves a new run with this mouth. This run and the brief stay as they are.</div>
+<div class="pin" style="left:-14px;top:8px">2</div>
+</section>
+
+<section class="card">
+<div style="display:flex;align-items:baseline;gap:12px"><h2>Cut sheets</h2><span class="mut">3 sheets, all drawn from the parts</span></div>
+<div style="margin-top:12px"><span class="seg"><button>Plywood tiles, 20 pieces</button><button class="sel">Frames and ribs, 24 pieces</button><button>Printed throat, 32 pieces</button></span></div>
+<div class="pin" style="left:-14px;top:8px">3</div>
+<div style="display:flex;gap:26px;margin-top:16px;align-items:flex-end">
+<div><svg width="330" height="26"><rect x="1" y="1" width="320" height="22" rx="2" fill="#D9C7A3" fill-opacity=".25" stroke="#D9C7A3"/></svg><div class="note">S01 R1 frame top bar, 426 x 40 x 15 mm, 0.17 kg</div></div>
+<div><svg width="330" height="26"><rect x="1" y="1" width="320" height="22" rx="2" fill="#D9C7A3" fill-opacity=".25" stroke="#D9C7A3"/></svg><div class="note">S01 R2 frame bottom bar, 426 x 40 x 15 mm, 0.17 kg</div></div>
+<div><svg width="250" height="26"><rect x="1" y="1" width="240" height="22" rx="2" fill="#D9C7A3" fill-opacity=".25" stroke="#D9C7A3"/></svg><div class="note">S01 R3 frame left bar, 330 x 40 x 15 mm, 0.14 kg</div></div>
+<div><svg width="250" height="26"><rect x="1" y="1" width="240" height="22" rx="2" fill="#D9C7A3" fill-opacity=".25" stroke="#D9C7A3"/></svg><div class="note">S01 R4 frame right bar, 330 x 40 x 15 mm, 0.14 kg</div></div>
+</div>
+<div class="note" style="margin-top:12px">Frames and ribs: 24 pieces on this sheet.</div>
+</section>
+</main><div class="legend"><h3>Mockup 09: Build, skeleton horn (PR 219, HORN-222). Red pins are notes for the builder, not part of the screen.</h3>
+<p><b>1.</b> The side view is the skeleton horn drawn from the run: the printed throat in grey, five plywood sections in five tones, the mouth size at the end. It replaces the old "9 printed rings" drawing, which must not appear for a skeleton design. Rows below stay one per section.</p>
+<p><b>2.</b> The confirmation line sits on the same row as the button, so it is seen when the button is pressed. After the new design opens, the buttons show the new design's own mouth as selected (0.90 here), not 1.60.</p>
+<p><b>3.</b> Cut sheets: the open tab is amber. Each tab shows different drawings: tiles are wedge shapes, frames and ribs are long thin bars (as here), the printed throat shows the printed pieces. A click on a tab must change the tab and the drawings; a browser test must click each tab and read the console for errors.</p></div></div></body></html>

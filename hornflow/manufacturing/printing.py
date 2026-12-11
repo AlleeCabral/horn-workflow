@@ -175,9 +175,11 @@ def tile_tube(name: str, width_mm: float, height_mm: float, length_mm: float,
         if kind == "wall":
             plan.notes.append("cut into four flat walls: each prints lying down")
             for side, (w, count) in (("wide", (ow, 2)), ("narrow", (oh - 2 * wall_mm, 2))):
-                bar = tile_bar(f"{name} {side} wall", length_mm, w, wall_mm, printer,
-                               material, seam_mm)
-                for _ in range(count):
+                # Two bars of each width, so each carries its own number: two parts
+                # cannot share one name (HORN-222).
+                for index in range(count):
+                    bar = tile_bar(f"{name} {side} wall {index + 1}/{count}",
+                                   length_mm, w, wall_mm, printer, material, seam_mm)
                     plan.pieces.extend(bar.pieces)
                     plan.seams += bar.seams
             plan.seams += 4

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=1440">
+<title>Test corner (mockup)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0F1318;color:#E8ECF1;font-family:Inter,"Segoe UI",system-ui,sans-serif;font-size:14px}
+.page{width:1440px;position:relative}
+header{height:64px;display:flex;align-items:center;gap:32px;padding:0 28px;border-bottom:1px solid #2A323D;background:#12171D}
+.logo{font-family:"Space Grotesk",system-ui,sans-serif;font-size:22px;font-weight:700}.logo span{color:#F2A33A}
+nav{display:flex;gap:4px}nav a{padding:10px 16px;border-radius:8px;color:#C9D2DC;text-decoration:none}nav a.on{background:#F2A33A;color:#14110B;font-weight:600}
+.run{margin-left:auto;color:#9AA6B2;display:flex;gap:12px;align-items:center}.run b{font-weight:500;padding:8px 12px;border:1px solid #2A323D;border-radius:8px;color:#E8ECF1}
+main{padding:18px 22px;display:flex;flex-direction:column;gap:14px}
+.card{background:#171C23;border:1px solid #2A323D;border-radius:12px;padding:16px 18px;position:relative}
+h2{margin:0;font-family:"Space Grotesk",system-ui,sans-serif;font-size:17px}
+.mut{color:#9AA6B2}.ok{color:#5BD18B}.warn{color:#F2A33A}.cy{color:#4FC3E8}
+.top{color:#C9D2DC}
+table{border-collapse:collapse;width:100%;font-size:13px}th{color:#9AA6B2;font-weight:500;text-align:left;padding:7px 0}td{border-top:1px solid #2A323D;padding:8px 0}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.seg{display:inline-flex;border:1px solid #2A323D;border-radius:8px;overflow:hidden}
+.seg button{background:transparent;color:#C9D2DC;border:0;border-right:1px solid #2A323D;padding:9px 16px;font:500 13px Inter,system-ui,sans-serif}
+.seg button:last-child{border-right:0}.seg button.sel{background:rgba(242,163,58,.18);color:#F2A33A;font-weight:600}
+.btn{height:40px;padding:0 16px;border-radius:8px;border:1px solid #2A323D;background:transparent;color:#E8ECF1;font:500 13px Inter,system-ui,sans-serif}
+.prim{height:42px;padding:0 18px;border-radius:10px;border:0;background:#F2A33A;color:#14110B;font:600 14px Inter,system-ui,sans-serif}
+.chip{display:inline-block;padding:3px 10px;border-radius:99px;border:1px solid #2A323D;color:#9AA6B2;font-size:12px}
+.pin{position:absolute;width:26px;height:26px;border-radius:50%;background:#E5484D;color:#fff;font:700 13px Inter,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;border:2px solid #0F1318;z-index:5}
+.legend{margin:6px 22px 26px;border:1px dashed #E5484D;border-radius:12px;padding:14px 18px;background:#1a1416}
+.legend h3{margin:0 0 8px;font-size:14px;color:#FF8A8E;font-family:"Space Grotesk",system-ui,sans-serif}
+.legend p{margin:5px 0;font-size:13px;color:#E8ECF1}.legend b{color:#FF8A8E}
+.note{font-size:12px;color:#9AA6B2}
+</style></head><body><div class="page">
+<header><div class="logo">Horn<span>Flow</span></div>
+<nav><a>Bench</a><a>Viewer</a><a>Workflow</a><a >Diary</a><a class="on">Build</a><a>Sound</a></nav>
+<div class="run"><span>Run</span><b>11 Dec, jbl_1200b_horn_60-200Hz, mouth 1.60 m2</b></div></header>
+<main>
+
+<div class="top" style="font-size:14px">Design: straight. Printed throat to 0.29 m, then 5 plywood sections to a 1.599 by 1.000 m mouth.</div>
+<section class="card" style="opacity:.55"><h2>The skeleton horn</h2><div class="mut" style="margin-top:6px">(rows as in mockup 09)</div></section>
+
+<section class="card" style="border-color:#F2A33A">
+<div style="display:flex;align-items:baseline;gap:12px"><h2>Test corner: print this first</h2><span class="chip">estimate</span></div>
+<div class="pin" style="left:-14px;top:8px">1</div>
+<p style="margin:10px 0 4px;font-size:14px">A small 150 mm corner you print and close with a latch. It shows whether the foam cord seals the joint before any plywood is cut.</p>
+<div class="pin" style="left:-14px;top:50px">2</div>
+<ol style="margin:8px 0 14px;padding-left:20px;line-height:1.7">
+<li>Print the four pieces below: two walls, one rail bar and one latch.</li>
+<li>Press the cord into the groove, then close the latch. It pulls with 3.5 N.</li>
+<li>Measure the gap between the two walls. It should close to 0.50 mm, and the cord should have 0.10 mm of travel left.</li></ol>
+<div class="pin" style="left:-14px;top:104px">3</div>
+<div style="display:flex;gap:34px;align-items:flex-end;margin:6px 0 10px">
+<div style="text-align:center"><svg width="250" height="260"><rect x="20" y="10" width="210" height="210" rx="3" fill="#F2A33A" fill-opacity=".16" stroke="#F2A33A" stroke-width="1.5"/>
+<line x1="20" y1="236" x2="230" y2="236" stroke="#7C8794"/><text x="125" y="252" fill="#C9D2DC" font-size="12" text-anchor="middle">150 mm</text></svg>
+<div style="font-weight:600">Wall, 2 pieces</div><div class="note">150 x 150 x 9 mm</div></div>
+<div style="text-align:center"><svg width="250" height="92"><rect x="20" y="10" width="210" height="42" rx="3" fill="#F2A33A" fill-opacity=".16" stroke="#F2A33A" stroke-width="1.5"/>
+<line x1="20" y1="68" x2="230" y2="68" stroke="#7C8794"/><text x="125" y="84" fill="#C9D2DC" font-size="12" text-anchor="middle">150 mm</text></svg>
+<div style="font-weight:600">Rail bar, 1 piece</div><div class="note">150 x 30 x 30 mm</div></div>
+<div style="text-align:center"><svg width="96" height="85"><rect x="20" y="10" width="56" height="35" rx="3" fill="#F2A33A" fill-opacity=".16" stroke="#F2A33A" stroke-width="1.5"/>
+<line x1="20" y1="61" x2="76" y2="61" stroke="#7C8794"/><text x="48" y="77" fill="#C9D2DC" font-size="12" text-anchor="middle">40 mm</text></svg>
+<div style="font-weight:600">Latch, 1 piece</div><div class="note">40 x 25 x 20 mm</div></div>
+<div class="note" style="max-width:300px;padding-bottom:30px">Drawn to one scale, 1 mm = 1.4 px, so the sizes can be compared. Every piece fits the 256 mm printer bed.</div></div>
+<div class="pin" style="left:-14px;top:226px">4</div>
+<div style="display:flex;gap:30px">
+<table style="width:520px"><tbody>
+<tr><td>Cord</td><td class="n">4 mm EPDM</td></tr>
+<tr><td>Groove, depth by width</td><td class="n">3.10 x 5.20 mm</td></tr>
+<tr><td>Latch pull</td><td class="n">3.5 N</td></tr>
+<tr><td>Gap the cord closes</td><td class="n">0.50 mm</td></tr>
+<tr><td>Cord squeeze</td><td class="n">0.90 mm</td></tr>
+<tr><td>Travel left</td><td class="n">0.10 mm</td></tr></tbody></table>
+<div style="display:flex;flex-direction:column;gap:10px;align-items:flex-start;justify-content:center">
+<button class="btn" style="border-color:#F2A33A;color:#F2A33A">Download the parts list (CSV)</button>
+<span class="note">There is no printable STL file yet (HORN-235).</span></div></div>
+<div class="pin" style="left:-14px;top:495px">5</div>
+</section>
+</main><div class="legend"><h3>Mockup 10: Build, test corner card (PR 220, HORN-234). Red pins are notes for the builder, not part of the screen.</h3>
+<p><b>1.</b> The card sits in the Make group directly under the skeleton parts, not at the bottom of the page. "estimate" is a plain badge; never show ANALYTICAL_ESTIMATE.</p>
+<p><b>2.</b> One sentence of purpose in plain words.</p>
+<p><b>3.</b> Three numbered steps. The step text and the facts table use the same number for the latch pull (3.5 N here; the builder reads the real value from the model and uses it in both places). Say the number of printed pieces once, and list them correctly.</p>
+<p><b>4.</b> The parts are drawn to one scale from the test corner sizes, each with its own size label. The drawing has a fixed maximum width (about 900 px), so labels never grow with the window.</p>
+<p><b>5.</b> Plain two-column facts, a working CSV download, and one honest line that the STL does not exist yet.</p></div></div></body></html>

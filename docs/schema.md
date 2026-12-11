@@ -38,3 +38,35 @@ A run folder holds `state.json`, `logs.jsonl`, `stages/<STAGE>/` and `deliverabl
 `app_view.json` are projections of the state and are rebuilt from it, never edited by
 hand; the pipeline, the local host and the CLI all write the state through
 `hornflow/io/state_store.py`.
+
+## The portable block, and the skeleton horn inside it
+
+`portable` is written by `hornflow/manufacturing/portable/report.py` for every run: the
+configured pieces, the mouth sizes with their 1-D and 3-D levels, and the build card.
+
+`portable.skeleton` is added by HORN-222 and is additive: a reader that does not know
+the key ignores it, and no schema version moves. It carries the skeleton horn's build
+as the model made it (`hornflow/manufacturing/skeleton.py`):
+
+- `printed_to_m` (0.29), `sections` (5) and `joints_m`, the joints from the printed
+  throat to the mouth, rounded to the millimetre;
+- `parts`, one row per part, each with `section` and `ring`, its `size_mm`,
+  `mass_kg`, `fits`, and for a tile its `stiffness_nm`, `first_mode_hz` and `verdict`;
+- `joint_b`, the lapped joint: `lap_mm`, `foam`, `straps`, `cauls`, `end_bars`,
+  `screws` (0, and the block says so) and one row per joint with its peak pressure,
+  level, allowed bare gap, strap count and load per strap;
+- `section_rows`, one row per section the page reads first: `index` (0 the printed
+  throat, 1 to 5 the plywood sections, 6 the mouth frame), `label`, `pieces`,
+  `mass_kg` and the `joint_m` the section closes at;
+- `cut_sheets`, one tab per kind of part (`tiles`, `frames`, `printed`) with the
+  flat `outlines` of every part on it, so no two tabs draw the same shapes;
+- `side`, the skeleton horn from the side: `length_mm`, `printed_to_mm`, `joints_mm`,
+  one `sections` row per piece (the printed throat and S1 to S5) with its span in
+  millimetres and its own closed `outline`, and the mouth's width and height. Build
+  draws this instead of the portable side drawing, which is the L build's;
+- `mouth`, `mass_kg`, `checks` and `notes`.
+
+Build renders that block as it stands and derives nothing from it: the section and
+ring rule is `skeleton.SECTION_NOTE`, the checks are the model's own. A run written
+before this key existed has no skeleton block, and Build keeps showing the portable L
+pieces for it.
