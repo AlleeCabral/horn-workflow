@@ -205,6 +205,36 @@ def test_no_screen_text_still_claims_the_folded_cut_list_is_not_built():
     assert "HORN-40" not in text
 
 
+def test_joint_positions_are_the_cut_lists(params, monkeypatch):
+    """One number, one place: the block reads the cut list's joints, and no other."""
+    from hornflow import theory
+    from hornflow.manufacturing import cutlist
+
+    design = theory.solve_design(params.horn, params.target, c=params.simulation.c,
+                                 rho=params.simulation.rho)
+
+    frames = cutlist.skeleton_frames(design)
+    assert frames == [0.29, 0.532, 0.774, 1.015, 1.257, 1.499]
+    assert skeleton.joint_positions(design) == frames
+
+    # A second opinion inside `skeleton.py` would ignore this: one place means the
+    # block follows the cut list, not that the two happen to round alike today.
+    monkeypatch.setattr(cutlist, "skeleton_frames", lambda _design: [0.5, 1.0])
+    assert skeleton.joint_positions(design) == [0.5, 1.0]
+
+
+def test_one_throat_constant():
+    """The printed throat's end is assigned in `cutlist.py` and nowhere beside it."""
+    import re
+
+    package = ROOT / "hornflow" / "manufacturing"
+    assignment = re.compile(r"^\s*[A-Za-z_][A-Za-z0-9_]*\s*=\s*0\.29\b")
+    owners = sorted(path.name for path in package.glob("*.py")
+                    if any(assignment.match(line)
+                           for line in path.read_text(encoding="utf-8").splitlines()))
+    assert owners == ["cutlist.py"], owners
+
+
 def test_build_replaces_the_portable_l_rows_with_the_skeleton_rows(block):
     """The view: the skeleton reaches Build and the portable L rows leave it."""
     from hornflow.app.views import build as build_view

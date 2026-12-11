@@ -23,8 +23,7 @@ from __future__ import annotations
 
 import math
 
-PRINTED_TO_M = 0.29          # the printed PETG throat, from the throat to here
-SECTIONS = 5                 # plywood sections from there to the mouth
+from . import cutlist
 SIDE_SAMPLES = 40            # stations the side outline is read at
 THROAT_RINGS = 8             # printed rings the throat is cut into
 THROAT_WALL_MM = 6.0
@@ -49,26 +48,22 @@ SECTION_NOTE = (
 def joint_positions(design) -> list:
     """The joints from the printed throat to the mouth, in metres, to the millimetre.
 
-    Five sections of equal length from 0.29 m to the mouth give the owner's
-    positions on the brief: 0.29, 0.532, 0.774, 1.015 and 1.257 m, and the mouth
-    frame at 1.499 m.
+    The cut list owns the joints (HORN-239): five equal sections from
+    ``cutlist.THROAT_END_M`` to the horn's own length, which is 0.29, 0.532, 0.774,
+    1.015 and 1.257 m on the brief, and the mouth frame at 1.499 m.  A second
+    opinion here would be a second number to keep in step.
     """
-    start, length = PRINTED_TO_M, float(design.length)
-    if length <= start:
-        raise ValueError(f"the horn is {length:.3f} m long, shorter than the "
-                         f"{start:.2f} m printed throat: no plywood section fits")
-    return [round(start + (length - start) * i / SECTIONS, 3) for i in range(SECTIONS + 1)]
+    return cutlist.skeleton_frames(design)
 
 
 def block(params) -> dict:
     """The whole skeleton horn: the parts, joint B, the mouth and the checks."""
     from .. import response, theory
-    from . import cutlist
 
     sim = params.simulation
     design = theory.solve_design(params.horn, params.target, c=sim.c, rho=sim.rho)
     joints_m = joint_positions(design)
-    cut = cutlist.cut_list(design, frames_m=joints_m, printed_to_m=PRINTED_TO_M,
+    cut = cutlist.cut_list(design, frames_m=joints_m, printed_to_m=cutlist.THROAT_END_M,
                            material=TILE_MATERIAL, frame_material=FRAME_MATERIAL,
                            max_piece_kg=MAX_PIECE_KG)
     rows = _printed_rows(design) + _cut_rows(cut)
@@ -88,8 +83,8 @@ def block(params) -> dict:
         "title": TITLE,
         "section_note": SECTION_NOTE,
         "evidence": EVIDENCE,
-        "printed_to_m": PRINTED_TO_M,
-        "sections": SECTIONS,
+        "printed_to_m": cutlist.THROAT_END_M,
+        "sections": cutlist.PLYWOOD_SECTIONS,
         "joints_m": joints_m,
         "mouth": {"width_m": round(width, 3), "height_m": round(height, 3),
                   "area_m2": round(width * height, 3)},
@@ -113,10 +108,10 @@ def _printed_rows(design) -> list:
     the throat is too wide for a whole ring within the first centimetre, so the
     rings are printed as halves and named that way.
     """
-    from . import cutlist, printing
+    from . import printing
     from .portable.pieces import part_name
 
-    reach = min(PRINTED_TO_M, float(design.length))
+    reach = min(cutlist.THROAT_END_M, float(design.length))
     step = reach / THROAT_RINGS
     rows = []
     for index in range(THROAT_RINGS):
@@ -151,7 +146,7 @@ def _cut_rows(cut) -> list:
     A plywood part is checked against a board, not against the printer: the frames
     and the widest tiles are cut on the 2500 x 1250 sheet.
     """
-    from . import cutlist, tiles
+    from . import tiles
 
     tile_material = tiles.MATERIALS[TILE_MATERIAL]
     big, small = max(cutlist.BOARD_MM), min(cutlist.BOARD_MM)
@@ -193,7 +188,7 @@ def _joint_b(params, design, joints_m, result) -> dict:
     strap and caul counts: the pressure columns stay empty and the note says why,
     instead of the whole run failing on a card's extra number (HORN-222).
     """
-    from . import cutlist, joints
+    from . import joints
 
     rows, straps, reason = [], 0, None
     for index, x_m in enumerate(joints_m, start=1):
@@ -243,7 +238,7 @@ def _sections(rows: list, joints_m: list) -> list:
             continue
         if index == 0:
             label = "Printed throat"
-        elif index == SECTIONS + 1:
+        elif index == cutlist.PLYWOOD_SECTIONS + 1:
             label = "Mouth frame"
         else:
             label = f"Section {index}"
@@ -293,15 +288,13 @@ def _side(design, joints_m) -> dict:
 
     The old side drawing was the portable L build's: nine printed rings and then
     the mouth part, which is not this design.  This one is the skeleton's own
-    duct: the printed throat to ``PRINTED_TO_M``, then the five plywood sections
+    duct: the printed throat to ``cutlist.THROAT_END_M``, then the five plywood sections
     between the frames, each at the height the cut list cuts it.
 
     Every point carries its station, its half height and its half width, so the
     Viewer can sweep the same outline into a 3-D part without a second source for
     the run's shape (HORN-221).  The side drawing reads the first two.
     """
-    from . import cutlist
-
     length = float(design.length)
 
     def between(from_m: float, to_m: float) -> list:
@@ -317,9 +310,9 @@ def _side(design, joints_m) -> dict:
         return top + list(reversed(bottom))
 
     sections = [{"index": 0, "label": "Throat", "kind": "printed",
-                 "from_mm": 0.0, "to_mm": round(PRINTED_TO_M * 1e3, 1),
-                 "outline": between(0.0, PRINTED_TO_M)}]
-    for index in range(SECTIONS):
+                 "from_mm": 0.0, "to_mm": round(cutlist.THROAT_END_M * 1e3, 1),
+                 "outline": between(0.0, cutlist.THROAT_END_M)}]
+    for index in range(cutlist.PLYWOOD_SECTIONS):
         from_m, to_m = float(joints_m[index]), float(joints_m[index + 1])
         sections.append({"index": index + 1, "label": f"S{index + 1}",
                          "kind": "plywood",
@@ -328,7 +321,7 @@ def _side(design, joints_m) -> dict:
                          "outline": between(from_m, to_m)})
     width, height = cutlist.section_size_m(design, length)
     return {"length_mm": round(length * 1e3, 1),
-            "printed_to_mm": round(PRINTED_TO_M * 1e3, 1),
+            "printed_to_mm": round(cutlist.THROAT_END_M * 1e3, 1),
             "joints_mm": [round(joint * 1e3, 1) for joint in joints_m],
             "outline": between(0.0, length),
             "sections": sections,
