@@ -74,6 +74,23 @@ def test_the_card_says_there_is_no_stl_export_yet(corner):
     assert len(corner["notes"]) == 2
 
 
+def test_a_load_that_cannot_be_taken_keeps_the_corner(params, monkeypatch):
+    """A run whose band the simulation does not cover keeps the corner's sizes."""
+    from hornflow.manufacturing import joints as J
+
+    def boom(*_args, **_kw):
+        raise ValueError("the simulated range does not cover the passband")
+
+    monkeypatch.setattr(J, "joint_report", boom)
+
+    corner = joints.test_corner_block(params)
+
+    assert corner["leg_mm"] == 150.0
+    assert corner["load_per_latch_n"] is None
+    assert corner["parts"]
+    assert any("not taken" in note for note in corner["notes"])
+
+
 def test_the_parts_csv_is_written_into_the_deliverables(tmp_path, params):
     from hornflow.architecture.front_loaded import build_master
     from hornflow.manufacturing.portable import report

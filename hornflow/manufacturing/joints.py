@@ -310,22 +310,29 @@ def test_corner_block(params, *, frames_m=None, leg_mm: float = TEST_CORNER_MM,
                            tiles.MATERIALS["birch-ply-9"], near_throat=True)
     tile_area = max(width, height) * plan.tile_length_m
     per_tile = max(1, int(round(plan.latches / max(1, plan.tiles))))
-    reports = []
+    reports, reason = [], None
     for x_m in frames:
         w, h = cutlist.section_size_m(design, x_m)
-        reports.append(joint_report(params, x_m, perimeter_m=2.0 * (w + h),
-                                    tile_area_m2=tile_area, latches_per_tile=per_tile,
-                                    result=result))
-    worst = max(reports, key=lambda report: report.latch_load_n or 0.0)
-    corner = test_corner(worst.latch_load_n or 0.0, flatness_mm=flatness_mm,
+        try:
+            reports.append(joint_report(params, x_m, perimeter_m=2.0 * (w + h),
+                                        tile_area_m2=tile_area,
+                                        latches_per_tile=per_tile, result=result))
+        except ValueError as exc:
+            reason = str(exc)
+    worst = max(reports, key=lambda report: report.latch_load_n or 0.0) if reports else None
+    load = None if worst is None else (worst.latch_load_n or 0.0)
+    corner = test_corner(load or 0.0, flatness_mm=flatness_mm,
                          leg_mm=leg_mm, printer=printer)
+    notes = list(corner.notes)
+    if reason:
+        notes.append(f"The load was not taken: {reason}.  The corner's sizes stand.")
     return {
         "title": "Test corner",
         "leg_mm": corner.leg_mm,
         "rail_mm": corner.rail.length_mm,
         "segments": corner.rail.segments,
         "latches": corner.rail.latches,
-        "load_per_latch_n": corner.rail.latch_load_n,
+        "load_per_latch_n": None if load is None else corner.rail.latch_load_n,
         "cord_mm": corner.rail.gasket.cord_mm,
         "groove_depth_mm": corner.rail.gasket.groove_depth_mm,
         "groove_width_mm": corner.rail.gasket.groove_width_mm,
@@ -335,12 +342,13 @@ def test_corner_block(params, *, frames_m=None, leg_mm: float = TEST_CORNER_MM,
         "parts": [{"name": row["name"], "count": row["count"],
                    "size_mm": [float(size) for size in row["size_mm"]],
                    "fits": bool(row["fits"])} for row in corner.parts],
-        "notes": list(corner.notes),
-        "worst_joint": {"x_m": worst.x_m, "peak_pa": worst.peak_pa,
-                        "level_db": worst.level_db},
+        "notes": notes,
+        "worst_joint": (None if worst is None else
+                        {"x_m": worst.x_m, "peak_pa": worst.peak_pa,
+                         "level_db": worst.level_db}),
         "tile_area_m2": round(tile_area, 4),
         "latches_per_tile": per_tile,
-        "drive": worst.drive,
+        "drive": None if worst is None else worst.drive,
         "evidence": CORNER_EVIDENCE,
         "badge": short_label(CORNER_EVIDENCE),
         "evidence_text": known_label(CORNER_EVIDENCE),
