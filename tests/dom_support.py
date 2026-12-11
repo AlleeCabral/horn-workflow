@@ -314,7 +314,7 @@ def _prepare(page, page_ref) -> None:
 
 def dump(url: str, budget: int = 4000, width: int | None = None,
          height: int | None = None, page_ref=None, script: str | None = None,
-         after: str | None = None) -> str:
+         after: str | None = None, wait_for: str | None = None) -> str:
     """The page's DOM after it loaded, from a page this test owns.
 
     ``budget`` used to be chrome's virtual-time allowance.  A probe script that
@@ -323,7 +323,10 @@ def dump(url: str, budget: int = 4000, width: int | None = None,
 
     ``script`` runs before the page's own scripts, the way an initialization
     script does; ``after`` runs once the page has settled, for a probe that acts
-    on the page and writes what it saw back into the DOM.
+    on the page and writes what it saw back into the DOM.  ``wait_for`` is a
+    JavaScript expression the page must make true first, for a probe that reads
+    something the page builds after its own load (the 3-D scene, HORN-221): the
+    read is retried by the browser, not by a sleep here.
     """
     page = _page()
     if page_ref is not None:
@@ -343,6 +346,11 @@ def dump(url: str, budget: int = 4000, width: int | None = None,
     # twice on the Bench tab (2026-12-04), and a slow answer is worth more than a
     # red check that only says "Page.goto".
     page.goto(url, wait_until="domcontentloaded", timeout=60000)
+    if wait_for:
+        try:
+            page.wait_for_function(wait_for, timeout=20000)
+        except Exception:                          # noqa: BLE001 - the read says why
+            pass
     # Let the page settle.  A probe script or a preview fetch finishes after the
     # document is ready, and chrome's virtual time used to advance those timers for
     # us; a real page needs the wall clock.  ``budget`` above the default is how a

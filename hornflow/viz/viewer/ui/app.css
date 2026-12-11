@@ -50,6 +50,10 @@
   --sec-3: #C792EA;
   --sec-4: #F2A33A;
   --sec-5: #E5849A;
+  /* the frames at the joints, and the mouth frame, in the same set (mockup 11):
+     tan joints, a lighter and thicker mouth frame */
+  --sec-frame: #D9C7A3;
+  --sec-mouth: #F2E3C0;
   --accent-band: rgba(242, 163, 58, .18);
   --code-bg: #101216;
   --focus-border: #3F6F9B;
@@ -484,8 +488,11 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 }
 .bend-sep { width: 1px; height: 28px; background: var(--border); margin: 0 6px; }
 /* The editor is a mode on the Viewer tab: the panel sits beside the 3-D view
- * (mockup 02), and the old right-hand panel steps aside while it is open. */
+ * (mockup 02), and the old right-hand panel steps aside while it is open.  With
+ * it closed the aside is the panel again, and the bend panel goes with the mode
+ * the colours card does not need (mockup 11, HORN-221). */
 #wrap.bend-open #panel { display: none; }
+#wrap:not(.bend-open) .bend-panel { display: none; }
 .bend-panel {
   width: 380px; box-sizing: border-box; padding: 14px 16px;
   border-left: 1px solid var(--border); background: var(--panel);
@@ -551,6 +558,32 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   display: inline-block; width: 11px; height: 11px; margin-right: 6px;
   border-radius: 2px; vertical-align: middle; background: var(--muted);
 }
+/* ---- the skeleton horn's colours (mockup 11, HORN-221) ------------------- */
+/* One swatch class per legend key, each reading the token the 3-D scene's glTF
+   carries, so a swatch cannot drift from its part. */
+.swatch-throat { background: var(--sec-throat); }
+.swatch-sec-1 { background: var(--sec-1); }
+.swatch-sec-2 { background: var(--sec-2); }
+.swatch-sec-3 { background: var(--sec-3); }
+.swatch-sec-4 { background: var(--sec-4); }
+.swatch-sec-5 { background: var(--sec-5); }
+.swatch-frames { background: var(--sec-frame); }
+.swatch-mouth { background: var(--sec-mouth); }
+.colours { border: 1px solid var(--border); border-radius: var(--radius-card);
+           background: var(--panel-2); padding: 10px 12px; margin: 8px 0; }
+.colours h2 { margin: 0 0 2px; font-family: "Space Grotesk", sans-serif;
+              font-size: 15px; }
+.colours .colours-row { display: grid; grid-template-columns: 18px minmax(0, 1fr);
+                        column-gap: 8px; row-gap: 1px; margin: 7px 0;
+                        font-size: 13px; }
+.colours .colours-row .swatch { width: 18px; height: 18px; border-radius: 4px;
+                                margin-right: 0; grid-row: 1 / span 2; }
+.colours .colours-row .detail { grid-column: 2; font-size: 12px;
+                                font-variant-numeric: tabular-nums; }
+.colours .colours-toggle { display: flex; align-items: center; gap: 8px;
+                           margin: 7px 0; font-size: 13px; }
+.colours .colours-toggle input { width: 16px; height: 16px; accent-color: var(--accent); }
+.colours hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0 4px; }
 .dim { color: var(--muted); }
 .dim.intro { margin-top: 8px; }
 /* ---- the 2-D side view of the path (mockup 02, tasks 0.5 and HORN-188) --- */

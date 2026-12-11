@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 UI = ROOT / "hornflow" / "viz" / "viewer" / "ui"
 NEW_SCRIPTS = [UI / "charts.js", UI / "build.js", UI / "sound.js",
-               UI / "bench.js", UI / "diary.js"]
+               UI / "bench.js", UI / "diary.js", UI / "colours.js"]
 
 # What "computing physics in the browser" looks like in this codebase.
 FORBIDDEN = [r"Math\.sqrt", r"Math\.pow", r"Math\.log\(", r"\*\s*1\.414",

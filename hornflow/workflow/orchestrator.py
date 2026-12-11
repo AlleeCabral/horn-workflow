@@ -809,10 +809,12 @@ class Pipeline:
             design_id = ((self.state.validation or {}).get("design") or {}).get("fold_id")
             shown = next((c for c in self.fold_candidates if c.fold_id == design_id),
                          None) or self.chosen_fold
+            skeleton = (self.state.extra.get("portable") or {}).get("skeleton")
             self.viz_files = viz_export.write_viewer(
                 shown, self.deliverables / "viewer",
                 title=f"{self.params.project} - {shown.family}",
                 field=self.state.validation.get("field"),
+                skeleton=skeleton,
                 app_view=view)
             app_view_mod.emit_view(view, self.deliverables / "viewer" / "app_view.json")
             self.state.visualization_artifacts = [

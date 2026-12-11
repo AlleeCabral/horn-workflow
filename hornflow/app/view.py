@@ -188,7 +188,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         # The design the whole app shows, in the model's words (ADR-0019); the
         # header prints it and every tab reads this one record.
         "design": design,
-        "viewer": viewer_view(project.get("name", ""), design_words),
+        "viewer": viewer_view(s, project.get("name", ""), design_words),
         "brief": brief if brief is not None else brief_in,
     }
 
