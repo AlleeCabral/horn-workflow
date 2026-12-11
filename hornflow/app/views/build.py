@@ -157,6 +157,102 @@ def _tables(state: dict) -> dict:
     return tables
 
 
+# One row per number a design owns, with the direction that number wants.  A metric
+# whose direction is a choice (a bigger mouth, a longer path) carries no direction, so
+# its row names no better side: the owner picks (HORN-230).
+COMPARISON_METRICS = (
+    ("spl_mean_db", "Mean level", "dB", 1, "higher", "ONE_DIMENSIONAL_SIMULATION"),
+    ("spl_variation_db", "Variation in the band", "dB", 1, "lower",
+     "ONE_DIMENSIONAL_SIMULATION"),
+    ("mass_kg", "Estimated mass", "kg", 1, "lower", "ANALYTICAL_ESTIMATE"),
+    ("panel_count", "Panels to cut", "panels", 0, "lower", "ANALYTICAL_ESTIMATE"),
+    ("outside_mm", "Outside size", "mm", 0, "lower", "ANALYTICAL_ESTIMATE"),
+    ("area_law_percent", "Area law error", "%", 2, "lower", "ANALYTICAL_ESTIMATE"),
+    ("mouth_area_m2", "Mouth area", "m2", 2, None, "ANALYTICAL_ESTIMATE"),
+    ("path_length_m", "Path length", "m", 2, None, "ANALYTICAL_ESTIMATE"),
+)
+
+
+def design_values(state: dict) -> dict:
+    """The comparison's numbers from one run's state, as stored, never recomputed.
+
+    The design is the run's own record (ADR-0019): its fold candidate carries the mass,
+    the panels and the box, and the portable block carries the mouth the run was built
+    for.  A run stored before one of those blocks existed has no value, not a zero.
+    """
+    from ..bend import design_fold
+
+    best = (state.get("final_recommendations") or {}).get("best_overall") or {}
+    fold = design_fold(state)
+    packaging = fold.get("packaging") or {}
+    dims = [float(value) for value in
+            (packaging.get("bbox_w_m"), packaging.get("bbox_h_m"),
+             packaging.get("bbox_d_m")) if value]
+    mouth = (((state.get("portable") or {}).get("mouth_decision") or {}).get("select")
+             or {})
+    area_law = (fold.get("area_report") or {}).get("rms")
+    return {
+        "spl_mean_db": best.get("spl_mean_db"),
+        "spl_variation_db": best.get("spl_variation_db"),
+        "mass_kg": packaging.get("mass_kg"),
+        "panel_count": packaging.get("unique_panel_count"),
+        "outside_mm": int(round(max(dims) * 1e3)) if dims else None,
+        "area_law_percent": None if area_law is None else float(area_law) * 100.0,
+        "mouth_area_m2": mouth.get("default_area_m2"),
+        "path_length_m": fold.get("centreline_length_m"),
+    }
+
+
+def comparison(a_state: dict, b_state: dict) -> list:
+    """One row per metric both runs carry: both values, the signed delta, the better side.
+
+    A metric only one run carries is left out rather than filled with a zero, and the
+    level row prints the drive and the distance it was taken at: two levels at two
+    drives are shown, never ranked (the app's level rule).
+    """
+    from ...domain.evidence import known_label, short_label
+
+    values_a, values_b = design_values(a_state), design_values(b_state)
+    level_a, level_b = _level_text(a_state), _level_text(b_state)
+    rows = []
+    for key, label, unit, digits, direction, evidence in COMPARISON_METRICS:
+        left, right = values_a.get(key), values_b.get(key)
+        if left is None or right is None:
+            continue
+        left, right = float(left), float(right)
+        note = None
+        if key == "spl_mean_db":
+            note = level_a if level_a == level_b else (
+                f"taken {level_a} and {level_b}: the levels are shown, not ranked")
+            if level_a != level_b:
+                direction = None
+        rows.append({"key": key, "label": label, "unit": unit, "digits": digits,
+                     "a": left, "b": right, "delta": right - left,
+                     "better": _better(left, right, direction), "note": note,
+                     "evidence": known_label(evidence),
+                     "badge": short_label(evidence)})
+    return rows
+
+
+def _better(a: float, b: float, direction) -> str | None:
+    """Which side the number wants, or None when the two are equal or it wants neither."""
+    if direction is None or a == b:
+        return None
+    if direction == "lower":
+        return "a" if a < b else "b"
+    return "a" if a > b else "b"
+
+
+def _level_text(state: dict) -> str:
+    """The drive and the distance a run's level was taken at, in words."""
+    runs = state.get("simulation_runs") or []
+    volts = (runs[0] or {}).get("drive_voltage_v") if runs else None
+    analysis = (state.get("validation") or {}).get("excursion") or {}
+    distance = float(analysis.get("observation_distance_m") or 1.0)
+    level = "the simulation level" if volts is None else f"{float(volts):g} V"
+    return f"at {level}, {distance:g} m"
+
+
 def _portable_for_view(portable, state) -> dict:
     """The portable block with the fields a run made earlier can still fill (T4).
 
