@@ -178,9 +178,9 @@ def _joint_detail(params, design, positions, result, corners) -> dict:
             report = None
         sealed = report is not None and not mouth
         if mouth:
-            smaller, bigger = "S5 tile end", "no lap: the strap only holds the corners"
+            smaller, bigger = "S5 tile end", "strap only, no seal"
         elif index == 1:
-            smaller = "the throat's printed collar"
+            smaller = "printed collar"
             bigger = f"S1 tile laps {LAP_MM:.0f} mm"
         else:
             smaller = f"S{index} tile end"

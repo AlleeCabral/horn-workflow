@@ -969,6 +969,7 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 }
 .joint-main { flex: 1 1 auto; min-width: 0; padding: 18px 22px;
               display: flex; flex-direction: column; gap: 14px; }
+.joint-aside .joint-table th, .joint-aside .joint-table td { padding: 5px 3px; }
 .joint-aside {
   flex: 0 0 420px; width: 420px; box-sizing: border-box;
   background: var(--panel-2); border-left: 1px solid var(--border);
@@ -985,25 +986,31 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 .joint-table th, .joint-table td { padding: 5px 2px; }
 .joint-picked { color: var(--sec-3); }
 .joint-svg { width: 100%; height: auto; display: block; }
-.joint-label { fill: var(--text-soft); font-family: "Inter", sans-serif; }
-.joint-label.ok { fill: var(--ok); }
-.joint-label.far { fill: var(--sec-3); }
-.joint-label.cord { fill: var(--model); }
-.joint-label.insert { fill: var(--accent); }
-.joint-label.note { fill: var(--muted); font-size: 12px; }
-.joint-bar { fill: var(--sec-frame); stroke: var(--ghost); }
-.joint-bar-far { fill: var(--sec-frame); opacity: .85; }
-.joint-tile { fill: var(--ok); fill-opacity: .45; stroke: var(--ok); }
-.joint-tile-b { fill: var(--sec-3); stroke: var(--sec-3); }
-.joint-groove { fill: var(--bg); stroke: var(--text); stroke-width: .8; }
-.joint-cord { fill: var(--bg); stroke: var(--model); stroke-width: 1.5; }
-.joint-latch { fill: var(--ghost); stroke: var(--text-soft); }
-.joint-strap { fill: var(--muted); }
-.joint-insert { fill: var(--accent); fill-opacity: .85; }
+/* drawing 14 B: every label 15 px, the parts in the target's own tones (HORN-223) */
+.joint-label { fill: var(--text); font: 15px "Inter", sans-serif; }
+.joint-label.note { fill: var(--muted); }
+.joint-label.tile-a { fill: var(--ok); }
+.joint-label.tile-b { fill: var(--sec-3); }
+.joint-label.stiff { fill: var(--sec-strap); }
+.joint-label.foam { fill: var(--model); }
+.joint-label.caul { fill: var(--accent); }
+.joint-label.strap { fill: var(--text); }
+.joint-tile { fill: var(--ok); fill-opacity: .45; stroke: var(--ok); stroke-width: 2; }
+.joint-tile-b { fill: var(--sec-3); fill-opacity: .55; stroke: var(--sec-3); }
+.joint-stiff { fill: var(--sec-strap); stroke: var(--sec-strap); }
+.joint-foam { fill: var(--model); stroke: var(--model); }
+.joint-caul { fill: var(--accent); stroke: var(--accent); }
+.joint-strap { fill: var(--text); stroke: var(--text); }
+.joint-leader { stroke: var(--muted); stroke-width: 1; }
+.joint-head { display: flex; align-items: center; justify-content: space-between;
+              gap: 12px; }
+.joint-picker { background: var(--code-bg); color: var(--text); border: 1px solid var(--border);
+                border-radius: var(--radius-control); height: 32px; padding: 0 8px;
+                font: inherit; }
+.joint-table { font-size: 13px; }
+.joint-table th, .joint-table td { padding: 5px 4px; }
+.joint-table .joint-name { font-size: 13px; }
 .joint-table td { white-space: nowrap; }
-.joint-table .joint-name { font-size: 11px; }
-.joint-gap { white-space: normal; }
-.joint-table .joint-evidence { display: block; white-space: nowrap; font-size: 9px;
-                               padding: 0; margin-top: 2px; border: 0;
-                               color: var(--muted); }
-.joint-table .joint-gap { width: 34%; }
+.joint-table .joint-evidence { display: block; margin-top: 2px; }
+.joint-picked { color: var(--sec-3); }
+.term-warn { color: var(--accent); }
