@@ -58,8 +58,13 @@ def test_developed_area_equals_the_wall_area():
 def test_rectangular_mouth_gives_two_sheet_shapes():
     flat = pieces.mouth_pieces(MASTER, SPLIT, "flat-sheets")
 
-    assert [piece.name for piece in flat] == ["top", "bottom", "left", "right"]
-    by = {piece.name: piece for piece in flat}
+    # every piece is named by its section and its ring, the mouth being one
+    # section cut into rings (HORN-227)
+    assert [piece.label for piece in flat] == ["top", "bottom", "left", "right"]
+    assert [piece.name for piece in flat] == [
+        pieces.part_name(pieces.MOUTH_SECTION, ring, side)
+        for ring, side in enumerate(["top", "bottom", "left", "right"], start=1)]
+    by = {piece.label: piece for piece in flat}
     assert by["top"].patterns[0].outline_mm == by["bottom"].patterns[0].outline_mm
     assert by["left"].patterns[0].outline_mm == by["right"].patterns[0].outline_mm
     assert by["top"].area_m2 != pytest.approx(by["left"].area_m2)
@@ -68,9 +73,11 @@ def test_rectangular_mouth_gives_two_sheet_shapes():
 def test_ls_are_two_mirror_pairs_on_a_rectangle():
     ls = pieces.mouth_pieces(MASTER, SPLIT, "ls")
 
-    assert [piece.name for piece in ls] == ["ne", "nw", "sw", "se"]
+    assert [piece.label for piece in ls] == ["ne", "nw", "sw", "se"]
+    assert [piece.ring for piece in ls] == [1, 2, 3, 4]
+    assert all(piece.section == pieces.MOUTH_SECTION for piece in ls)
     assert all(len(piece.patterns) == 2 for piece in ls)
-    by = {piece.name: piece for piece in ls}
+    by = {piece.label: piece for piece in ls}
     assert by["ne"].quadrant == (1, 1)
     assert by["nw"].quadrant == (-1, 1)
     assert by["sw"].quadrant == (-1, -1)

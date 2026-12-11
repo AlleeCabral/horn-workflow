@@ -17,8 +17,9 @@ from .build_section import build_rect
 from .transformer import PANEL_DENSITY
 
 CORNERS_NOTE = "corners sharp, area law identical to the master"
-PIECE_COLUMNS = ("name", "variant", "area_m2", "sheet_thickness_mm",
-                 "sheet_mass_kg", "bbox_width_mm", "bbox_height_mm", "note")
+PIECE_COLUMNS = ("name", "section", "ring", "label", "file", "variant", "area_m2",
+                 "sheet_thickness_mm", "sheet_mass_kg", "bbox_width_mm",
+                 "bbox_height_mm", "note")
 MOUTH_COLUMNS = ("area_m2", "width_m", "height_m", "flare_fc_hz",
                  "spl_60_hz", "spl_65_hz", "spl_80_hz", "spl_100_hz",
                  "spl_150_hz", "mean_db_60_200", "mean_db_60_70",
@@ -44,6 +45,10 @@ def piece_rows(master, split: float, variant: str, thickness_mm: float,
         area = float(part.area_m2)
         rows.append({
             "name": part.name,
+            "section": part.section,
+            "ring": part.ring,
+            "label": part.label,
+            "file": part.file,
             "variant": variant,
             "area_m2": round(area, 4),
             "sheet_thickness_mm": float(thickness_mm),
@@ -130,6 +135,11 @@ def _side(master, split) -> dict:
     for index in range(len(sections) - 1):
         first, second = sections[index], sections[index + 1]
         rings.append({"index": index + 1,
+                      "section": index + 1,
+                      "ring": 1,
+                      "label": "throat ring",
+                      "name": pieces.part_name(index + 1, 1, "throat ring"),
+                      "file": pieces.file_stem(index + 1, 1, "throat ring"),
                       "s_mm": [round(float(first.s) * 1e3, 1),
                                round(float(second.s) * 1e3, 1)],
                       "width_mm": round(max(float(first.width), float(second.width)) * 1e3, 0),
@@ -157,7 +167,9 @@ def _cut_sheets(master, split, thickness, material) -> list:
                 moved = [(x, y - low) for x, y in moved]
                 outlines.append(_thin(moved))
                 offset = max(point[1] for point in moved if point[0] == moved[0][0])                     if False else max(y for _x, y in moved)
-            parts.append({"name": part.name, "outlines": outlines,
+            parts.append({"name": part.name, "section": part.section,
+                          "ring": part.ring, "label": part.label,
+                          "file": part.file, "outlines": outlines,
                           "bbox_mm": [round(float(v), 0) for v in part.bbox_mm],
                           "area_m2": round(float(part.area_m2), 2),
                           "mass_kg": round(float(part.area_m2) * float(thickness)
@@ -173,18 +185,20 @@ def _build(master, split, params, thickness, material) -> dict:
     side = _side(master, split)
     sheets = _cut_sheets(master, split, thickness, material)
     ls = next((row for row in sheets if row["variant"] == "ls"), sheets[0])
-    masses = [part["mass_kg"] for part in ls["parts"]]
-    widest = max((max(ring["width_mm"], ring["height_mm"]) for ring in side["rings"]),
-                 default=0.0)
-    parts = [
-        {"name": "Throat rings", "count": len(side["rings"]),
-         "size": "up to %.0f x %.0f mm" % (widest, widest), "mass": "not weighed yet",
-         "note": "printed plastic mass is not estimated"},
-        {"name": ls["label"], "count": len(ls["parts"]),
-         "size": "%g x %g mm" % tuple(ls["parts"][0]["bbox_mm"]) if ls["parts"] else "n/a",
-         "mass": "%.1f kg" % sum(masses),
-         "note": "estimate, %s" % item_material(ls)},
-    ]
+    # One row per part: a builder places a ring or a piece by its section and its
+    # ring, so neither is folded into a count (HORN-227).
+    parts = [{"name": ring["name"], "section": ring["section"], "ring": ring["ring"],
+              "label": ring["label"], "count": 1,
+              "size": "%g x %g mm" % (ring["width_mm"], ring["height_mm"]),
+              "mass": "not weighed yet",
+              "note": "printed plastic mass is not estimated"}
+             for ring in side["rings"]]
+    parts += [{"name": part["name"], "section": part["section"], "ring": part["ring"],
+               "label": part["label"], "count": 1,
+               "size": "%g x %g mm" % tuple(part["bbox_mm"]),
+               "mass": "%.1f kg" % part["mass_kg"],
+               "note": "estimate, %s" % item_material(ls)}
+              for part in ls["parts"]]
     # One L is two flats joined at a bend.  The DXF lays the two flats side by
     # side, each measuring its own box, so the part's extents are the size
     # pieces.csv names while a drawing of one flat reads smaller; Build says what
@@ -229,13 +243,13 @@ def _build(master, split, params, thickness, material) -> dict:
     for row in sheets:
         downloads.append({
             "variant": row["variant"], "label": row["label"],
-            "files": [{"name": part["name"] + ".dxf",
-                       "href": "/portable/%s/%s.dxf" % (row["variant"], part["name"])}
+            "files": [{"name": part["file"] + ".dxf",
+                       "href": "/portable/%s/%s.dxf" % (row["variant"], part["file"])}
                       for part in row["parts"]]})
     throat = {"count": len(side["rings"]),
-              "files": [{"name": "throat_%d.stl" % (index + 1),
-                         "href": "/portable/throat/throat_%d.stl" % (index + 1)}
-                        for index in range(len(side["rings"]))]}
+              "files": [{"name": ring["file"] + ".stl",
+                         "href": "/portable/throat/%s.stl" % ring["file"]}
+                        for ring in side["rings"]]}
     return {"side": side, "cut_sheets": sheets, "parts": parts, "checks": checks,
             "l_size_note": l_size_note,
             "downloads": {"sheets": downloads, "throat": throat,
@@ -475,10 +489,10 @@ def write_run_folder(out_dir, params, master, wall_mm: float = 18.0) -> dict:
                 points = np.asarray(pattern.outline_mm, dtype=float)
                 points = points - points.min(axis=0)
                 points = points + np.array([0.0, offset_mm])
-                polylines.append((f"{part.name}-{index + 1}", points))
+                polylines.append((f"{part.file}-{index + 1}", points))
                 offset_mm = float(points[:, 1].max())
-            exporters.write_dxf(polylines, folder / f"{part.name}.dxf",
-                                layer=part.name)
+            exporters.write_dxf(polylines, folder / f"{part.file}.dxf",
+                                layer=part.file)
         rows += piece_rows(master, split, variant, thickness, material)
     _write_csv(root / "pieces.csv", PIECE_COLUMNS, rows)
     _write_csv(root / "mouth_options.csv", MOUTH_COLUMNS,
@@ -490,19 +504,18 @@ def write_run_folder(out_dir, params, master, wall_mm: float = 18.0) -> dict:
     for index in range(len(sections) - 1):
         candidate = _throat_candidate(sections[index], sections[index + 1])
         mesh = meshbuild.shell_mesh(candidate, wall_mm=wall_mm, k=4)
-        exporters.write_stl(mesh, throat / f"throat_{index + 1}.stl",
-                            f"throat_{index + 1}")
+        stem = pieces.file_stem(index + 1, 1, "throat ring")
+        exporters.write_stl(mesh, throat / f"{stem}.stl", stem)
 
     width, height = build_rect(master, split)
     return {
         "dir": "portable",
         "pieces_csv": "portable/pieces.csv",
         "mouth_options_csv": "portable/mouth_options.csv",
-        "dxf": [f"portable/{variant}/{name}.dxf"
+        "dxf": [f"portable/{variant}/{piece.file}.dxf"
                 for variant in ("ls", "flat-sheets")
-                for name in (("ne", "nw", "sw", "se") if variant == "ls"
-                             else ("top", "bottom", "left", "right"))],
-        "stl": [f"portable/throat/throat_{index + 1}.stl"
+                for piece in pieces.mouth_pieces(master, split, variant)],
+        "stl": [f"portable/throat/{pieces.file_stem(index + 1, 1, 'throat ring')}.stl"
                 for index in range(len(sections) - 1)],
         "split_mm": round(split * 1e3, 1),
         "mouth_mm": [round(float(width) * 1e3, 1), round(float(height) * 1e3, 1)],

@@ -9,6 +9,23 @@ from . import build_section, develop
 
 VARIANTS = ("ls", "flat-sheets")
 THROAT_SECTIONS = 10           # the roadmap's default station count
+# The mouth starts on the last throat section's station, so it is the section
+# after the printed rings: the rings are sections 1 to 9, the mouth is 10.
+MOUTH_SECTION = THROAT_SECTIONS
+
+
+def part_name(section: int, ring: int, label: str) -> str:
+    """A part's name: its section, its ring, then its own word (HORN-227).
+
+    A part on the bench is placed by these two numbers, so they lead the name and
+    every part sorts by where it goes.
+    """
+    return "S%02d R%d %s" % (int(section), int(ring), str(label))
+
+
+def file_stem(section: int, ring: int, label: str) -> str:
+    """The same name for a file: the two numbers, no spaces in a path."""
+    return "S%02d-R%d-%s" % (int(section), int(ring), str(label).replace(" ", "-"))
 
 
 @dataclass
@@ -16,12 +33,20 @@ class Piece:
     """One cut piece: its flat patterns, bounding box and sheet area."""
 
     name: str
+    section: int
+    ring: int
+    label: str
     patterns: list
     bbox_mm: list
     area_m2: float
     nest_group: str
     quadrant: tuple | None = None
     seams: list = field(default_factory=list)
+
+    @property
+    def file(self) -> str:
+        """The file name this part is saved under, its section and ring in it."""
+        return file_stem(self.section, self.ring, self.label)
 
 
 def _bbox(pattern) -> list:
@@ -49,9 +74,11 @@ def mouth_pieces(master, split_m: float, variant: str) -> list:
              for side in build_section.SIDES}
     if variant == "flat-sheets":
         out = []
-        for side in build_section.SIDES:
+        for ring, side in enumerate(build_section.SIDES, start=1):
             pattern = develop.develop(walls[side])
-            out.append(Piece(name=side, patterns=[pattern], bbox_mm=_bbox(pattern),
+            out.append(Piece(name=part_name(MOUTH_SECTION, ring, side),
+                             section=MOUTH_SECTION, ring=ring, label=side,
+                             patterns=[pattern], bbox_mm=_bbox(pattern),
                              area_m2=pattern.area_m2, nest_group="wall"))
         return out
 
@@ -61,12 +88,14 @@ def mouth_pieces(master, split_m: float, variant: str) -> list:
               ("sw", "bottom", -1, "left", -1),
               ("se", "bottom", 1, "right", -1))
     out = []
-    for name, horizontal, h_sign, vertical, v_sign in combos:
+    for ring, (name, horizontal, h_sign, vertical, v_sign) in enumerate(combos, start=1):
         first = develop.develop(walls[horizontal].half(h_sign))
         second = develop.develop(walls[vertical].half(v_sign))
         bbox = [max(_bbox(first)[0], _bbox(second)[0]),
                 _bbox(first)[1] + _bbox(second)[1]]
-        out.append(Piece(name=name, patterns=[first, second], bbox_mm=bbox,
+        out.append(Piece(name=part_name(MOUTH_SECTION, ring, name),
+                         section=MOUTH_SECTION, ring=ring, label=name,
+                         patterns=[first, second], bbox_mm=bbox,
                          area_m2=first.area_m2 + second.area_m2,
                          nest_group="quarter", quadrant=(h_sign, v_sign),
                          seams=["x=0", "y=0"]))
