@@ -300,11 +300,15 @@ def test_build_shows_the_side_view_the_skeleton_its_joint_and_the_files(
 
     dom = _dom(_render(view), tab="build")
 
-    # the side view: rings, the joint, the mouth and the length
-    assert "side view, to scale" in dom
-    assert "9 printed rings" in dom
-    assert "joint, rings to sheets: not designed" in dom
+    # the skeleton's own side view, inside its card: the printed throat, the sections
+    assert 'data-skeleton-side="view"' in dom
+    assert "Side view, drawn from this run" in dom
+    assert "Printed throat to 0.29 m" in dom
     assert "1599 x 1000 mm mouth" in dom
+    # the old portable side drawing is not this design: nine printed rings and a
+    # joint that was never designed must not appear beside the skeleton (round 3)
+    assert "9 printed rings" not in dom
+    assert "joint, rings to sheets: not designed" not in dom
     # the skeleton: its parts, its joint B and its own checks
     assert 'data-skeleton="card"' in dom
     for column in ("Section", "Ring", "Part", "Size (mm)", "Mass", "First mode"):
@@ -399,9 +403,14 @@ _SIDE_PROBE = """(function () {
 
 
 def test_the_build_side_view_keeps_its_own_height_at_every_width():
-    """About 420 px tall at 1440 and at 1920: it does not scale with width."""
+    """About 420 px tall at 1440 and at 1920: it does not scale with width.
+
+    The portable side drawing is what a run without a skeleton block still shows;
+    a skeleton design draws its own view inside the skeleton card (round 3).
+    """
     _skip_without_browser()
     block = report.portable_block(PARAMS, MASTER)
+    block.pop("skeleton", None)
     state = json.loads(FIXTURE.read_text(encoding="utf-8"))
     state["portable"] = block
     view = V.build_view(state, now=FIXED_NOW)

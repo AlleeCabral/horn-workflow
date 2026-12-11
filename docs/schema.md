@@ -60,6 +60,10 @@ as the model made it (`hornflow/manufacturing/skeleton.py`):
   `mass_kg` and the `joint_m` the section closes at;
 - `cut_sheets`, one tab per kind of part (`tiles`, `frames`, `printed`) with the
   flat `outlines` of every part on it, so no two tabs draw the same shapes;
+- `side`, the skeleton horn from the side: `length_mm`, `printed_to_mm`, `joints_mm`,
+  one `sections` row per piece (the printed throat and S1 to S5) with its span in
+  millimetres and its own closed `outline`, and the mouth's width and height. Build
+  draws this instead of the portable side drawing, which is the L build's;
 - `mouth`, `mass_kg`, `checks` and `notes`.
 
 Build renders that block as it stands and derives nothing from it: the section and

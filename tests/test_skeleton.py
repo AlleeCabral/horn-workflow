@@ -122,6 +122,27 @@ def test_the_sections_are_the_printed_throat_five_plywood_sections_and_the_mouth
         assert row["pieces"] > 0 and row["mass_kg"] > 0
 
 
+def test_the_side_view_is_the_skeleton_horn_not_the_old_printed_rings(block):
+    """The side drawing is this design: the printed throat, then the five sections."""
+    side = block["side"]
+
+    assert side["length_mm"] == 1499.0
+    assert side["printed_to_mm"] == 290.0
+    assert [row["label"] for row in side["sections"]] == [
+        "Throat", "S1", "S2", "S3", "S4", "S5"]
+    assert [row["kind"] for row in side["sections"]] == ["printed"] + ["plywood"] * 5
+    for row in side["sections"]:
+        assert row["to_mm"] > row["from_mm"], row
+        points = row["outline"]
+        assert len(points) == 2 * (skeleton.SIDE_SAMPLES + 1), row["label"]
+        assert max(point[1] for point in points) > 0 > min(point[1] for point in points)
+    # the sections tile the horn from the throat to the mouth without a gap
+    assert side["sections"][0]["from_mm"] == 0.0
+    for before, after in zip(side["sections"], side["sections"][1:]):
+        assert before["to_mm"] == after["from_mm"]
+    assert side["sections"][-1]["to_mm"] == side["length_mm"]
+
+
 def test_no_cut_sheet_tab_draws_the_same_shapes_as_another(block):
     """A tab whose drawings another tab already shows is a tab that does nothing."""
     import json

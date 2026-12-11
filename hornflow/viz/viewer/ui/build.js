@@ -39,12 +39,12 @@
   // The mouth decision (T3a, HORN-184): one column per size, every number with the
   // label the model gave it, the three 3-D curves and their 1-D ground curves, and
   // one button.  The page ranks nothing; the owner reads and picks.
-  function mouthDecisionCard(view, mount) {
+  function mouthDecisionCard(view) {
     var d = ((view || {}).tables || {}).portable || {};
     d = d.mouth_decision;
     if (!d) { return null; }
     var box = card(d.title, 'the owner decides: nothing here is ranked or suggested');
-    var chosen = d.select ? d.select.default_area_m2 : null;
+    var chosen = pickedArea(d);
 
     function paintSelection() {
       var cells = box.querySelectorAll('[data-area]');
@@ -68,6 +68,7 @@
                              text: column.label });
       b.addEventListener('click', function () {
         chosen = column.area_m2;
+        pickedSize = chosen;
         paintSelection();
       });
       seg.appendChild(b);
@@ -115,6 +116,11 @@
       });
     }
 
+    // The selected size and the model's confirmation sit on the button's own row, so
+    // a person reads the answer where they clicked (round 3).
+    var notice = el('span', { class: 'note ok', 'data-started': 'notice',
+                              text: startedNotice || '' });
+    var problem = el('span', { class: 'note bad', 'data-start-error': 'true' });
     var actions = el('div', { class: 'mouth-actions' }, [
       el('span', { class: 'note muted', 'data-chosen-label': 'true' }),
       (function () {
@@ -124,26 +130,28 @@
           var runId = (view.run || {}).run_id;
           if (!runId || view.host !== 'local' || !d.select) { return; }
           b.disabled = true;
+          problem.textContent = '';
           window.HornflowDom.post(d.select.action, {
             run_id: runId, overrides: {}, mouth_area_m2: chosen
           }).then(function (out) {
-            // The sentence is the model's; the page prints it as it stands and
+            // The sentence is the model's; the page prints it beside the button and
             // moves to the design that was just started (HORN-237).
             startedNotice = (out && out.notice && out.notice.text) || null;
+            notice.textContent = startedNotice || '';
             return fetch('/api/view');
           }).then(function (r) {
             return r.ok ? r.json() : null;
           }).then(function (next) {
             if (next && window.HornflowApplyView) { window.HornflowApplyView(next); }
-            if (window.HornflowTabs) { window.HornflowTabs.activate('diary'); }
           }).catch(function (error) {
             b.disabled = false;
-            mount.appendChild(el('p', { class: 'note bad',
-                                        text: error.message || 'the run did not start' }));
+            problem.textContent = error.message || 'the run did not start';
           });
         });
         return b;
-      }())
+      }()),
+      notice,
+      problem
     ]);
     box.appendChild(actions);
     box.appendChild(el('p', { class: 'note muted',
@@ -182,9 +190,21 @@
 
   // ---------------------------------------------------------------- 05b
   var variant = 'ls';
+  // The size the person picked stays marked on the button row while the page
+  // lives, so a view refresh does not snap it back to the model's default.
+  var pickedSize = null;
   // The model's one sentence about the design this page just started, kept across
-  // the view refresh so the person sees it where they clicked (HORN-237).
+  // the view refresh so the person sees it beside the button (HORN-237).
   var startedNotice = null;
+
+  function pickedArea(d) {
+    var columns = d.columns || [];
+    var kept = columns.filter(function (column) {
+      return String(column.area_m2) === String(pickedSize);
+    })[0];
+    if (kept) { return kept.area_m2; }
+    return d.select ? d.select.default_area_m2 : null;
+  }
 
   function svg(view_box, kids, label) {
     var node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -252,7 +272,75 @@
     return box;
   }
 
-  function cutSheetsCard(build, mount) {
+  // The skeleton horn from the side (HORN-222, round 3): the printed throat, then
+  // the five plywood sections between the frames, at the height the parts are cut.
+  // It sits under the card's title, where the mockup puts it; nothing is computed
+  // here, every point comes from the run's skeleton block.
+  function skeletonSideView(sk) {
+    var side = sk.side;
+    if (!side) { return null; }
+    var box = el('div', { class: 'skeleton-side', 'data-skeleton-side': 'view' }, []);
+    var kids = [];
+    var half = Math.max.apply(null, side.outline.map(function (point) {
+      return Math.abs(point[1]);
+    }));
+    // The drawing's own scale: the duct fills 980 px across and 170 px up, the way
+    // the mockup draws it.  A millimetre is not a pixel here; the shape, the sizes
+    // and the joints are the run's.
+    var span = 980;
+    var rise = 170;
+    var view_width = span + 240;
+    var view_height = 232;
+    function px(point) {
+      return [40 + point[0] * span / side.length_mm,
+              100 - point[1] * rise / (2 * Math.max(1, half))];
+    }
+    // Each section is drawn as itself, in the tone the 3-D viewer gives that piece
+    // (mockup 09 and 11): the printed throat grey, then S1 to S5.
+    (side.sections || []).forEach(function (section) {
+      var points = (section.outline || []).map(px);
+      var d = points.map(function (point, index) {
+        return (index ? 'L' : 'M') + point[0].toFixed(1) + ' ' + point[1].toFixed(1);
+      }).join(' ') + ' Z';
+      var group = shape('g', { class: 'build-sec build-sec-' + section.index,
+                               'data-section': String(section.index) });
+      group.appendChild(shape('path', { d: d }));
+      var label = shape('text', {
+        x: (40 + (section.from_mm + section.to_mm) / 2 * span / side.length_mm).toFixed(1),
+        y: 104, 'text-anchor': 'middle' });
+      label.appendChild(document.createTextNode(section.label));
+      group.appendChild(label);
+      kids.push(group);
+    });
+    (side.joints_mm || []).forEach(function (joint) {
+      var x = 40 + joint * span / side.length_mm;
+      kids.push(shape('line', { x1: x, y1: 8, x2: x, y2: view_height - 40,
+                                class: 'build-joint' }));
+    });
+    kids.push(textAt(40 + side.printed_to_mm / 2 * span / side.length_mm,
+                     view_height - 22, 'Printed throat to ' +
+                     (side.printed_to_mm / 1000).toFixed(2) + ' m',
+                     'build-label', 'middle'));
+    kids.push(textAt(40 + span + 12, 104,
+                     side.mouth.width_mm + ' x ' + side.mouth.height_mm + ' mm mouth',
+                     'build-label', 'start'));
+    [[0, '0.0 m'], [0.5, '0.5 m'], [1.0, '1.0 m'], [1.5, '1.5 m']].forEach(function (tick) {
+      if (tick[0] * 1000 > side.length_mm) { return; }
+      kids.push(textAt(40 + tick[0] * 1000 * span / side.length_mm, view_height - 2,
+                       tick[1], 'build-tick', 'middle'));
+    });
+    box.appendChild(svg('0 0 ' + view_width + ' ' + view_height, kids,
+      'Side view of the skeleton horn: the printed throat to ' +
+      (side.printed_to_mm / 1000).toFixed(2) + ' m, then ' + sk.sections +
+      ' plywood sections to the ' + side.mouth.width_mm + ' by ' +
+      side.mouth.height_mm + ' mm mouth'));
+    box.appendChild(el('p', { class: 'note muted', 'data-skeleton-side': 'note', text:
+      'Side view, drawn from this run: the printed throat in grey, then the five ' +
+      'plywood sections, a frame at every joint.' }));
+    return box;
+  }
+
+  function cutSheetsCard(build) {
     var box = card('Cut sheets');
     var seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Mouth build',
                           'data-cut-sheets': 'head' });
@@ -261,7 +349,10 @@
                                   text: row.label + ', ' + row.parts.length + ' pieces' });
       button.addEventListener('click', function () {
         variant = row.variant;
-        mount.replaceChild(cutSheetsCard(build, mount), box);
+        // The card sits in the See group, so it is replaced in its own parent, not
+        // in the page's main column (round 3: the click did nothing).
+        var fresh = cutSheetsCard(build);
+        box.parentNode.replaceChild(fresh, box);
       });
       seg.appendChild(button);
     });
@@ -401,7 +492,10 @@
         num((sk.mass_kg || {}).printed, 1) + ' kg printed.' }));
     }
     // One row per section, and the parts of a section only when it is opened: 80
-    // rows at once was a wall of numbers (HORN-222, round 2).
+    // rows at once was a wall of numbers (HORN-222, round 2).  The side drawing
+    // sits above them, where the mockup puts it (round 3).
+    var side = skeletonSideView(sk);
+    if (side) { box.appendChild(side); }
     box.appendChild(skeletonSections(sk));
     var joint = sk.joint_b;
     if (joint) {
@@ -452,7 +546,7 @@
         el('span', { class: 'num', text: num(sec.mass_kg, 2) + ' kg' }),
         el('span', { class: 'num muted', text: sec.joint_m === null ? ''
           : 'joint at ' + num(sec.joint_m, 3) + ' m' })]));
-      var table = el('table', { class: 'data', 'data-skeleton': 'parts' }, [
+      var table = el('table', { class: 'data skeleton-parts', 'data-skeleton': 'parts' }, [
         el('tr', {}, [el('th', { class: 'num', text: 'Section' }),
                       el('th', { class: 'num', text: 'Ring' }),
                       el('th', { text: 'Part' }),
@@ -484,7 +578,7 @@
   // drawings, and the open tab says which one it is (HORN-222, round 2).
   var sheetKey = null;
 
-  function skeletonSheetsCard(sk, mount) {
+  function skeletonSheetsCard(sk) {
     var sheets = sk.cut_sheets || [];
     if (!sheets.length) { return null; }
     var chosen = sheets.filter(function (row) { return row.key === sheetKey; })[0]
@@ -498,7 +592,10 @@
                                   text: sheet.label + ', ' + sheet.parts.length + ' pieces' });
       button.addEventListener('click', function () {
         sheetKey = sheet.key;
-        mount.replaceChild(skeletonSheetsCard(sk, mount), box);
+        // The card is one child of the See group, so it is re-rendered in its own
+        // parent: replacing it in the page's main column threw and did nothing.
+        var fresh = skeletonSheetsCard(sk);
+        box.parentNode.replaceChild(fresh, box);
       });
       seg.appendChild(button);
     });
@@ -544,10 +641,6 @@
                                  'data-design': design.kind || '',
                                  text: design.build_note }));
     }
-    if (startedNotice) {
-      main.appendChild(el('p', { class: 'note ok', 'data-started': 'notice',
-                                 text: startedNotice }));
-    }
     if (p.build.older_run) {
       var note = el('div', { class: 'card notice', 'data-older-run': 'note' }, []);
       note.appendChild(el('p', { class: 'note', text: p.build.older_run }));
@@ -568,10 +661,10 @@
     // top line, and the portable L rows and L cut sheets leave the view entirely.
     var sk = ((view || {}).tables || {}).skeleton;
     if (sk) { main.appendChild(skeletonCard(sk, p.build)); }
-    var choose = group('Choose', [mouthDecisionCard(view, pane), mouthCheckCard(p)]);
-    var see = group('See', [p.build.side ? sideCard(p.build) : null,
-                            sk ? skeletonSheetsCard(sk, main)
-                               : (p.build.cut_sheets ? cutSheetsCard(p.build, main) : null)]);
+    var choose = group('Choose', [mouthDecisionCard(view), mouthCheckCard(p)]);
+    var see = group('See', [sk ? null : (p.build.side ? sideCard(p.build) : null),
+                            sk ? skeletonSheetsCard(sk)
+                               : (p.build.cut_sheets ? cutSheetsCard(p.build) : null)]);
     var make = group('Make', [sk ? null : asideCard(p.build), sk ? null : notesCard(p)]);
     if (choose) { main.appendChild(choose); }
     if (see) { main.appendChild(see); }

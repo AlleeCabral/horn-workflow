@@ -25,6 +25,7 @@ import math
 
 PRINTED_TO_M = 0.29          # the printed PETG throat, from the throat to here
 SECTIONS = 5                 # plywood sections from there to the mouth
+SIDE_SAMPLES = 40            # stations the side outline is read at
 THROAT_RINGS = 8             # printed rings the throat is cut into
 THROAT_WALL_MM = 6.0
 TILE_MATERIAL = "birch-ply-9"
@@ -95,6 +96,7 @@ def block(params) -> dict:
         "parts": rows,
         "section_rows": _sections(rows, joints_m),
         "cut_sheets": _cut_sheets(rows),
+        "side": _side(design, joints_m),
         "joint_b": joint_b,
         "mass_kg": {"plywood": round(plywood_kg, 1), "printed": round(printed_kg, 1),
                     "total": round(plywood_kg + printed_kg, 1)},
@@ -284,6 +286,48 @@ def _cut_sheets(rows: list) -> list:
         if drawn:
             out.append({"key": key, "label": label, "note": note, "parts": drawn})
     return out
+
+
+def _side(design, joints_m) -> dict:
+    """The skeleton horn from the side, in millimetres (HORN-222, round 3).
+
+    The old side drawing was the portable L build's: nine printed rings and then
+    the mouth part, which is not this design.  This one is the skeleton's own
+    duct: the printed throat to ``PRINTED_TO_M``, then the five plywood sections
+    between the frames, each at the height the cut list cuts it.
+    """
+    from . import cutlist
+
+    length = float(design.length)
+
+    def between(from_m: float, to_m: float) -> list:
+        """One closed outline from ``from_m`` to ``to_m``: the top, then the bottom."""
+        top, bottom = [], []
+        for index in range(SIDE_SAMPLES + 1):
+            x_m = from_m + (to_m - from_m) * index / SIDE_SAMPLES
+            _width, height = cutlist.section_size_m(design, x_m)
+            top.append([round(x_m * 1e3, 1), round(height * 1e3 / 2.0, 1)])
+            bottom.append([round(x_m * 1e3, 1), round(-height * 1e3 / 2.0, 1)])
+        return top + list(reversed(bottom))
+
+    sections = [{"index": 0, "label": "Throat", "kind": "printed",
+                 "from_mm": 0.0, "to_mm": round(PRINTED_TO_M * 1e3, 1),
+                 "outline": between(0.0, PRINTED_TO_M)}]
+    for index in range(SECTIONS):
+        from_m, to_m = float(joints_m[index]), float(joints_m[index + 1])
+        sections.append({"index": index + 1, "label": f"S{index + 1}",
+                         "kind": "plywood",
+                         "from_mm": round(from_m * 1e3, 1),
+                         "to_mm": round(to_m * 1e3, 1),
+                         "outline": between(from_m, to_m)})
+    width, height = cutlist.section_size_m(design, length)
+    return {"length_mm": round(length * 1e3, 1),
+            "printed_to_mm": round(PRINTED_TO_M * 1e3, 1),
+            "joints_mm": [round(joint * 1e3, 1) for joint in joints_m],
+            "outline": between(0.0, length),
+            "sections": sections,
+            "mouth": {"width_mm": round(width * 1e3, 0),
+                      "height_mm": round(height * 1e3, 0)}}
 
 
 def _checks(rows: list, joint_b: dict) -> list:

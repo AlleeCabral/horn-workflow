@@ -42,6 +42,14 @@
   /* the duct's fill in the Viewer's side drawing (mockup 02): one flat colour,
      because the channel is the union of overlapping cells (HORN-188) */
   --channel: #172630;
+  /* the skeleton's pieces in the 3-D viewer and its side drawing (mockups 09
+     and 11): the printed throat, then the five plywood sections */
+  --sec-throat: #9AA6B2;
+  --sec-1: #4FC3E8;
+  --sec-2: #5BD18B;
+  --sec-3: #C792EA;
+  --sec-4: #F2A33A;
+  --sec-5: #E5849A;
   --accent-band: rgba(242, 163, 58, .18);
   --code-bg: #101216;
   --focus-border: #3F6F9B;
@@ -721,6 +729,17 @@ dialog::backdrop { background: var(--overlay); }
 .build-tick { fill: var(--muted); font: 11px "Inter", sans-serif; }
 .build-sheet { fill: var(--sheet-fill); stroke: var(--accent); stroke-width: 1.5; }
 .build-part { min-width: 0; }
+/* the skeleton's side drawing, inside its own card: the run's shape, the printed
+   throat and S1 to S5 in the six tones the 3-D viewer gives them */
+.skeleton-side { max-width: 1100px; margin: 8px 0 10px; }
+.build-sec path { fill-opacity: .28; stroke-width: 1.5; }
+.build-sec text { stroke: none; font: 600 12px "Inter", sans-serif; }
+.build-sec-throat { fill: var(--sec-throat); stroke: var(--sec-throat); }
+.build-sec-1 { fill: var(--sec-1); stroke: var(--sec-1); }
+.build-sec-2 { fill: var(--sec-2); stroke: var(--sec-2); }
+.build-sec-3 { fill: var(--sec-3); stroke: var(--sec-3); }
+.build-sec-4 { fill: var(--sec-4); stroke: var(--sec-4); }
+.build-sec-5 { fill: var(--sec-5); stroke: var(--sec-5); }
 /* a developed sheet is long and thin: cap the drawing so the card keeps its
    shape and the switch, the parts and the downloads stay on screen. */
 .build-part .build-svg { max-height: 140px; }
@@ -774,7 +793,7 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 .skeleton-section + .skeleton-section { border-top: 1px solid var(--line); }
 .skeleton-section summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto;
   gap: 14px; align-items: baseline; padding: 9px 12px; cursor: pointer; }
-.skeleton-section summary:hover { background: rgba(255, 255, 255, 0.04); }
-.skeleton-section[open] summary { background: rgba(255, 255, 255, 0.05); }
+.skeleton-section summary:hover { background: var(--hover-fill); }
+.skeleton-section[open] summary { background: var(--panel-2); }
 .skeleton-sec-name { font-weight: 600; }
-.skeleton-section table.data { margin: 0 12px 10px; width: calc(100% - 24px); }
+.skeleton-parts { margin: 0 12px 10px; width: calc(100% - 24px); }
