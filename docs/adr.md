@@ -1190,6 +1190,17 @@ request fixed: the case modules imported the physics where they solved, so the b
 job died on `No module named 'numpy'`. No number from that pass is repeated here; this table is
 the second pass, all of it from `main` after the fix.
 
+**The first real `signal-3.8` run (2026-12-11, HORN-229).** The case drives a signal, not a sweep:
+the mouth's and the path's DSP delay are modelled, the case's own group delay is compared with
+Webster's across the band, and the level is judged on D1's model check (3 dB, no lower floor). One
+run, from `main`, and it fails. Nothing is widened to make it pass: the worst error sits at the
+throat resonance, so the row states what it measured and the study belongs to HORN-153.
+
+| case | points | verdict | what it says | source | commit |
+|---|---|---|---|---|---|
+| `signal-3.8` | 24 | fail | worst delay 13.594 ms and worst level 10.63 dB, both at 77.951 Hz, the 82 Hz throat resonance; 18 of the 24 points fail (60 to 124.861 Hz, then 153.943, 162.216 and 170.934 Hz); delay to study in HORN-153 | run 48783941277 | d334239 |
+
+
 ## ADR-0019 - The app shows the design the owner chose: straight, or a saved fold
 
 Accepted 2026-12-10 (owner ruling, HORN-212).
