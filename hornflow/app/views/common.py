@@ -80,7 +80,6 @@ W7_LOCKED_TEXT = ("Unlocks at BEM_COMPARISON_COMPLETED, i.e. after a validated "
 # A run that still says "running" but has written no stage for this long is
 # reported as stalled, not as live progress (HORN-64).
 STALE_AFTER_S = 900
-BEM_DECIDED = ("BEM_VALIDATED", "BEM_REJECTED", "BEM_ACCEPTED_WITH_TOLERANCE")
 
 EXPORT_EXTS = (".vips", ".txt", ".csv", ".dat", ".tsv", ".asc")
 
