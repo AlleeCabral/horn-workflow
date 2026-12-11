@@ -154,7 +154,15 @@ Every fold is still high risk at 200 Hz, so compactness still breaks the tie; wh
 changed is that the two large U folds are refused (inner radius -0.038 m against a
 0.732 m station, and -0.023 m against a 1.000 m station) instead of being called clear.
 
-Applied in: Phase 2 Task 2.4. Re-baselined in: Phase 6, HORN-209.
+Amended again by HORN-226 on 2026-12-11: a bend's turn now includes the detected run's
+last segment, the one its arc length already counted, so a 180 degree U fold measures
+180 degrees instead of 175 and a 90 degree J fold 90 instead of 88. The fold ids move
+with the measured angle (`u_fold-r0.33-175-bd34` reads `u_fold-r0.32-180-97e2` now, and
+the chosen `j_fold-r0.34-88-d03e` is `j_fold-r0.34-90-b9dd`), and the refused U folds
+close by 0.046 m and 0.023 m. The chosen fold's box, mass, panel count and eta_pack do
+not move: the geometry is the same, only the measurement of it.
+
+Applied in: Phase 2 Task 2.4. Re-baselined in: Phase 6, HORN-209, and Phase 8, HORN-226.
 
 ### D4. Folded preference (HORN-34)
 

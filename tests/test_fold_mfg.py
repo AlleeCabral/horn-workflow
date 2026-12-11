@@ -61,9 +61,11 @@ def test_ufold_golden_and_selfintersection_flagged():
     small = [c for c in cands if c.metadata["requested_R_m"] < 0.2]
     assert small and all(not c.valid for c in small)
     # The duct is 0.73 m tall where the 0.33 m bend turns, so measured at the
-    # widest station its inner wall closes by 38 mm; the 0.48 m bend closes by
+    # widest station its inner wall closes by 46 mm; the 0.48 m bend closes by
     # 23 mm against a 1.00 m station.  Both used to pass on the mean height, so
     # the whole U family is refused once the run and the editor share the rule.
+    # The 46 mm is HORN-226's: the turn now includes the run's last segment, so
+    # the same arc measures 180 degrees at radius 0.320 m instead of 175 at 0.328.
     assert all(not c.valid for c in cands)
     assert all(any("self-intersects" in w for w in c.warnings) for c in cands)
     by_radius = {round(float(c.metadata["requested_R_m"]), 1): c for c in cands}
@@ -71,9 +73,9 @@ def test_ufold_golden_and_selfintersection_flagged():
     bend = first.bends[0]
     widest = max(float(s.height) for s in first.sections[bend.i0:bend.i1 + 1])
     assert len(first.bends) == 1
-    assert bend.radius_m == pytest.approx(0.328, abs=0.005)
+    assert bend.radius_m == pytest.approx(0.320, abs=0.005)
     assert widest == pytest.approx(0.732, abs=0.01)
-    assert bend.inner_radius_m == pytest.approx(-0.038, abs=0.005)
+    assert bend.inner_radius_m == pytest.approx(-0.046, abs=0.005)
     assert bend.inner_radius_m == pytest.approx(bend.radius_m - widest / 2.0)
     bend = second.bends[0]
     widest = max(float(s.height) for s in second.sections[bend.i0:bend.i1 + 1])
