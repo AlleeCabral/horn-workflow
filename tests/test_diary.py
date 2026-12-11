@@ -406,6 +406,32 @@ def test_overlay_tolerates_float_noise_but_not_a_real_shift(diary_root, tmp_path
     assert bad["series"] == [] and "grid" in bad["refused"]
 
 
+def test_a_run_still_being_written_is_a_row_and_not_a_crash(diary_root, tmp_path):
+    """A variant run appears the moment its folder does, before its numbers are in."""
+    short, _long = _ids(diary_root)
+    root = tmp_path / "runs"
+    shutil.copytree(Path(diary_root) / short, root / short)
+    fresh = root / "run_20261212T010101+0000_abcdef"
+    fresh.mkdir()
+    raw = json.loads((root / short / "state.json").read_text(encoding="utf-8"))
+    raw["run"]["run_id"] = fresh.name
+    raw["run"]["status"] = "running"
+    raw["simulation_runs"] = []
+    raw["fold_candidates"] = []
+    raw["final_recommendations"] = {}
+    raw["validation"] = {}
+    (fresh / "state.json").write_text(json.dumps(raw), encoding="utf-8")
+
+    rows = diary.timeline(root)
+
+    assert [row["run_id"] for row in rows] == [fresh.name, short]
+    assert rows[0]["status"] == "running"
+    assert rows[0]["label"] == "this design is still running"
+    assert rows[0]["headline"]["spl_mean_db"] is None
+    # the card is the newest finished run, and the run in flight does not hide it
+    assert diary.current_card(root)["run_id"] == short
+
+
 def test_the_comparison_has_both_values_a_delta_and_a_better_side(diary_root):
     """Two designs, one row per metric: the values, the difference, and who is ahead."""
     short, long = _ids(diary_root)

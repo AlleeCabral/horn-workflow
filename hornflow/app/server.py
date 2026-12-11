@@ -184,7 +184,8 @@ class _Handler(BaseHTTPRequestHandler):
         # never leak a traceback to the UI; the server log keeps the detail
         return self._json({"error": {
             "code": "internal",
-            "message": "the server hit an internal error; see the server log"}}, 500)
+            "message": ("Something went wrong in the app. Try again; if it keeps "
+                        "failing, restart the app and open this design once more.")}}, 500)
 
     def _is_loopback(self) -> bool:
         """True when this request came from the machine serving the page."""
