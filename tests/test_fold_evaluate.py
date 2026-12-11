@@ -89,10 +89,10 @@ def test_the_area_law_rms_says_it_is_measured_from_the_mesh():
 
 
 def test_a_clean_fold_reports_a_small_realised_rms():
-    """The JBL U fold keeps its walls on the law to three digits."""
+    """The JBL J fold keeps its walls on the law to three digits."""
     _, master = _master()
-    valid = [c for c in fold.UFold().generate(master, LIMITS) if c.valid]
-    assert valid, "the JBL U fold has no valid candidate at all"
+    valid = [c for c in fold.JFold().generate(master, LIMITS) if c.valid]
+    assert valid, "the JBL J fold has no valid candidate at all"
     for candidate in valid:
         assert candidate.area_law_max_rel <= 1e-3, candidate.warnings
         assert candidate.area_report.rms <= 1e-3, candidate.warnings

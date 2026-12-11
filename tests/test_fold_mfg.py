@@ -54,13 +54,33 @@ def test_jfold_golden():
 
 
 def test_ufold_golden_and_selfintersection_flagged():
+    """Every JBL U fold pinches: the wall sees the widest station (HORN-209)."""
     _, m = _master()
     cands = fold.UFold().generate(m, LIMITS)
     # tiny radius folds must be flagged invalid (inner radius < 0)
     small = [c for c in cands if c.metadata["requested_R_m"] < 0.2]
     assert small and all(not c.valid for c in small)
-    ok = [c for c in cands if c.valid]
-    assert ok and all(len(c.bends) == 1 for c in ok)
+    # The duct is 0.73 m tall where the 0.33 m bend turns, so measured at the
+    # widest station its inner wall closes by 38 mm; the 0.48 m bend closes by
+    # 23 mm against a 1.00 m station.  Both used to pass on the mean height, so
+    # the whole U family is refused once the run and the editor share the rule.
+    assert all(not c.valid for c in cands)
+    assert all(any("self-intersects" in w for w in c.warnings) for c in cands)
+    by_radius = {round(float(c.metadata["requested_R_m"]), 1): c for c in cands}
+    first, second = by_radius[0.3], by_radius[0.5]
+    bend = first.bends[0]
+    widest = max(float(s.height) for s in first.sections[bend.i0:bend.i1 + 1])
+    assert len(first.bends) == 1
+    assert bend.radius_m == pytest.approx(0.328, abs=0.005)
+    assert widest == pytest.approx(0.732, abs=0.01)
+    assert bend.inner_radius_m == pytest.approx(-0.038, abs=0.005)
+    assert bend.inner_radius_m == pytest.approx(bend.radius_m - widest / 2.0)
+    bend = second.bends[0]
+    widest = max(float(s.height) for s in second.sections[bend.i0:bend.i1 + 1])
+    assert bend.radius_m == pytest.approx(0.477, abs=0.005)
+    assert widest == pytest.approx(1.000, abs=0.01)
+    assert bend.inner_radius_m == pytest.approx(-0.023, abs=0.005)
+    assert bend.inner_radius_m == pytest.approx(bend.radius_m - widest / 2.0)
 
 
 def test_deliberate_contraction_is_detected():
@@ -111,7 +131,7 @@ def test_additive_shell_is_watertight():
 
 def test_shell_mesh_edge_manifold():
     _, m = _master()
-    c = [x for x in fold.UFold().generate(m, LIMITS) if x.valid][0]
+    c = [x for x in fold.JFold().generate(m, LIMITS) if x.valid][0]
     mesh = meshbuild.shell_mesh(c, wall_mm=18.0, k=4)
     rep = meshbuild.edge_manifold_report(mesh)
     assert rep["watertight"], rep
