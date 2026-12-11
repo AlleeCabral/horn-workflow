@@ -279,8 +279,15 @@
                                          'data-driver': 'box',
                                          points: pointsOf(scale, model.driver.box) }));
       var corner = model.driver.box[1];
+      // The label sits above the driver's box, not under it: the width dimension
+      // owns the row under the picture, and a narrow drawing puts the two in the
+      // same place.  The JBL J fold is 0.98 m wide in view, and its "driver" landed
+      // on "0.98 m wide in this view" (HORN-209).
+      var top = Math.min.apply(null, model.driver.box.map(function (point) {
+        return scale.Y(point[1]);
+      }));
       svg.appendChild(caption(scale, scale.X(corner[0]),
-                              Math.min(scale.height - 4, scale.Y(corner[1]) + TEXT_PX),
+                              Math.max(TEXT_PX, top - 6),
                               model.driver.label, 'bend-label', 'middle'));
     }
     if (model.mouth) {

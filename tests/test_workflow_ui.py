@@ -1419,18 +1419,27 @@ def test_the_drawn_channel_is_a_band_that_closes_at_the_pinch(tmp_path, pipeline
     the bend radius, and drew a hook the duct does not have.  The band runs along
     the outer wall and back along the inner one, so the fill closes at the pinch and
     the model names the closing (test_fold_live holds that sentence).
+
+    Since HORN-209 the run picks the J fold, which clears its bends, so the pinching
+    path is the U fold the editor previews; the answer is the model's own, not a
+    hand-written one.
     """
     _skip_without_browser()
-    view, dom = _drawing_page(pipeline_run)
-    picture = view["bend"]["side_view"]
+    answer = _preview_answer(pipeline_run)
+    picture = answer["side_view"]
 
     band = picture["channel"]
     assert len(band) == len(picture["outer"]) + len(picture["inner"])
     assert band[:len(picture["outer"])] == picture["outer"]
     assert picture["pinch"] is not None, "the model did not find the pinch"
     assert picture["pinch"]["mm"] > 0, picture["pinch"]
-    # the page draws the band once, with both walls stroked
+    action = ("window.HornflowBend.render(window.HornflowView);"
+              " window.HornflowBend.ask(true);")
+    dom = _dom(_render_with(_local_view(pipeline_run),
+                            _bend_script(action, body=answer), at_end=True),
+               tab="viewer", budget=15000)
     pane = _rendered_pane(dom, "pane-viewer")
+    # the page draws the band once, with both walls stroked
     assert pane.count('class="bend-channel"') == 1
     assert 'fill-rule="evenodd"' in pane
 
