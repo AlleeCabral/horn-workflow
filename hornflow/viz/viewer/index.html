@@ -29,12 +29,16 @@
 <div class="viewer-shell">
 <div class="viewer-toolbar" role="toolbar" aria-label="View tools">
   <button type="button" class="btn" data-view="assembled" aria-pressed="true">Assembled</button>
-  <button type="button" class="btn" data-view="exploded" aria-pressed="false" disabled
-          title="The exploded view is not built yet">Exploded</button>
+  <button type="button" class="btn" data-view="exploded" aria-pressed="false"
+          title="Spread the sections along the axis">Exploded</button>
+  <label class="toolbar-spread" data-spread="wrap">Gap
+    <input type="range" min="0" max="300" step="10" value="0"
+           data-spread="gap" aria-label="Gap between the sections, mm">
+  </label>
   <span class="toolbar-gap"></span>
   <button type="button" class="btn" data-camera="orbit" aria-pressed="false">Orbit</button>
-  <button type="button" class="btn" data-camera="cutaway" aria-pressed="false" disabled
-          title="The cutaway is not built yet">Cutaway</button>
+  <button type="button" class="btn" data-camera="cutaway" aria-pressed="false"
+          title="Take the near side wall away">Cutaway</button>
   <button type="button" class="btn" data-camera="top" aria-pressed="false">Top</button>
   <button type="button" class="btn" data-camera="side" aria-pressed="false">Side</button>
   <span class="toolbar-hint">drag to orbit, scroll to zoom</span>
@@ -95,6 +99,10 @@ const controls = new THREE.OrbitControls(camera, renderer.domElement);
 // than holding a second one (HORN-221).
 window.HORNFLOW_CAMERA = camera;
 window.HORNFLOW_CONTROLS = controls;
+// The exploded view and the cutaway move and clip these parts, so the page
+// hands its scene and its THREE to app.js rather than a second copy (HORN-221).
+window.HORNFLOW_THREE = THREE;
+window.HORNFLOW_SCENE = scene;
 scene.add(new THREE.HemisphereLight(0xffffff, 0x333333, 1.1));
 const d1 = new THREE.DirectionalLight(0xffffff, 0.9); d1.position.set(3,5,4); scene.add(d1);
 const d2 = new THREE.DirectionalLight(0xffffff, 0.5); d2.position.set(-4,-2,-3); scene.add(d2);
@@ -107,6 +115,7 @@ function clearLegend() {
 function mountRoot(root) {
   if (sceneRoot) { scene.remove(sceneRoot); }
   sceneRoot = root;
+  window.HORNFLOW_ROOT = root;
   // The skeleton horn's parts are drawn flat, in the colour the legend names:
   // mockup 11's picture is a drawing, and a lit surface shifts every colour it
   // shows (HORN-221).  The scene's other parts keep the lit material the GLB

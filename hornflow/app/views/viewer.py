@@ -90,8 +90,10 @@ def viewer_skeleton(block: dict) -> dict | None:
         return None
     rows = {int(row.get("index") or 0): row for row in block.get("section_rows") or []}
     joints = block.get("joints_m") or []
-    frame_labels = block.get("frame_labels") or [f"F{index}"
-                                                 for index in range(1, len(joints) + 1)]
+    # A section ends at its joint: a 40 mm lap under one strap, and the mouth's
+    # strap that only holds the corners (HORN-245).
+    joint_rows = (block.get("joint_b") or {}).get("rows") or []
+    by_joint = {row.get("label"): row for row in joint_rows}
     # A section's own tiles, its lowest tile mode and its worst sag, read from the
     # parts the block already lists: the viewer asks the same parts Build does, so a
     # run written before a field existed still shows the section (HORN-221).
@@ -105,6 +107,8 @@ def viewer_skeleton(block: dict) -> dict | None:
         if part.get("sag_mm") is None:
             continue
         sag_by_section[index] = max(sag_by_section.get(index, 0.0), float(part["sag_mm"]))
+    mouth_m = float(block.get("mouth_m") or 0.0)
+    lap_mm = (block.get("joint_b") or {}).get("lap_mm")
     out = []
     for section in sections:
         index = int(section.get("index") or 0)
@@ -124,7 +128,7 @@ def viewer_skeleton(block: dict) -> dict | None:
                                round(2.0 * float(last[1]), 0)],
             "walls": ("printed PETG" if index == 0
                       else f"9 mm birch plywood, {tiles_by_section.get(index, 0)} tiles"),
-            "frame": None if index >= len(frame_labels) else frame_labels[index],
+            "joint": _section_joint(index, joints, mouth_m, lap_mm, by_joint),
             "mass_kg": row.get("mass_kg"),
             "lowest_mode_hz": (row.get("lowest_mode_hz") if row.get("lowest_mode_hz") is not None
                                else (round(min(modes_by_section[index]), 0)
@@ -134,21 +138,46 @@ def viewer_skeleton(block: dict) -> dict | None:
         })
     mouth = side.get("mouth") or {}
     mass = block.get("mass_kg") or {}
+    counts = block.get("counts") or {}
+    length_mm = float(side.get("length_mm") or 0.0)
+    mouth_mm = [float(mouth.get("width_mm") or 0.0), float(mouth.get("height_mm") or 0.0)]
     return {
         "sections": out,
-        "frames_m": [round(float(joint) / 1e3, 3) for joint in side.get("joints_mm") or []],
-        "tile_seams": [round((float(section["from_mm"]) + float(section["to_mm"])) / 2e3, 3)
-                       for section in sections if section.get("kind") == "plywood"],
+        "joints_m": [round(float(joint), 3) for joint in joints],
+        "mouth_m": round(mouth_m, 3),
+        "lap_mm": (block.get("joint_b") or {}).get("lap_mm"),
         "selected": out[-1]["id"] if out else None,
+        # One set of numbers, the same block Build reads: the horn is this long, its
+        # mouth is this size and it is these tiles (HORN-221).
         "summary": {
             "mass_kg": mass.get("total"),
-            "outside_mm": [round(float(side.get("length_mm") or 0.0), 0),
-                           round(float(mouth.get("width_mm") or 0.0), 0),
-                           round(float(mouth.get("height_mm") or 0.0), 0)],
-            "panel_count": len([part for part in block.get("parts") or []
-                                if part.get("kind") in ("tile", "rib", "frame")]),
+            "length_m": round(length_mm / 1e3, 2),
+            "mouth_m": [round(mouth_mm[0] / 1e3, 2), round(mouth_mm[1] / 1e3, 2)],
+            "tiles": counts.get("tiles"),
+            "straps": counts.get("straps"),
+            "cauls": counts.get("cauls"),
+            "outside_mm": [round(length_mm, 0), round(mouth_mm[0], 0), round(mouth_mm[1], 0)],
         },
     }
+
+
+def _section_joint(index: int, joints: list, mouth_m: float, lap_mm: float,
+                   by_joint: dict) -> dict | None:
+    """The joint a section ends at: its label, its station, the lap and the strap.
+
+    The throat ends at J1, S1 at J2 and so on, and the last section ends at the
+    mouth, where one strap only holds the corners and there is no lap (HORN-245).
+    """
+    if index < len(joints):
+        label, x_m = f"J{index + 1}", float(joints[index])
+    elif by_joint.get("Mouth"):
+        label, x_m = "Mouth", float(mouth_m)
+    else:
+        return None
+    row = by_joint.get(label) or {}
+    return {"label": label, "x_m": round(x_m, 3),
+            "lap_mm": lap_mm if row.get("seal") else None,
+            "strap": row.get("straps", 1), "seal": bool(row.get("seal", True))}
 
 
 def skeleton_colours(block: dict) -> dict | None:

@@ -58,9 +58,13 @@ def test_the_scene_is_one_part_per_section_and_a_strap_per_joint(block):
     """Mockup 11's pin 1: a mesh group per part, the straps their own group."""
     parts = skeleton_scene.scene_parts(block)
     names = [part["name"] for part in parts]
-    assert names == ["skeleton-part-%d" % index for index in range(6)] + \
-        ["skeleton-strap-%d" % index for index in range(1, 6)] + \
-        ["skeleton-mouth-strap"]
+    expected = ["skeleton-part-%d" % index for index in range(6)]
+    for joint in range(1, 6):
+        expected.append("skeleton-strap-%d" % joint)
+        expected += ["skeleton-caul-%d-%s" % (joint, wall)
+                     for wall in ("top", "bottom", "left", "right")]
+    expected.append("skeleton-mouth-strap")
+    assert names == expected
     for part in parts:
         assert len(part["positions"]) > 0
         assert len(part["indices"]) % 3 == 0

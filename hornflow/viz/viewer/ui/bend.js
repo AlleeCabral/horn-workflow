@@ -330,7 +330,9 @@
     // here, with the drawing, so a paint of the tab cannot leave it behind (HORN-188).
     var info = document.getElementById('info');
     if (info) {
-      info.textContent = (svg && model.size
+      // The fold's outside size belongs to a folded design: a straight horn's
+      // numbers are its own block's, printed beside the 3-D picture (HORN-244).
+      info.textContent = (svg && model.size && state.folded !== false
         ? (model.size.caption || model.size.outside_text || '')
         : '');
     }
@@ -714,7 +716,30 @@
     // different number from the run's own outside size.
     var host = pane();
     if (!host) { return; }
-    if (!host.querySelector('.bend-toolbar')) {
+    // The bend controls belong to a folded design: a straight horn has no path to
+    // edit, and mockup 06b draws no bend control at all (HORN-244).
+    // The design the header states: the page's own view, which is where a refresh
+    // without one still leaves it (HORN-244).
+    var source = (view && view.design) ? view : (window.HornflowView || {});
+    var design = source.design || {};
+    var folded = design.kind === 'fold';
+    state.folded = folded;
+    var existing = host.querySelector('.bend-toolbar');
+    if (!folded) {
+      // A straight design has no path to draw: the editor's bar, its panel, its
+      // side picture and the size caption it writes all leave the screen, so the
+      // tab carries the run's own numbers and nothing from the fold (HORN-244).
+      ['bend-toolbar', 'bend-panel', 'bend-side-wrap', 'bend-hint'].forEach(
+        function (name) {
+          var node = host.querySelector('.' + name);
+          if (node && node.parentNode) { node.parentNode.removeChild(node); }
+        });
+      host.classList.remove('bend-side-on', 'bend-open');
+      var caption = document.getElementById('info');
+      if (caption) { caption.textContent = ''; }
+      fitViewport();
+    }
+    if (folded && !existing) {
       // The toolbar sits above the viewer's own frame wherever that frame lives:
       // since mockup 06b it is inside the viewer's shell, not a direct child of the
       // pane (HORN-221).
@@ -727,9 +752,21 @@
       fitViewport();
     }
     paint();
-    if (runChanged && bend.can_preview && bend.path_spec) { ask(true); }
+    // A preview that failed is asked again on the next render: the first ask can
+    // race a host that is still wiring its calls (HORN-244).
+    if ((runChanged || state.error) && bend.can_preview && bend.path_spec) { ask(true); }
   }
 
   window.HornflowBend = { render: render, state: state, ask: ask,
                           saveBend: saveBend, toSpec: toSpec };
+  // app.js boots before this file loads, so its own call cannot reach the editor:
+  // the page's view (which app.js has already set) is applied here once, and that
+  // is what puts the bend bar on a folded design and keeps it off a straight one
+  // (HORN-244).
+  function boot() { render(window.HornflowView || {}); }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
 }());
