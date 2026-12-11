@@ -778,12 +778,9 @@
     var amp = amplifierCard({ bench: bench });
     if (amp) { kids.push(amp); }
     if (!kids.length) { return; }
-    var box = el('div', { 'data-bench-facts': 'true' }, kids);
-    // Above the level chart, where a reader meets the curve (mockup 01).
-    var chart = pane.querySelector('.chart-box');
-    var row = chart ? chart.parentNode : null;
-    if (row && row.parentNode) { row.parentNode.insertBefore(box, row); }
-    else { pane.appendChild(box); }
+    // At the end of the pane, never inside its chart row: a third item there
+    // squeezes the level chart's own width (HORN-224).
+    pane.appendChild(el('div', { 'data-bench-facts': 'true' }, kids));
   }
 
   function render(pane, view) {
