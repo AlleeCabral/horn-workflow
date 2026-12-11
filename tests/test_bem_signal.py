@@ -66,8 +66,9 @@ def test_a_delay_inside_half_a_millisecond_passes():
     assert result["worst_delay_ms"] == pytest.approx(0.3, abs=1e-6)
     assert result["worst_level_db"] == pytest.approx(3.0, abs=1e-6)
     assert result["band_ms"] == 0.5
-    assert result["band_db"] == [0.5, 20.0]
+    assert result["limit_db"] == 3.0
     assert result["failing_frequencies"] == []
+    assert result["reason"] is None
     assert len(rows) == 24
 
 
@@ -79,13 +80,53 @@ def test_a_delay_over_half_a_millisecond_fails_and_names_every_frequency():
     assert len(result["failing_frequencies"]) == 24
 
 
-@pytest.mark.parametrize("level_db", [0.0, 25.0])
-def test_a_level_outside_the_d1_band_fails(level_db):
-    verdict, result, _rows = _judge(delay_ms=0.0, level_db=level_db)
+def test_a_delay_of_six_tenths_of_a_millisecond_fails():
+    verdict, result, _rows = _judge(delay_ms=0.6)
 
     assert verdict == "fail"
-    assert result["worst_level_db"] == pytest.approx(abs(level_db), abs=1e-6)
+    assert result["worst_delay_ms"] == pytest.approx(0.6, abs=1e-6)
     assert len(result["failing_frequencies"]) == 24
+
+
+def test_a_level_of_three_tenths_of_a_decibel_passes():
+    """D1's model check: within 3 dB is consistent, and nothing says too close."""
+    verdict, result, _rows = _judge(delay_ms=0.0, level_db=0.3)
+
+    assert verdict == "pass"
+    assert result["worst_level_db"] == pytest.approx(0.3, abs=1e-6)
+    assert result["identical"] is False
+    assert result["failing_frequencies"] == []
+
+
+def test_a_level_of_four_decibels_fails():
+    verdict, result, _rows = _judge(delay_ms=0.0, level_db=4.0)
+
+    assert verdict == "fail"
+    assert result["worst_level_db"] == pytest.approx(4.0, abs=1e-6)
+    assert len(result["failing_frequencies"]) == 24
+
+
+def test_an_adapter_that_copies_the_one_d_answer_fails_with_its_own_reason():
+    """Every point identical is a miswired adapter, not a measurement."""
+    verdict, result, _rows = _judge(delay_ms=0.0, level_db=0.0)
+
+    assert verdict == "fail"
+    assert result["identical"] is True
+    assert "miswired" in result["reason"]
+    assert result["failing_frequencies"] == [pytest.approx(f, abs=1e-9)
+                                             for f in bem_job.case_frequencies(CASE)]
+
+
+def test_the_result_carries_the_one_d_delays_min_median_max():
+    """The figures a document quotes come from the result, not from a hand sum."""
+    _verdict, result, _rows = _judge(delay_ms=0.3)
+
+    delays = result["delay_1d_ms"]
+    assert delays["min"] == pytest.approx(6.159, abs=5e-3)
+    assert delays["median"] == pytest.approx(7.942, abs=5e-3)
+    assert delays["max"] == pytest.approx(15.201, abs=5e-3)
+    assert delays["min"] < delays["median"] < delays["max"]
+    assert delays["max_frequency"] == pytest.approx(82.14, abs=0.05)
 
 
 def test_the_modelled_delay_is_the_path_and_the_mouth_told_apart():

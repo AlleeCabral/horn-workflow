@@ -426,14 +426,14 @@
     select.addEventListener('change', function () {
       var wanted = select.value;
       if (!wanted) return;
-      post('/api/run', { run_id: wanted }).then(function () {
+      post('/api/run/select', { run_id: wanted }).then(function () {
         return fetch('/api/view');
       }).then(function (r) {
         return r.ok ? r.json() : null;
       }).then(function (next) {
         if (next && next.view_schema) { window.HornflowApplyView(next); }
       }).catch(function (e) {
-        note('Run ' + wanted + ' could not be opened: ' + e.message, 'bad');
+        note('That design could not be opened: ' + e.message, 'bad');
         buildRunPicker();
       });
     });
@@ -633,6 +633,11 @@
       box.appendChild(h('div', { class: 'placeholder',
         text: 'Read-only snapshot: there is no server to act on. Start the local '
               + 'host:  python3 -m hornflow.app --run-dir <run dir>' }));
+      return box;
+    }
+
+    if ((view.read_only || {}).why) {
+      box.appendChild(h('div', { class: 'placeholder', text: view.read_only.why }));
       return box;
     }
 

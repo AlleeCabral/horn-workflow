@@ -740,6 +740,7 @@ class AppActions:
 
         run_dir, state = self._finished_state(run_id, what="save the variant when it ends")
         applied = check_overrides(overrides)
+        words = "the settings you changed"
         if mouth_area_m2 not in (None, ""):
             # The Build card's mouth decision: the sizes it may pick are the ones
             # this run measured, never a free number (T3a, HORN-184).
@@ -756,11 +757,19 @@ class AppActions:
                                "run measured", field="mouth_area_m2")
             # A definition writes the mouth area in cm2; the loader reads m2.
             applied["horn.mouth_area"] = area * 1e4
+            words = f"the {area:.2f} m2 mouth"
             # The flare follows from the mouth, the throat and the length the
             # definition already carries, so the frozen fc is dropped
             # (mouth_size.mouth_options sets fc=None for the same reason).
-            return self._save_definition(run_dir, state, applied, drop=("target.fc",))
-        return self._save_definition(run_dir, state, applied)
+            out = self._save_definition(run_dir, state, applied, drop=("target.fc",))
+        else:
+            out = self._save_definition(run_dir, state, applied)
+        # One sentence the page prints as it stands, so the person sees what just
+        # happened without reading an id (HORN-237).
+        out["notice"] = {"text": (f"Started a new design with {words}. It is running "
+                                  "now; the diary shows it until it finishes."),
+                         "tone": "ok"}
+        return out
 
     def _remove_variant(self, path: Path) -> None:
         """Delete a variant definition and the driver copy written beside it."""
