@@ -465,6 +465,7 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .chip, .badge {
   border-radius: 999px; padding: 2px 9px; font-size: 11px;
   border: 1px solid var(--border); color: var(--muted); background: transparent;
+  align-self: flex-start; display: inline-block; line-height: 1.4;
 }
 .chip.passed, .chip.validated { color: var(--ok); border-color: var(--ok-border); }
 .chip.failed, .chip.blocked { color: var(--bad); border-color: var(--bad-border); }
@@ -872,7 +873,7 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 }
 .build-row { display: flex; gap: 14px; align-items: flex-start; }
 .build-row > .card:first-child { flex: 0 0 700px; }
-.build-row > .card + .card { flex: 1 1 auto; }
+.build-row > .card:not(:first-child) { flex: 1 1 auto; }
 .aside-title { margin: 0; font-family: "Space Grotesk", "Inter", sans-serif;
                font-size: 18px; font-weight: 600; }
 .aside-rows { display: flex; flex-direction: column; gap: 7px; font-size: 13px; }
@@ -911,8 +912,8 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 .stepper-buttons { display: flex; align-items: center; gap: 8px; }
 .btn.stepper { min-width: 32px; width: 32px; height: 32px; padding: 0; }
 .stepper-value { padding: 0 8px; }
-/* An inline pill that is no taller than its own text line (HORN-238). */
-.badge { align-self: flex-start; display: inline-block; line-height: 1.4; }
+/* The badge is an inline pill, no taller than its own text line (HORN-238);
+   the rule itself is the shared one beside .chip. */
 
 /* The sections card is 282 px wide in the mockup, so its own table is compact and
    a header or a number never wraps or clips (05c visual check, HORN-242). */
