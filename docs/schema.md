@@ -70,3 +70,25 @@ Build renders that block as it stands and derives nothing from it: the section a
 ring rule is `skeleton.SECTION_NOTE`, the checks are the model's own. A run written
 before this key existed has no skeleton block, and Build keeps showing the portable L
 pieces for it.
+
+## The test corner
+
+`portable.test_corner` is written by HORN-234 and additive like the skeleton block. It is
+the corner to print and measure before the horn is made, from
+`hornflow/manufacturing/joints.py::test_corner_block`, and it carries:
+
+- `leg_mm`, `rail_mm`, `segments`, `latches` and `load_per_latch_n`, the last one from
+  HORN-163's own rule: the peak pressure at the worst joint times the tile a latch holds,
+  divided by the latches along that tile's edge. `drive` says where that pressure was
+  taken, and `worst_joint` names the station;
+- `pieces` and `parts_summary`, the number of pieces to print and each kind listed once,
+  and `latch_text`, the one latch number the steps and the facts both print (round 3);
+- `cord_mm`, `groove_depth_mm`, `groove_width_mm`, `gap_mm`, `squeeze_mm` and `spare_mm`,
+  what the cord has to close and what it has left;
+- `parts`, the corner's own parts with their count, size and `fits` flag, and `notes`, the
+  two things to do with it;
+- `evidence` (ANALYTICAL_ESTIMATE) with `badge`, and `stl_note`, which says there is no STL
+  export yet and names HORN-235.
+
+The same parts are written as `deliverables/portable/test_corner_parts.csv`, one row per
+part with its count, its size in millimetres and its fits answer.

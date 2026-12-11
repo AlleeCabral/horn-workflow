@@ -51,6 +51,11 @@ def _part_name(section: int, ring: int, label: str) -> str:
     from .portable.pieces import part_name
 
     return part_name(section, ring, label)
+# The skeleton build's own frame line (owner, 2026-12-10): the printed throat ends at
+# 0.29 m and five plywood sections follow it to the mouth.  Every module that needs
+# those joints reads them from here (HORN-234).
+THROAT_END_M = 0.29
+PLYWOOD_SECTIONS = 5
 
 
 @dataclass
@@ -108,6 +113,20 @@ def section_size_m(design, x: float, aspect=None) -> tuple:
         aspect = _printing.aspect_at(design, x)
     area = float(design.area(float(x)))
     return math.sqrt(area * aspect), math.sqrt(area / aspect)
+
+
+def skeleton_frames(design) -> list:
+    """The skeleton build's joints, from the printed throat to the mouth [m].
+
+    Five equal sections from 0.29 m give the owner's positions on the brief: 0.29,
+    0.532, 0.774, 1.015 and 1.257 m, and the mouth frame at the horn's own length.
+    """
+    start, length = THROAT_END_M, float(design.length)
+    if length <= start:
+        raise ValueError(f"the horn is {length:.3f} m long, shorter than the "
+                         f"{start:.2f} m printed throat: no plywood section fits")
+    return [round(start + (length - start) * i / PLYWOOD_SECTIONS, 3)
+            for i in range(PLYWOOD_SECTIONS + 1)]
 
 
 def _wall_curve(design, x0: float, x1: float, aspect: float, which: str, n: int = 200):

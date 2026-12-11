@@ -806,3 +806,13 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 .skeleton-section[open] summary { background: var(--panel-2); }
 .skeleton-sec-name { font-weight: 600; }
 .skeleton-parts { margin: 0 12px 10px; width: calc(100% - 24px); }
+.corner-steps { margin: 6px 0 10px; padding-left: 22px; }
+.corner-steps li { margin: 3px 0; }
+.corner-part { fill: var(--sheet-fill); stroke: var(--accent); stroke-width: 1.5; }
+/* the corner's parts are drawn to one scale with their sizes on them: the row is
+   capped so a wide window does not grow the labels (mockup 10) */
+.corner-parts { display: flex; flex-wrap: wrap; gap: 30px; align-items: flex-end;
+                max-width: 900px; margin: 8px 0 10px; }
+.corner-part-box { text-align: center; }
+.corner-parts .build-svg { width: auto; height: auto; }
+.corner-measure { stroke: var(--ghost); stroke-width: 1; }

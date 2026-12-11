@@ -281,6 +281,129 @@ def test_corner(load_n: float, *, flatness_mm: float = 0.5,
                       parts=parts, notes=notes)
 
 
+CORNER_EVIDENCE = "ANALYTICAL_ESTIMATE"
+
+
+def _pieces_words(parts) -> tuple:
+    """How many pieces to print, and each kind listed once (HORN-234, round 3).
+
+    The step and the facts read this, so the corner cannot say 'three parts' above
+    a list of four.  A kind of one is singular, and the last kind takes 'and'.
+    """
+    words = {"wall": ("wall", "walls"), "rail": ("rail bar", "rail bars"),
+             "latch": ("latch", "latches")}
+    total = sum(int(row["count"]) for row in parts)
+    listed = []
+    for row in parts:
+        count = int(row["count"])
+        one, many = words.get(row["name"], (row["name"], row["name"] + "s"))
+        listed.append(f"{count} {one if count == 1 else many}")
+    if len(listed) > 1:
+        text = ", ".join(listed[:-1]) + " and " + listed[-1]
+    else:
+        text = listed[0] if listed else ""
+    return total, text
+NO_STL_NOTE = ("There is no printable STL file yet. This card gives every size the "
+               "corner needs, and the files for the printer come in a later round.")
+
+
+def test_corner_block(params, *, frames_m=None, leg_mm: float = TEST_CORNER_MM,
+                      flatness_mm: float = 0.5, printer: str = "common",
+                      result=None) -> dict:
+    """The corner to print and measure, with the load the worst joint asks of it.
+
+    The load is this module's own rule (HORN-163): the peak pressure at the joint
+    times the tile a latch holds, divided by the latches along that tile's edge.  The
+    tile is the first plywood section's widest wall, split by its braces the way
+    `tiles.plan_wall` splits it, because that is the joint closest to the throat and
+    the hardest to seal.  The corner itself then comes from `test_corner`, so the
+    corner printed to test it is the horn's corner.
+    """
+    from ..domain.evidence import known_label, short_label
+    from .. import response
+    from . import cutlist, tiles
+
+    result = result if result is not None else response.simulate(params)
+    design = result.design
+    frames = list(frames_m) if frames_m is not None else cutlist.skeleton_frames(design)
+    width, height = cutlist.section_size_m(design, frames[0] + 1e-3)
+    plan = tiles.plan_wall(max(width, height), frames[1] - frames[0],
+                           tiles.MATERIALS["birch-ply-9"], near_throat=True)
+    tile_area = max(width, height) * plan.tile_length_m
+    per_tile = max(1, int(round(plan.latches / max(1, plan.tiles))))
+    reports, reason = [], None
+    for x_m in frames:
+        w, h = cutlist.section_size_m(design, x_m)
+        try:
+            reports.append(joint_report(params, x_m, perimeter_m=2.0 * (w + h),
+                                        tile_area_m2=tile_area,
+                                        latches_per_tile=per_tile, result=result))
+        except ValueError as exc:
+            reason = str(exc)
+    worst = max(reports, key=lambda report: report.latch_load_n or 0.0) if reports else None
+    load = None if worst is None else (worst.latch_load_n or 0.0)
+    corner = test_corner(load or 0.0, flatness_mm=flatness_mm,
+                         leg_mm=leg_mm, printer=printer)
+    notes = list(corner.notes)
+    if reason:
+        notes.append(f"The load was not taken: {reason}.  The corner's sizes stand.")
+    total, listed = _pieces_words(corner.parts)
+    # One number for the latch, printed by the step and by the facts (round 3): a
+    # builder who reads 3.5 N in one place and 4 N in the other trusts neither.
+    latch_n = None if load is None else corner.rail.latch_load_n
+    latch_text = "not taken" if latch_n is None else f"{latch_n:.1f} N"
+    if latch_n is None:
+        latch_step = ("Press the cord into the groove, then close the latch. The pull "
+                      "was not taken for this run's band.")
+    else:
+        latch_step = (f"Press the cord into the groove, then close the latch. It pulls "
+                      f"with {latch_n:.1f} N.")
+    return {
+        "title": "Test corner: print this first",
+        "purpose": (f"A small {corner.leg_mm:.0f} mm corner you print and close with a "
+                    "latch. It shows whether the foam cord seals the joint before any "
+                    "plywood is cut."),
+        "steps": [
+            f"Print the {total} pieces: {listed}.",
+            latch_step,
+            (f"Measure the gap between the two walls. It should close to "
+             f"{corner.gap_mm:.2f} mm, and the cord should have {corner.spare_mm:.2f} mm "
+             "of travel left."),
+        ],
+        "csv": {"label": "Download the parts list (CSV)",
+                "name": "test_corner_parts.csv",
+                "href": "/portable/test_corner_parts.csv"},
+        "leg_mm": corner.leg_mm,
+        "rail_mm": corner.rail.length_mm,
+        "pieces": total,
+        "parts_summary": f"{total} pieces: {listed}",
+        "segments": corner.rail.segments,
+        "latches": corner.rail.latches,
+        "load_per_latch_n": latch_n,
+        "latch_text": latch_text,
+        "cord_mm": corner.rail.gasket.cord_mm,
+        "groove_depth_mm": corner.rail.gasket.groove_depth_mm,
+        "groove_width_mm": corner.rail.gasket.groove_width_mm,
+        "gap_mm": corner.gap_mm,
+        "squeeze_mm": corner.squeeze_mm,
+        "spare_mm": corner.spare_mm,
+        "parts": [{"name": row["name"], "count": row["count"],
+                   "size_mm": [float(size) for size in row["size_mm"]],
+                   "fits": bool(row["fits"])} for row in corner.parts],
+        "notes": notes,
+        "worst_joint": (None if worst is None else
+                        {"x_m": worst.x_m, "peak_pa": worst.peak_pa,
+                         "level_db": worst.level_db}),
+        "tile_area_m2": round(tile_area, 4),
+        "latches_per_tile": per_tile,
+        "drive": None if worst is None else worst.drive,
+        "evidence": CORNER_EVIDENCE,
+        "badge": short_label(CORNER_EVIDENCE),
+        "evidence_text": known_label(CORNER_EVIDENCE),
+        "stl_note": NO_STL_NOTE,
+    }
+
+
 # --------------------------------------------------------------------------- #
 #  one joint
 # --------------------------------------------------------------------------- #
