@@ -106,8 +106,12 @@
         el('span', { class: 'detail muted', text: row.detail || '' })
       ]));
     });
-    box.appendChild(el('hr'));
-    (colours.toggles || []).forEach(function (toggle) {
+    // The Viewer's own panel shows the two toggles under its Show heading (mockup
+    // 06b); the legend keeps the rows and the spans, and the toggles are not drawn
+    // twice for one switch (HORN-221).
+    var owned = document.getElementById('skeleton-panel');
+    if (owned) { box.appendChild(el('hr')); }
+    (owned ? [] : (colours.toggles || [])).forEach(function (toggle) {
       var input = el('input', { type: 'checkbox' });
       input.checked = toggle.on !== false;
       input.addEventListener('change', function () {
@@ -124,12 +128,23 @@
     if (layers) { layers.hidden = true; }
     var meta = document.getElementById('meta');
     if (meta) { meta.hidden = true; }
-    var heading = panel.querySelector('h1');
-    if (heading && heading.parentNode === panel) {
-      panel.insertBefore(box, heading.nextSibling);
+    // The legend sits after the selected section's panel, so the panel's own cards
+    // are the first thing a reader meets (mockup 06b).
+    if (layers && layers.parentNode === panel) {
+      panel.insertBefore(box, layers);
     } else {
-      panel.insertBefore(box, panel.firstChild);
+      var heading = panel.querySelector('h1');
+      if (heading && heading.parentNode === panel) {
+        panel.insertBefore(box, heading.nextSibling);
+      } else {
+        panel.insertBefore(box, panel.firstChild);
+      }
     }
+    finish(box);
+  }
+
+  function finish(box) {
+    var panel = document.getElementById('panel');
     // A run change re-mounts the scene with the colours already in the GLB, so
     // the page's own default (both toggles on) is what it starts from again.
     paintParts(true);
@@ -139,6 +154,10 @@
   function boot() {
     render(((embeddedView() || {}).viewer || {}).colours);
   }
+
+  // The toggles are the scene's one switch: the Viewer's own panel and the legend
+  // both flip the same part colours and the same frames (HORN-221).
+  window.HornflowColours = { apply: apply };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);

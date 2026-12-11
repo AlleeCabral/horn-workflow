@@ -1175,7 +1175,12 @@ def test_the_viewer_offers_the_bend_editor_and_draws_the_live_checks(
     for label in ("Orbit", "Dimensions", "Edit bends", "Start from", "Straight",
                   ">J<", ">U<", ">S<", "Position along path"):
         assert label in (pane if label == "Position along path" else bar), label
-    assert "Cutaway" not in pane
+    # The bend editor offers no Cutaway.  The Viewer's own toolbar is the one place a
+    # view control lives, and its Cutaway is drawn disabled until it is built
+    # (HORN-221).
+    start = pane.find('class="bend-toolbar"')
+    assert start >= 0, "the bend editor drew no toolbar"
+    assert "Cutaway" not in pane[start:pane.find('</div>', start)]
     assert 'id="bend-orbit"' in bar and 'aria-pressed="true"' in bar
     assert 'id="bend-dims"' in bar
     assert 'class="bend-panel"' in pane

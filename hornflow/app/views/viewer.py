@@ -70,8 +70,84 @@ def viewer_view(state, project_name: str, design_words: str) -> dict:
         "html": "viewer/viewer.html",
         "scene": "viewer/scene.glb",
         "colours": skeleton_colours(block),
+        "skeleton": viewer_skeleton(block),
         "features": {"dimensions": True, "units": "m", "mm_toggle": True,
                      "compare": False, "reference_glb": None},
+    }
+
+
+def viewer_skeleton(block: dict) -> dict | None:
+    """The Viewer's own block: one row per section, its frames and its seams.
+
+    Mockup 06b asks the Viewer to select a section and show that section's span, its
+    openings, its walls, its frame, its mass, its lowest tile mode and its sag.  Every
+    number is the skeleton block's; the selection starts on the last section, which is
+    the mouth a reader looks at first (HORN-221).
+    """
+    side = (block or {}).get("side") or {}
+    sections = side.get("sections") or []
+    if not sections:
+        return None
+    rows = {int(row.get("index") or 0): row for row in block.get("section_rows") or []}
+    joints = block.get("joints_m") or []
+    frame_labels = block.get("frame_labels") or [f"F{index}"
+                                                 for index in range(1, len(joints) + 1)]
+    # A section's own tiles, its lowest tile mode and its worst sag, read from the
+    # parts the block already lists: the viewer asks the same parts Build does, so a
+    # run written before a field existed still shows the section (HORN-221).
+    sag_by_section, tiles_by_section, modes_by_section = {}, {}, {}
+    for part in block.get("parts") or []:
+        index = part.get("section")
+        if part.get("kind") == "tile":
+            tiles_by_section[index] = tiles_by_section.get(index, 0) + 1
+            if part.get("first_mode_hz") is not None:
+                modes_by_section.setdefault(index, []).append(float(part["first_mode_hz"]))
+        if part.get("sag_mm") is None:
+            continue
+        sag_by_section[index] = max(sag_by_section.get(index, 0.0), float(part["sag_mm"]))
+    out = []
+    for section in sections:
+        index = int(section.get("index") or 0)
+        points = section.get("outline") or []
+        if not points:
+            continue
+        first, last = points[0], points[len(points) // 2 - 1] if len(points) > 1 else points[0]
+        row = rows.get(index) or {}
+        out.append({
+            "id": f"S{index}" if index else "throat",
+            "label": "Printed throat" if index == 0 else f"Section {index}",
+            "x0_m": round(float(section["from_mm"]) / 1e3, 3),
+            "x1_m": round(float(section["to_mm"]) / 1e3, 3),
+            "opening_in_mm": [round(2.0 * float(first[2]), 0),
+                              round(2.0 * float(first[1]), 0)],
+            "opening_out_mm": [round(2.0 * float(last[2]), 0),
+                               round(2.0 * float(last[1]), 0)],
+            "walls": ("printed PETG" if index == 0
+                      else f"9 mm birch plywood, {tiles_by_section.get(index, 0)} tiles"),
+            "frame": None if index >= len(frame_labels) else frame_labels[index],
+            "mass_kg": row.get("mass_kg"),
+            "lowest_mode_hz": (row.get("lowest_mode_hz") if row.get("lowest_mode_hz") is not None
+                               else (round(min(modes_by_section[index]), 0)
+                                     if index in modes_by_section else None)),
+            "sag_mm": None if index not in sag_by_section
+                      else round(sag_by_section[index], 1),
+        })
+    mouth = side.get("mouth") or {}
+    mass = block.get("mass_kg") or {}
+    return {
+        "sections": out,
+        "frames_m": [round(float(joint) / 1e3, 3) for joint in side.get("joints_mm") or []],
+        "tile_seams": [round((float(section["from_mm"]) + float(section["to_mm"])) / 2e3, 3)
+                       for section in sections if section.get("kind") == "plywood"],
+        "selected": out[-1]["id"] if out else None,
+        "summary": {
+            "mass_kg": mass.get("total"),
+            "outside_mm": [round(float(side.get("length_mm") or 0.0), 0),
+                           round(float(mouth.get("width_mm") or 0.0), 0),
+                           round(float(mouth.get("height_mm") or 0.0), 0)],
+            "panel_count": len([part for part in block.get("parts") or []
+                                if part.get("kind") in ("tile", "rib", "frame")]),
+        },
     }
 
 

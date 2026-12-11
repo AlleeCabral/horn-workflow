@@ -715,8 +715,15 @@
     var host = pane();
     if (!host) { return; }
     if (!host.querySelector('.bend-toolbar')) {
+      // The toolbar sits above the viewer's own frame wherever that frame lives:
+      // since mockup 06b it is inside the viewer's shell, not a direct child of the
+      // pane (HORN-221).
       var wrap = document.getElementById('wrap');
-      host.insertBefore(toolbar(), wrap || host.firstChild);
+      if (wrap && wrap.parentNode) {
+        wrap.parentNode.insertBefore(toolbar(), wrap);
+      } else {
+        host.insertBefore(toolbar(), host.firstChild);
+      }
       fitViewport();
     }
     paint();

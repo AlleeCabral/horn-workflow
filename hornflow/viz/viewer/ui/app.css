@@ -1014,3 +1014,46 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 .joint-table .joint-evidence { display: block; margin-top: 2px; }
 .joint-picked { color: var(--sec-3); }
 .term-warn { color: var(--accent); }
+/* ---- Viewer to mockup 06b (HORN-221) -------------------------------------
+   The mockup draws a 1440 px screen: a toolbar, the canvas, and an aside 380 wide
+   flush to the right edge.  The working width is the shell's (Task 5 defines the
+   token; the fallback keeps this branch honest on its own). */
+#pane-viewer { padding: 0; }
+.viewer-shell {
+  display: flex; flex-direction: column; height: 100%;
+  width: var(--shell-width, 1440px); min-width: var(--shell-width, 1440px);
+}
+.viewer-toolbar {
+  display: flex; align-items: center; gap: 8px; padding: 10px 20px;
+  border-bottom: 1px solid var(--border); background: var(--header);
+}
+.viewer-toolbar .btn {
+  height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border);
+  background: transparent; color: var(--text); font: 500 13px "Inter", sans-serif;
+  cursor: pointer;
+}
+.viewer-toolbar .btn:hover { background: var(--hover-fill); }
+.viewer-toolbar .btn[aria-pressed="true"] {
+  border-color: var(--accent); color: var(--accent); font-weight: 600;
+  background: var(--hover-fill);
+}
+.viewer-toolbar .btn:disabled { opacity: .5; cursor: default; }
+.toolbar-gap { width: 1px; height: 24px; background: var(--border); margin: 0 6px; }
+.toolbar-hint { margin-left: auto; color: var(--muted); font-size: 12px; }
+#wrap { flex: 1 1 auto; width: 100%; border-radius: 0; border-left: 0; border-right: 0;
+        border-bottom: 0; }
+#panel { width: 380px; }
+#panel .aside-title { margin: 0 0 8px; font-family: "Space Grotesk", "Inter", sans-serif;
+                      font-size: 18px; font-weight: 600; }
+#panel .aside-rows { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+#panel .row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+#panel .row .v { text-align: right; }
+#panel h3.k { margin: 10px 0 6px; font-size: 13px; text-transform: uppercase;
+              letter-spacing: 1px; color: var(--muted); }
+.section-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.section-pick button {
+  padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border);
+  background: transparent; color: var(--text); font: 500 12px "Inter", sans-serif;
+  cursor: pointer;
+}
+.section-pick button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
