@@ -183,6 +183,8 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
                             event_view(s), mouth_3d=_mouth_3d(tables)),
         "diary": diary,
         "tables": tables,
+        # The joint page, or an empty block for a run with no skeleton (HORN-223).
+        "joint_detail": tables.get("joint_detail") or {},
         # The files this run wrote for the cards that offer them: the cut sheets, the
         # printed throat and now the test corner (HORN-235).  One place, so no card
         # names a file beside the run that wrote it.

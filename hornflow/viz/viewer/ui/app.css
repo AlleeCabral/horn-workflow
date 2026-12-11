@@ -958,3 +958,55 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 .build-board-sec-3 { fill: var(--sec-3); stroke: var(--sec-3); }
 .build-board-sec-4 { fill: var(--sec-4); stroke: var(--sec-4); }
 .build-board-sec-5 { fill: var(--sec-5); stroke: var(--sec-5); }
+
+/* ---- Joint detail to mockup 07b (HORN-223) ------------------------------
+   The mockup draws the same 1440 px screen: a drawing column and an aside 420
+   wide, flush to the right edge. */
+#pane-joint { padding: 0; }
+.joint-layout {
+  display: flex; align-items: flex-start;
+  width: var(--shell-width); min-width: var(--shell-width);
+}
+.joint-main { flex: 1 1 auto; min-width: 0; padding: 18px 22px;
+              display: flex; flex-direction: column; gap: 14px; }
+.joint-aside {
+  flex: 0 0 420px; width: 420px; box-sizing: border-box;
+  background: var(--panel-2); border-left: 1px solid var(--border);
+  padding: 20px; display: flex; flex-direction: column; gap: 12px; font-size: 12px;
+}
+.joint-aside .aside-title { font-size: 17px; }
+.joint-aside .aside-rows { display: flex; flex-direction: column; gap: 6px; }
+.joint-aside .row { display: flex; justify-content: space-between; gap: 10px; }
+.joint-aside .row .v { text-align: right; }
+.joint-aside .aside-actions { margin-top: auto; display: flex; flex-direction: column;
+                              gap: 10px; }
+.joint-aside .btn-secondary { width: 100%; }
+.joint-table { table-layout: fixed; font-size: 12px; }
+.joint-table th, .joint-table td { padding: 5px 2px; }
+.joint-table .badge { display: inline-block; font-size: 10px; padding: 1px 6px; }
+.joint-picked { color: var(--sec-3); }
+.joint-svg { width: 100%; height: auto; display: block; }
+.joint-label { fill: var(--text-soft); font-family: "Inter", sans-serif; }
+.joint-label.ok { fill: var(--ok); }
+.joint-label.far { fill: var(--sec-3); }
+.joint-label.cord { fill: var(--model); }
+.joint-label.insert { fill: var(--accent); }
+.joint-label.note { fill: var(--muted); font-size: 12px; }
+.joint-bar { fill: var(--sec-frame); stroke: var(--ghost); }
+.joint-bar-far { fill: var(--sec-frame); opacity: .85; }
+.joint-tile { fill: var(--ok); fill-opacity: .45; stroke: var(--ok); }
+.joint-tile-b { fill: var(--sec-3); stroke: var(--sec-3); }
+.joint-groove { fill: var(--bg); stroke: var(--text); stroke-width: .8; }
+.joint-cord { fill: var(--bg); stroke: var(--model); stroke-width: 1.5; }
+.joint-latch { fill: var(--ghost); stroke: var(--text-soft); }
+.joint-strap { fill: var(--muted); }
+.joint-insert { fill: var(--accent); fill-opacity: .85; }
+.joint-table td { white-space: nowrap; }
+.joint-table .joint-name { font-size: 11px; }
+.joint-table .badge { display: inline-block; font-size: 9px; padding: 0 4px;
+                      letter-spacing: 0; }
+.joint-gap { white-space: normal; }
+.joint-evidence { display: block; font-size: 9px; padding: 0 4px; margin-top: 2px; }
+.joint-table .joint-evidence { display: block; white-space: nowrap; font-size: 9px;
+                               padding: 0; border: 0; color: var(--muted); }
+.joint-table .joint-gap { width: 34%; }

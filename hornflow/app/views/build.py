@@ -158,6 +158,10 @@ def _tables(state: dict) -> dict:
         # with no number recomputed in the page (HORN-222).
         if tables["portable"].get("skeleton"):
             tables["skeleton"] = tables["portable"]["skeleton"]
+            # The joint page's own block: the drawing's sizes and one seal row per
+            # joint, read from the same block the side view comes from (HORN-223).
+            if tables["skeleton"].get("joint_detail"):
+                tables["joint_detail"] = tables["skeleton"]["joint_detail"]
         # The test corner is its own card: the joint measured before the horn is made
         # (HORN-228, HORN-234).
         if tables["portable"].get("test_lap"):
