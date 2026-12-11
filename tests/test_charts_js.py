@@ -180,6 +180,16 @@ def test_the_diary_tab_reads_the_model_and_writes_one_note():
     assert "run_id: runId" in text or "run_id" in text
 
 
+def test_the_diary_compare_card_draws_what_the_model_says():
+    """Two designs side by side: the model's row, badge, delta and better side."""
+    text = (UI / "diary.js").read_text(encoding="utf-8")
+    assert "/api/diary/compare" in text
+    assert "Designs side by side" in text
+    assert "compare.reason" in text            # a refusal is the model's sentence
+    assert "better_text" in text and "row.badge" in text
+    assert "delta" in text
+
+
 def test_the_bench_reads_the_model_and_guards_its_requests():
     text = (UI / "bench.js").read_text(encoding="utf-8")
     assert "view.bench" in text and "/api/preview" in text

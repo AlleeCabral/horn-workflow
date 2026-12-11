@@ -177,19 +177,20 @@ def design_values(state: dict) -> dict:
     """The comparison's numbers from one run's state, as stored, never recomputed.
 
     The design is the run's own record (ADR-0019): its fold candidate carries the mass,
-    the panels and the box, and the portable block carries the mouth the run was built
-    for.  A run stored before one of those blocks existed has no value, not a zero.
+    the panels and the box, the master carries the mouth the design was built with, and
+    the recommendation carries the level.  A run stored before one of those blocks
+    existed has no value, not a zero.
     """
     from ..bend import design_fold
 
     best = (state.get("final_recommendations") or {}).get("best_overall") or {}
+    candidates = state.get("architecture_candidates") or []
+    master = ((candidates[0] or {}).get("master") or {}) if candidates else {}
     fold = design_fold(state)
     packaging = fold.get("packaging") or {}
     dims = [float(value) for value in
             (packaging.get("bbox_w_m"), packaging.get("bbox_h_m"),
              packaging.get("bbox_d_m")) if value]
-    mouth = (((state.get("portable") or {}).get("mouth_decision") or {}).get("select")
-             or {})
     area_law = (fold.get("area_report") or {}).get("rms")
     return {
         "spl_mean_db": best.get("spl_mean_db"),
@@ -198,7 +199,7 @@ def design_values(state: dict) -> dict:
         "panel_count": packaging.get("unique_panel_count"),
         "outside_mm": int(round(max(dims) * 1e3)) if dims else None,
         "area_law_percent": None if area_law is None else float(area_law) * 100.0,
-        "mouth_area_m2": mouth.get("default_area_m2"),
+        "mouth_area_m2": master.get("mouth_area_m2"),
         "path_length_m": fold.get("centreline_length_m"),
     }
 
@@ -221,14 +222,30 @@ def comparison(a_state: dict, b_state: dict) -> list:
             continue
         left, right = float(left), float(right)
         note = None
+        ranked = True
         if key == "spl_mean_db":
-            note = level_a if level_a == level_b else (
-                f"taken {level_a} and {level_b}: the levels are shown, not ranked")
-            if level_a != level_b:
-                direction = None
+            if level_a == level_b:
+                note = level_a
+            else:
+                note = f"taken {level_a} and {level_b}: the levels are shown, not ranked"
+                ranked = False
+        better = _better(left, right, direction) if ranked else None
+        # A difference the reader cannot see at the row's own precision is no
+        # difference: naming a winner on it would be noise (HORN-231).
+        equal = round(left, digits) == round(right, digits)
+        if equal:
+            better = None
+        if better:
+            text = better.upper()
+        elif not ranked:
+            text = "not ranked"
+        elif equal:
+            text = "even"
+        else:
+            text = "a choice"
         rows.append({"key": key, "label": label, "unit": unit, "digits": digits,
-                     "a": left, "b": right, "delta": right - left,
-                     "better": _better(left, right, direction), "note": note,
+                     "a": left, "b": right, "delta": round(right - left, digits),
+                     "better": better, "better_text": text, "note": note,
                      "evidence": known_label(evidence),
                      "badge": short_label(evidence)})
     return rows
