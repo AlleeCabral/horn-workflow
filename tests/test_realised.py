@@ -44,7 +44,7 @@ def _body(candidate, k: int = 2):
 def test_slice_matches_the_area_law_on_a_real_fold():
     """The ring the mesh writes is the section, so the slice equals the law."""
     master, candidates = _u_folds()
-    chosen = next(c for c in candidates if c.fold_id.startswith("u_fold-r0.33"))
+    chosen = next(c for c in candidates if c.fold_id.startswith("u_fold-r0.32"))
     sliced = realised_mod.slice_area(_body(chosen), chosen.centreline, chosen.s)
     law = master.area_law.evaluate(chosen.s)
     assert np.all(np.isfinite(sliced))

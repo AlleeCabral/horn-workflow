@@ -84,6 +84,23 @@ def test_a_bend_tighter_than_half_the_duct_reports_the_closing():
     assert report["risk_bands"]["low_above"] == fold.live.RISK_GENTLE_RATIO
 
 
+def test_the_u_fold_reports_the_angle_it_asks_for():
+    """A 180 degree U sampled on 42 stations reads 180, not the 175 an off-by-one gave.
+
+    The detected run's last segment sat outside the turn sum while the arc length
+    already included it, so the drawn 180 degree arc carried a 175 degree label and a
+    radius 3 mm too large: the editor and the run disagreed about the same bend
+    (HORN-226).
+    """
+    _, master = _master()
+    report = fold.check_path(fold.PathSpec.u_fold(master.length, 0.33), master,
+                             {**LIMITS, "max_outside_depth_mm": 2000.0})
+
+    bend = report["bends"][0]
+    assert bend["angle_deg"] == pytest.approx(180.0, abs=0.5)
+    assert bend["radius_m"] == pytest.approx(0.33, abs=0.002)
+
+
 def test_the_jbl_u_fold_answers_within_250_ms():
     """A drag asks for this on every step, so it has to be fast.
 
@@ -192,7 +209,7 @@ def test_d3_pins_the_jbl_fold_choice():
     chosen = choice["chosen"]
     reason = (f"{chosen.family} ({chosen.fold_id}) worst risk "
               f"{choice['worst_risk']}; considered: {choice['considered']}")
-    assert chosen.fold_id == "j_fold-r0.34-88-d03e", reason
+    assert chosen.fold_id == "j_fold-r0.34-90-b9dd", reason
     assert choice["fold_id"] == chosen.fold_id, reason
     assert chosen.family != "straight", reason
     assert choice["worst_risk"] == "high", reason

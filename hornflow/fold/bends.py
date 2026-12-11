@@ -125,9 +125,11 @@ def analyze_bends(centreline, sections, f_passband_max: float, c: float = 343.0,
 
 
 def _one_bend(i0, i1, t, s, sections, f_max, c, construction) -> Bend:
-    # total turn
+    # total turn.  The arc runs from station i0 to i1 + 1, so its turn is the sum over
+    # the same segments: the last one belongs to the arc the length already counts, and
+    # leaving it out measured a 180 degree U at 175 and a 90 degree J at 88 (HORN-226).
     angle = 0.0
-    for k in range(i0, i1):
+    for k in range(i0, min(i1 + 1, len(t) - 1)):
         d = float(np.clip(np.dot(t[k], t[k + 1]), -1.0, 1.0))
         angle += float(np.arccos(d))
     arc_len = float(s[i1 + 1] - s[i0]) if i1 + 1 < len(s) else float(s[i1] - s[i0])
