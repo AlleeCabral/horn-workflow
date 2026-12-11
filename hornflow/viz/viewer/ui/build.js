@@ -126,7 +126,10 @@
           b.disabled = true;
           window.HornflowDom.post(d.select.action, {
             run_id: runId, overrides: {}, mouth_area_m2: chosen
-          }).then(function () {
+          }).then(function (out) {
+            // The sentence is the model's; the page prints it as it stands and
+            // moves to the design that was just started (HORN-237).
+            startedNotice = (out && out.notice && out.notice.text) || null;
             return fetch('/api/view');
           }).then(function (r) {
             return r.ok ? r.json() : null;
@@ -179,6 +182,9 @@
 
   // ---------------------------------------------------------------- 05b
   var variant = 'ls';
+  // The model's one sentence about the design this page just started, kept across
+  // the view refresh so the person sees it where they clicked (HORN-237).
+  var startedNotice = null;
 
   function svg(view_box, kids, label) {
     var node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -537,6 +543,10 @@
       main.appendChild(el('p', { class: 'note muted build-design',
                                  'data-design': design.kind || '',
                                  text: design.build_note }));
+    }
+    if (startedNotice) {
+      main.appendChild(el('p', { class: 'note ok', 'data-started': 'notice',
+                                 text: startedNotice }));
     }
     if (p.build.older_run) {
       var note = el('div', { class: 'card notice', 'data-older-run': 'note' }, []);

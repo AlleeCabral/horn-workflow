@@ -78,13 +78,16 @@ def _headline(state: dict) -> dict:
     contradiction rather than two different drives (whole-phase review, item 4).
     """
     runs = state.get("simulation_runs") or []
+    first = (runs[0] or {}) if runs else {}
     best = (state.get("final_recommendations") or {}).get("best_overall") or {}
     spl = best.get("spl_mean_db")
     if spl is None:
-        spl = ((runs[0] or {}).get("metrics") or {}).get("spl_mean_db")
+        # A run in flight has no simulation run yet: the diary lists it as a row
+        # with no numbers instead of failing the whole tab (HORN-237).
+        spl = (first.get("metrics") or {}).get("spl_mean_db")
     analysis = (state.get("validation") or {}).get("excursion") or {}
     distance = float(analysis.get("observation_distance_m") or 1.0)
-    volts = (runs[0] or {}).get("drive_voltage_v") if runs else None
+    volts = first.get("drive_voltage_v")
     label = (f"at {float(volts):.4g} V, {distance:g} m" if volts
              else f"at the simulation level, {distance:g} m")
     outside_mm = None
@@ -171,11 +174,15 @@ def row(run_dir) -> dict:
     if state is None:
         return {"run_id": run_dir.name, "status": "unreadable"}
     run = state.get("run") or {}
+    status = str(run.get("status") or "completed")
     return {
         "run_id": run_dir.name,
         "created_utc": _created_utc(state, run_dir.name),
-        "status": str(run.get("status") or "completed"),
-        "label": _label(state),
+        "status": status,
+        # A run the variant just started has no numbers until it finishes, so the
+        # timeline says that instead of "unlabelled run" (HORN-237).
+        "label": ("this design is still running" if status == "running"
+                  else _label(state)),
         "headline": _headline(state),
         "badges": _badges(state),
         "note": _last_note(state),

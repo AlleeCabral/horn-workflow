@@ -1376,6 +1376,29 @@ def test_a_run_without_a_snapshot_never_moves_the_base_definition(project):
     assert b.brief.base_definition is None           # never /etc/hostname
 
 
+def test_a_run_without_a_snapshot_opens_read_only_with_one_sentence(project):
+    """A run that did not save its design cannot be changed: say so, once (HORN-237)."""
+    proj, run_id = project
+    old = proj / "runs" / "run_old"
+    old.mkdir()
+    state = json.loads((proj / "runs" / run_id / "state.json").read_text(
+        encoding="utf-8"))
+    state["schema_version"] = "1.1"
+    state["run"].pop("inputs", None)
+    (old / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+    a = AppActions(proj, base_definition=proj / "params" / "horn_jbl_1200b.yaml",
+                   run_dir=old)
+    out = a.select_run("run_old")
+
+    assert out["run_id"] == "run_old"
+    why = (a.view().get("read_only") or {}).get("why")
+    assert why, "a run without a saved design must say why it is read only"
+    assert "did not save" in why and "read only" in why
+    for word in ("schema", ".json", "inputs", "HORN-"):
+        assert word not in why, word
+
+
 def test_static_responses_declare_charset_once(tmp_path, live_server_factory):
     """``_send`` appended ``; charset=utf-8`` to a type that already had it."""
     shutil.copytree(ROOT / "params", tmp_path / "params")
