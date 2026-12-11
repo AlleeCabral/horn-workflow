@@ -50,7 +50,7 @@ CI_LOG_TAIL = 30
 # The bem.yml cases `tools/task remote` can dispatch, in the order a run takes them.
 BEM_CASES = ("pipe-20x32", "pipe-32x64", "pipe-closed", "sphere", "monopole", "piston",
              "piston-cap", "mouth-ground", "model-check", "walls-120", "walls-160",
-             "ground-3.8", "mc-level2", "jbl-stage")
+             "ground-3.8", "signal-3.8", "mc-level2", "jbl-stage")
 
 
 def say(text: str) -> None:
