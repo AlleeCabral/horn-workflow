@@ -81,6 +81,8 @@ the corner to print and measure before the horn is made, from
   HORN-163's own rule: the peak pressure at the worst joint times the tile a latch holds,
   divided by the latches along that tile's edge. `drive` says where that pressure was
   taken, and `worst_joint` names the station;
+- `pieces` and `parts_summary`, the number of pieces to print and each kind listed once,
+  and `latch_text`, the one latch number the steps and the facts both print (round 3);
 - `cord_mm`, `groove_depth_mm`, `groove_width_mm`, `gap_mm`, `squeeze_mm` and `spare_mm`,
   what the cord has to close and what it has left;
 - `parts`, the corner's own parts with their count, size and `fits` flag, and `notes`, the

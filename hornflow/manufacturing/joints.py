@@ -282,6 +282,27 @@ def test_corner(load_n: float, *, flatness_mm: float = 0.5,
 
 
 CORNER_EVIDENCE = "ANALYTICAL_ESTIMATE"
+
+
+def _pieces_words(parts) -> tuple:
+    """How many pieces to print, and each kind listed once (HORN-234, round 3).
+
+    The step and the facts read this, so the corner cannot say 'three parts' above
+    a list of four.  A kind of one is singular, and the last kind takes 'and'.
+    """
+    words = {"wall": ("wall", "walls"), "rail": ("rail bar", "rail bars"),
+             "latch": ("latch", "latches")}
+    total = sum(int(row["count"]) for row in parts)
+    listed = []
+    for row in parts:
+        count = int(row["count"])
+        one, many = words.get(row["name"], (row["name"], row["name"] + "s"))
+        listed.append(f"{count} {one if count == 1 else many}")
+    if len(listed) > 1:
+        text = ", ".join(listed[:-1]) + " and " + listed[-1]
+    else:
+        text = listed[0] if listed else ""
+    return total, text
 NO_STL_NOTE = ("There is no printable STL file yet. This card gives every size the "
                "corner needs, and the files for the printer come in a later round.")
 
@@ -326,15 +347,26 @@ def test_corner_block(params, *, frames_m=None, leg_mm: float = TEST_CORNER_MM,
     notes = list(corner.notes)
     if reason:
         notes.append(f"The load was not taken: {reason}.  The corner's sizes stand.")
+    total, listed = _pieces_words(corner.parts)
+    # One number for the latch, printed by the step and by the facts (round 3): a
+    # builder who reads 3.5 N in one place and 4 N in the other trusts neither.
+    latch_n = None if load is None else corner.rail.latch_load_n
+    latch_text = "not taken" if latch_n is None else f"{latch_n:.1f} N"
+    if latch_n is None:
+        latch_step = ("Press the cord into the groove, then close the latch. The pull "
+                      "was not taken for this run's band.")
+    else:
+        latch_step = (f"Press the cord into the groove, then close the latch. It pulls "
+                      f"with {latch_n:.1f} N.")
     return {
         "title": "Test corner: print this first",
-        "purpose": (f"A {corner.leg_mm:.0f} mm corner you print and close with the latch, "
-                    "to check the joint seals before any plywood is cut."),
+        "purpose": (f"A small {corner.leg_mm:.0f} mm corner you print and close with a "
+                    "latch. It shows whether the foam cord seals the joint before any "
+                    "plywood is cut."),
         "steps": [
-            ("Print the three parts: two wall pieces, one rail bar and one latch."),
-            (f"Close the latch to {corner.rail.latch_load_n:.0f} N and watch the cord "
-             "squeeze in its groove."),
-            (f"Measure the gap between the two walls: it has to close to "
+            f"Print the {total} pieces: {listed}.",
+            latch_step,
+            (f"Measure the gap between the two walls. It should close to "
              f"{corner.gap_mm:.2f} mm, and the cord should have {corner.spare_mm:.2f} mm "
              "of travel left."),
         ],
@@ -343,9 +375,12 @@ def test_corner_block(params, *, frames_m=None, leg_mm: float = TEST_CORNER_MM,
                 "href": "/portable/test_corner_parts.csv"},
         "leg_mm": corner.leg_mm,
         "rail_mm": corner.rail.length_mm,
+        "pieces": total,
+        "parts_summary": f"{total} pieces: {listed}",
         "segments": corner.rail.segments,
         "latches": corner.rail.latches,
-        "load_per_latch_n": None if load is None else corner.rail.latch_load_n,
+        "load_per_latch_n": latch_n,
+        "latch_text": latch_text,
         "cord_mm": corner.rail.gasket.cord_mm,
         "groove_depth_mm": corner.rail.gasket.groove_depth_mm,
         "groove_width_mm": corner.rail.gasket.groove_width_mm,

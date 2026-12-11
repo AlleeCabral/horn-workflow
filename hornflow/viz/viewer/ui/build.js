@@ -765,13 +765,15 @@
     var see = group('See', [sk ? null : (p.build.side ? sideCard(p.build) : null),
                             sk ? skeletonSheetsCard(sk)
                                : (p.build.cut_sheets ? cutSheetsCard(p.build) : null)]);
-    var make = group('Make', [sk ? null : asideCard(p.build), sk ? null : notesCard(p)]);
+    // The corner is a Make card: it sits with the parts the builder cuts, not at
+    // the bottom of the page (mockup 10, round 3).
+    var corner = ((view || {}).tables || {}).test_corner;
+    var make = group('Make', [sk ? null : asideCard(p.build),
+                              sk ? null : notesCard(p),
+                              corner ? testCornerCard(corner) : null]);
     if (choose) { main.appendChild(choose); }
     if (see) { main.appendChild(see); }
     if (make) { main.appendChild(make); }
-    var corner = ((view || {}).tables || {}).test_corner;
-    var measured = group('Test the joint', [corner ? testCornerCard(corner) : null]);
-    if (measured) { main.appendChild(measured); }
     pane.appendChild(el('div', { class: 'build-layout' }, [main]));
   }
 

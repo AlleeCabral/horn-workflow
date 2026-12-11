@@ -78,6 +78,29 @@ def test_the_card_says_there_is_no_stl_export_yet(corner):
     assert corner["csv"]["href"] == "/portable/test_corner_parts.csv"
 
 
+def test_the_step_counts_the_pieces_it_lists_and_the_latch_number_agrees(corner):
+    """The step, the facts and the table print one number each (round 3).
+
+    The step used to say "the three parts" above a list of four, and to round the
+    latch pull to a whole newton while the facts printed one decimal.
+    """
+    parts = corner["parts"]
+    total = sum(part["count"] for part in parts)
+    assert corner["pieces"] == total == 4
+    assert corner["parts_summary"].startswith("4 pieces: ")
+
+    first = corner["steps"][0]
+    assert first.startswith("Print the 4 pieces: ")
+    for part in parts:
+        assert f"{part['count']} " in first, part
+    for word in ("2 walls", "1 rail bar", "1 latch"):
+        assert word in first, first
+
+    latch = f"{corner['load_per_latch_n']:.1f} N"
+    assert corner["latch_text"] == latch
+    assert latch in corner["steps"][1], corner["steps"][1]
+
+
 def test_a_load_that_cannot_be_taken_keeps_the_corner(params, monkeypatch):
     """A run whose band the simulation does not cover keeps the corner's sizes."""
     from hornflow.manufacturing import joints as J
@@ -91,6 +114,8 @@ def test_a_load_that_cannot_be_taken_keeps_the_corner(params, monkeypatch):
 
     assert corner["leg_mm"] == 150.0
     assert corner["load_per_latch_n"] is None
+    assert corner["latch_text"] == "not taken"
+    assert "was not taken" in corner["steps"][1]
     assert corner["parts"]
     assert any("not taken" in note for note in corner["notes"])
 
@@ -108,22 +133,28 @@ def test_the_parts_csv_is_written_into_the_deliverables(tmp_path, params):
     assert "yes" in rows and ",no" not in rows
 
 
-def test_build_shows_the_test_corner_card():
-    """The Build tab draws the corner: every number with its unit, nothing clipped."""
+def _corner_view():
+    """The Build view of the shipped example, with the corner card in it."""
     import json
 
-    from dom_support import dom as _dom, render as _render, skip_unless_available
     from hornflow.app import view as V
     from hornflow.architecture.front_loaded import build_master
     from hornflow.manufacturing.portable import report
 
-    skip_unless_available()
     params = config.load(PARAMS)
     _design, master = build_master(params, "folded_horn")
     state = json.loads((ROOT / "tests" / "fixtures" / "app_view" /
                         "jbl_state_trimmed.json").read_text(encoding="utf-8"))
     state["portable"] = report.portable_block(params, master)
-    view = V.build_view(state)
+    return V.build_view(state)
+
+
+def test_build_shows_the_test_corner_card():
+    """The Build tab draws the corner: every number with its unit, nothing clipped."""
+    from dom_support import dom as _dom, render as _render, skip_unless_available
+
+    skip_unless_available()
+    view = _corner_view()
 
     dom = _dom(_render(view), tab="build")
 
@@ -131,13 +162,50 @@ def test_build_shows_the_test_corner_card():
     assert "Test corner: print this first" in dom
     assert 'data-test-corner="purpose"' in dom
     assert 'data-test-corner="steps"' in dom
-    for label in ("Leg", "Rail", "Parts to print", "Latch load", "Cord", "Groove",
-                  "Gap to close", "Cord squeeze", "Travel left"):
+    for label in ("Cord", "Groove, depth by width", "Latch pull",
+                  "Gap the cord closes", "Cord squeeze", "Travel left"):
         assert label in dom, label
+    # the card is a Make card, above any heading of its own (mockup 10, round 3)
+    assert dom.find(">Make<") < dom.find('data-test-corner="card"')
+    assert "Test the joint" not in dom
+    # the parts are drawn to one scale, each with its size on it
     assert "corner-part" in dom
+    assert 'data-corner-scale="true"' in dom
+    assert "150 mm" in dom and "40 mm" in dom
+    for part in ("wall", "rail", "latch"):
+        assert 'data-corner-part="%s"' % part in dom, part
     assert "test_corner_parts.csv" in dom
     assert "no printable STL file yet" in dom
     # The badge a person reads is the word, not the stored label (the view data
     # still carries the label; only the screen text is held to plain words).
     assert 'data-test-corner="badge"' in dom
     assert ">estimate<" in dom
+
+
+_CORNER_WIDTH_PROBE = """(function () {
+  var row = document.querySelector('.corner-parts');
+  var svgs = row ? row.querySelectorAll('svg') : [];
+  document.documentElement.setAttribute('data-corner-width',
+    (row ? Math.round(row.getBoundingClientRect().width) : 0) + ';' + svgs.length);
+}());"""
+
+
+def test_the_corner_drawing_is_capped_so_the_labels_stay_small():
+    """At 1920 the drawings keep the 900 px cap and draw one SVG per piece."""
+    import re
+
+    from dom_support import (dom as _dom, render_with as _render_with,
+                             skip_unless_available)
+
+    skip_unless_available()
+    view = _corner_view()
+
+    dom = _dom(_render_with(view, _CORNER_WIDTH_PROBE, at_end=True), tab="build",
+               width=1920)
+
+    found = re.search(r'data-corner-width="(\d+);(\d+)"', dom)
+    assert found is not None, "the corner drawing was not measured"
+    width, count = int(found.group(1)), int(found.group(2))
+    assert count == 4, count          # two walls, one rail bar, one latch
+    assert 0 < width <= 900, width
+
