@@ -43,7 +43,9 @@
     <button id="btnUnits" type="button">m</button>
     <div class="dim intro">
       Drag = orbit, right-drag = pan, wheel = zoom.
-      Colour is the material exported in the GLB (wall, outer, centreline, stations).
+      Colour is the material the run's own scene carries: the skeleton horn's
+      printed throat, five plywood sections and frames, or the duct a run made
+      before that block existed.
     </div>
   </div>
 </div>
@@ -86,6 +88,16 @@ function clearLegend() {
 function mountRoot(root) {
   if (sceneRoot) { scene.remove(sceneRoot); }
   sceneRoot = root;
+  // The skeleton horn's parts are drawn flat, in the colour the legend names:
+  // mockup 11's picture is a drawing, and a lit surface shifts every colour it
+  // shows (HORN-221).  The scene's other parts keep the lit material the GLB
+  // carries.  DoubleSide keeps the part visible whichever way its faces wind.
+  root.traverse(o => {
+    if (o.isMesh && o.name && o.name.indexOf('skeleton-') === 0 && o.material) {
+      o.material = new THREE.MeshBasicMaterial({ color: o.material.color.getHex(),
+                                                 side: THREE.DoubleSide });
+    }
+  });
   scene.add(root);
   const box = new THREE.Box3().setFromObject(root);
   const size = box.getSize(new THREE.Vector3()); const c = box.getCenter(new THREE.Vector3());
@@ -202,6 +214,7 @@ addEventListener('resize', () => {
 <script src="ui/vendor/uPlot.iife.min.js"></script>
 <script src="ui/dom.js"></script>
 <script src="ui/app.js"></script>
+<script src="ui/colours.js"></script>
 <script src="ui/charts.js"></script>
 <script src="ui/build.js"></script>
 <script src="ui/sound.js"></script>

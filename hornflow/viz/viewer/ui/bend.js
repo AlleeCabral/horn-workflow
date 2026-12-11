@@ -334,9 +334,10 @@
         ? (model.size.caption || model.size.outside_text || '')
         : '');
     }
-    if (model && model.hint) {
+    if (model && model.hint && state.side === true) {
       // The hint belongs to the whole view, under the drawing, not to the drawing's
-      // own box: it must not push a label out of it.
+      // own box: it must not push a label out of it.  It is the side drawing's own
+      // sentence (the orange handle), so the 3-D picture does not carry it.
       host.appendChild(el('p', { class: 'bend-hint', 'data-hint': 'drawing',
                                  text: model.hint }));
     }
@@ -354,7 +355,8 @@
     var bar = el('div', { class: 'bend-toolbar', role: 'toolbar',
                           'aria-label': 'View tools' }, []);
     var edit = el('button', { class: 'btn', type: 'button', text: 'Edit bends',
-                              'aria-pressed': 'true', id: 'bend-edit' });
+                              'aria-pressed': (state.side ? 'true' : 'false'),
+                              id: 'bend-edit' });
     edit.addEventListener('click', function () {
       edit.setAttribute('aria-pressed',
                         edit.getAttribute('aria-pressed') === 'true' ? 'false'
@@ -605,6 +607,9 @@
 
   function mountScene(glbBase64) {
     var s3d = window.HornflowScene3D;
+    // With the skeleton colours the 3-D picture is the run's own horn (HORN-221):
+    // the editor's preview would replace it with the poster's one-colour duct.
+    if (((state.view || {}).viewer || {}).colours) { return; }
     if (!s3d || !glbBase64) { return; }
     try {
       var bin = atob(glbBase64), bytes = new Uint8Array(bin.length);
@@ -687,6 +692,13 @@
   }
 
   function render(view) {
+    // Mockup 11 (HORN-221): a run that carries the skeleton colours opens on the
+    // 3-D picture, with the colours beside it, and Edit bends brings the side
+    // drawing and the bend panel back.  A run without them opens as it always
+    // has (mockup 02): the side drawing, the editor on.
+    if (state.view === null) {
+      state.side = !(((view || {}).viewer || {}).colours);
+    }
     state.view = view;
     var bend = (view && view.bend) || {};
     var runId = ((view || {}).run || {}).run_id || null;

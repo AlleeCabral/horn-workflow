@@ -53,16 +53,70 @@ def annotations_for(state, *, units: str = "m") -> dict:
     }
 
 
-def viewer_view(project_name: str, design_words: str) -> dict:
-    """What the Viewer tab loads: its title, its page and the run's scene.
+def viewer_view(state, project_name: str, design_words: str) -> dict:
+    """What the Viewer tab loads: its title, its page, the run's scene, its colours.
 
     The scene is per run: the page reloads it when the run changes, so the
     geometry on screen always belongs to the numbers beside it (HORN-65).
+
+    ``colours`` is the legend mockup 11 asks for, built from the run's skeleton
+    block: the six parts and the two frames, each with the span it covers, and
+    the two toggles.  A run written before the skeleton block existed has none,
+    and the page keeps its old panel.
     """
+    block = (_as_dict(state).get("portable") or {}).get("skeleton") or {}
     return {
         "title": f"{project_name}, {design_words}",
         "html": "viewer/viewer.html",
         "scene": "viewer/scene.glb",
+        "colours": skeleton_colours(block),
         "features": {"dimensions": True, "units": "m", "mm_toggle": True,
                      "compare": False, "reference_glb": None},
     }
+
+
+def skeleton_colours(block: dict) -> dict | None:
+    """The colour legend for the skeleton horn, or ``None`` without the block.
+
+    Every row is the model's: the span comes from the section's own stations, the
+    joint line from ``joints_mm`` and the mouth from the block's mouth.  The page
+    prints the words and the swatch class; it computes no span and no colour.
+    """
+    from ...manufacturing import skeleton as _skeleton
+
+    side = (block or {}).get("side") or {}
+    sections = side.get("sections") or []
+    if not sections:
+        return None
+    rows = []
+    for section in sections:
+        index = int(section.get("index") or 0)
+        key = "throat" if index == 0 else f"sec-{index}"
+        label = "Printed throat" if index == 0 else f"Section {index}"
+        start = _metres(section.get("from_mm") or 0.0)
+        end = _metres(section.get("to_mm") or 0.0)
+        material = f", {_skeleton.PRINT_MATERIAL}" if index == 0 else ""
+        rows.append({"key": key, "swatch": key, "label": label,
+                     "detail": f"{start} to {end} m{material}"})
+    joints = [float(joint) for joint in side.get("joints_mm") or []]
+    if len(joints) > 1:
+        rows.append({"key": "frames", "swatch": "frames", "label": "Joint frames",
+                     "detail": "at " + ", ".join(_metres(joint) for joint in joints[:-1])
+                               + " m"})
+    mouth = side.get("mouth") or {}
+    if mouth.get("width_mm") and mouth.get("height_mm"):
+        rows.append({"key": "mouth", "swatch": "mouth", "label": "Mouth frame",
+                     "detail": f"{_metres(mouth['width_mm'])} x "
+                               f"{_metres(mouth['height_mm'])} m"})
+    return {
+        "title": "Colours",
+        "note": "each part keeps its colour in every view",
+        "rows": rows,
+        "toggles": [{"key": "colours", "label": "Show section colours", "on": True},
+                    {"key": "frames", "label": "Show frames", "on": True}],
+    }
+
+
+def _metres(value) -> str:
+    """A millimetre figure as metres to two places, the way the mockup reads it."""
+    return f"{float(value) / 1e3:.2f}"

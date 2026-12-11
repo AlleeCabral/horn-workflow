@@ -1318,9 +1318,20 @@ _DRAWING_PROBE = """(function () {
 
 
 def _drawing_page(pipeline_run, width=1440, action=""):
-    """The Viewer, rendered, with the drawing measured once it is on the page."""
+    """The Viewer, rendered, with the drawing measured once it is on the page.
+
+    The side drawing is the editor's own view: a run with the skeleton colours
+    opens on the 3-D picture (mockup 11, HORN-221).  The first render applies that
+    opening, the side flag is then set, and the second render paints the drawing
+    this test measures.
+    """
     view = _bent_local_view(pipeline_run)
     action = action or ("window.HornflowBend.render(window.HornflowView);"
+                        " var b = document.getElementById('bend-edit');"
+                        " if (b && b.getAttribute('aria-pressed') !== 'true')"
+                        " { b.click(); }"
+                        " window.HornflowBend.state.side = true;"
+                        " window.HornflowBend.render(window.HornflowView);"
                         " window.HornflowBend.ask(true);")
     script = _bend_script(action) + chr(10) + _DRAWING_PROBE
     return view, _dom(_render_with(view, script, at_end=True), tab="viewer",

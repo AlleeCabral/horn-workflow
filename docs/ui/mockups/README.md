@@ -33,6 +33,23 @@ joint check at 24 V rms. A printed throat to 0.29 m, three sections of 9 mm birc
 The 3-D picture in 06b is a drawing, not the app's renderer. Latch force and cord length are
 estimates. 01 Bench and 04 Diary stay the targets, at 24 V rms and without AKABAK (HORN-224).
 
+## Round 3 (2026-12-11): the repair's screens
+
+Made after the Phase 8 repair, from the same model: the comparison, the skeleton Build, the
+test corner and the Viewer's colours. Each is the target for its ticket, and each replaces the
+older screen beside its name.
+
+| Screen | Files | What it shows | Ticket |
+|---|---|---|---|
+| Diary: comparison | `round3/08-diary-compare.html` / `.png` | Two designs as built: one sentence for two mouths, the 3-D numbers, real names, what differs | HORN-233 |
+| Build: skeleton | `round3/09-build-skeleton.html` / `.png` | The skeleton horn first: side view, one row per section, the cut sheets | HORN-222 |
+| Test corner | `round3/10-test-corner.html` / `.png` | The corner to print and measure before the horn, with its load, parts and CSV | HORN-234 |
+| Viewer: colours | `round3/11-viewer-colours.html` / `.png` | The skeleton horn in 3-D, one part per section in its colour, the legend with part lengths, two toggles | HORN-221 |
+
+Round 3's Viewer is the colour round only: Orbit, its drag and zoom, the Top and Side buttons
+and the Dimensions panel keep working, and Explode, Cutaway, the tile seams and the details
+panel stay for the rest of HORN-221, from `06b-viewer-skeleton-3d`.
+
 Not yet in the mockups: the transport cart (decision D9, roadmap Task 4.10) and the Workflow tab
 (already built, see `docs/ui/`).
 

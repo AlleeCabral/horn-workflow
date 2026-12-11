@@ -143,6 +143,26 @@ def test_the_side_view_is_the_skeleton_horn_not_the_old_printed_rings(block):
     assert side["sections"][-1]["to_mm"] == side["length_mm"]
 
 
+def test_every_side_station_carries_the_width_the_3d_view_sweeps(block):
+    """A station is `[station, half height, half width]`: the 3-D part needs both.
+
+    The Viewer sweeps the same outline the side drawing uses (HORN-221), so the
+    width is the run's own `cutlist.section_size_m` and not a second guess.
+    """
+    side = block["side"]
+    mouth = side["mouth"]
+    last = side["sections"][-1]["outline"]
+    assert max(point[2] for point in last) == pytest.approx(
+        float(mouth["width_mm"]) / 2.0, abs=0.6)
+    assert all(len(point) == 3 for row in side["sections"] for point in row["outline"])
+    # the top row and the bottom row of one station carry the same width
+    first = side["sections"][0]["outline"]
+    half = len(first) // 2
+    top = [(point[0], point[2]) for point in first[:half]]
+    bottom = sorted((point[0], point[2]) for point in first[half:])
+    assert top == bottom
+
+
 def test_no_cut_sheet_tab_draws_the_same_shapes_as_another(block):
     """A tab whose drawings another tab already shows is a tab that does nothing."""
     import json

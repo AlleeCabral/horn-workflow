@@ -295,6 +295,10 @@ def _side(design, joints_m) -> dict:
     the mouth part, which is not this design.  This one is the skeleton's own
     duct: the printed throat to ``PRINTED_TO_M``, then the five plywood sections
     between the frames, each at the height the cut list cuts it.
+
+    Every point carries its station, its half height and its half width, so the
+    Viewer can sweep the same outline into a 3-D part without a second source for
+    the run's shape (HORN-221).  The side drawing reads the first two.
     """
     from . import cutlist
 
@@ -305,9 +309,11 @@ def _side(design, joints_m) -> dict:
         top, bottom = [], []
         for index in range(SIDE_SAMPLES + 1):
             x_m = from_m + (to_m - from_m) * index / SIDE_SAMPLES
-            _width, height = cutlist.section_size_m(design, x_m)
-            top.append([round(x_m * 1e3, 1), round(height * 1e3 / 2.0, 1)])
-            bottom.append([round(x_m * 1e3, 1), round(-height * 1e3 / 2.0, 1)])
+            width, height = cutlist.section_size_m(design, x_m)
+            top.append([round(x_m * 1e3, 1), round(height * 1e3 / 2.0, 1),
+                        round(width * 1e3 / 2.0, 1)])
+            bottom.append([round(x_m * 1e3, 1), round(-height * 1e3 / 2.0, 1),
+                           round(width * 1e3 / 2.0, 1)])
         return top + list(reversed(bottom))
 
     sections = [{"index": 0, "label": "Throat", "kind": "printed",

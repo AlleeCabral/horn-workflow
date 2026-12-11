@@ -8,22 +8,36 @@ import shutil
 from pathlib import Path
 
 from ..manufacturing import meshbuild
-from . import gltf
+from . import gltf, skeleton_scene
 
 _VIEWER_DIR = Path(__file__).resolve().parent / "viewer"
 
 
-def build_scene_parts(candidate, field=None) -> list:
+def build_scene_parts(candidate, field=None, skeleton=None) -> list:
     """Parts for one folded candidate: duct, centreline, stations, throat, mouth.
 
     ``field`` (task 3.10) adds the coloured mouth plane: the 3-D field's level at
     a grid of points, as a mesh with per-vertex colours (COLOR_0).
+
+    ``skeleton`` (HORN-221) replaces the one-colour duct with the skeleton horn
+    the run is built from: one part per section in mockup 11's colour, then the
+    frames.  A reader that does not pass it gets the duct the Viewer has always
+    drawn, so no old caller changes.
 
     The scene is drawn in the fold's playing pose (``domain.orientation``), the
     same pose the solver and the field map use, so the coloured mouth plane lands
     on the mouth it was solved for.
     """
     from ..domain import orientation
+
+    if skeleton and skeleton.get("side"):
+        # The skeleton is the straight horn the run makes; the field plane, when
+        # the run has a 3-D result, still belongs on its mouth.
+        parts = skeleton_scene.scene_parts(skeleton)
+        coloured = field_part(candidate, field) if candidate is not None else None
+        if coloured is not None:
+            parts.append(coloured)
+        return parts
 
     candidate = orientation.playing_candidate(candidate)
     parts = []
@@ -116,13 +130,16 @@ def viewer_dir() -> Path:
 
 
 def write_viewer(candidate, out_dir, title: str = "folded horn", app_view=None,
-                 annotations=None, glb_source=None, field=None) -> dict:
+                 annotations=None, glb_source=None, field=None, skeleton=None) -> dict:
     """Write scene.glb, the self-contained viewer shell and the vendored assets.
 
     ``app_view`` (the HornFlow-emitted view model) and ``annotations`` (the
     dimension figures) are optional and feature-detected: when ``app_view`` is
     absent or empty the page renders **only** the Viewer tab and behaves exactly
     like the original viewer.
+
+    ``skeleton`` (HORN-221) is the run's stored skeleton block: passed, the scene
+    is the skeleton horn, one coloured part per section, instead of the duct.
 
     ``glb_source`` reuses an existing ``scene.glb`` instead of building one from
     ``candidate`` - that is what lets ``--emit-ui`` refresh the shell of an
@@ -135,7 +152,7 @@ def write_viewer(candidate, out_dir, title: str = "folded horn", app_view=None,
         if Path(glb_source).resolve() != glb_path.resolve():
             shutil.copyfile(glb_source, glb_path)
     else:
-        parts = build_scene_parts(candidate, field)
+        parts = build_scene_parts(candidate, field, skeleton)
         glb_path = gltf.write_glb(parts, glb_path)
 
     b64 = base64.b64encode(glb_path.read_bytes()).decode("ascii")

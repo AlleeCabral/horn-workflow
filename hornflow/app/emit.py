@@ -71,6 +71,8 @@ def emit_ui_for_run(run_dir, *, now=None, host: str = "static") -> dict:
             f"no scene.glb under {vdir}; run the pipeline once to build the geometry")
 
     title = view["viewer"]["title"] or state.project.get("name", "")
+    # The scene is the run's own file, reused as it was written: --emit-ui refreshes
+    # the shell and the view model, not the geometry (HORN-190).
     files = viz_export.write_viewer(None, vdir, title=title, app_view=view,
                                     glb_source=glb)
     files["app_view"] = view_mod.emit_view(view, vdir / "app_view.json")
