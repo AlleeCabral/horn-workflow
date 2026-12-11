@@ -202,6 +202,9 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/api/diary/diff":
             return self._json(self.actions.diary_diff(_first(query, "a"),
                                                       _first(query, "b")))
+        if path == "/api/diary/compare":
+            return self._json(self.actions.diary_compare(_first(query, "a"),
+                                                         _first(query, "b")))
         if path == "/api/diary/overlay":
             ids = [part for part in str(_first(query, "ids") or "").split(",")
                    if part.strip()]

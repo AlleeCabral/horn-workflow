@@ -912,6 +912,16 @@ class AppActions:
             self._require_existing(run_id)
         return _diary.diff(self.run_root, a, b)
 
+    def diary_compare(self, a, b) -> dict:
+        """Two designs side by side: every number both runs carry, and the difference."""
+        from . import diary as _diary
+
+        if a in (None, "") or b in (None, ""):
+            raise ApiError("run_id_required", "name both runs to compare", status=400)
+        for run_id in (a, b):
+            self._require_existing(run_id)
+        return _diary.compare(self.run_root, a, b)
+
     def diary_overlay(self, ids) -> dict:
         """The SPL series of several runs, or the reason they cannot be shown together."""
         from . import diary as _diary

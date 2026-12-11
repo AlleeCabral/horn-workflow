@@ -52,6 +52,56 @@ def diary_root(tmp_path_factory):
     return runs
 
 
+@pytest.fixture(scope="module")
+def two_horns(tmp_path_factory):
+    """Two real runs: the brief's 1.60 m2 mouth, and a 0.90 m2 mouth at its fold.
+
+    The mouth moves with its own area here (the length follows the flare), because the
+    shipped brief gives all four and a change to one alone is refused.  The second run
+    is marked as the fold D3 ranked first, which is what a saved path records
+    (ADR-0019), so the two designs differ in the mouth and in how they fold.
+    """
+    base = tmp_path_factory.mktemp("two-horns")
+    params_dir = base / "params"
+    shutil.copytree(PARAMS, params_dir)
+    raw = yaml.safe_load(DEFINITION.read_text(encoding="utf-8"))
+    runs = base / "runs"
+    for name, overrides in (("brief.yaml", {}),
+                            ("small.yaml", {"horn.mouth_area": 9000.0,
+                                            "horn.length": "auto"})):
+        path = params_dir / name
+        path.write_text(yaml.safe_dump(config.apply_overrides(raw, overrides)),
+                        encoding="utf-8")
+        run_pipeline(path, out_root=runs)
+    small = next(p for p in runs.iterdir()
+                 if _snapshot_value(p, "mouth_area") == 9000.0)
+    _mark_the_fold(small)
+    return runs
+
+
+def _snapshot_value(run_dir, key: str):
+    """One value from a run's own input snapshot, or None."""
+    try:
+        raw = yaml.safe_load((Path(run_dir) / "inputs" / "definition.yaml")
+                             .read_text(encoding="utf-8")) or {}
+        return (raw.get("horn") or {}).get(key)
+    except (OSError, yaml.YAMLError):
+        return None
+
+
+def _mark_the_fold(run_dir) -> None:
+    """Store the fold D3 ranked first as the design, the way a saved path does."""
+    raw = json.loads((Path(run_dir) / "state.json").read_text(encoding="utf-8"))
+    chosen = (((raw.get("validation") or {}).get("fold_selection") or {})
+              .get("chosen") or {})
+
+    def apply(state):
+        state.validation["design"] = {"kind": "fold", "fold_id": chosen["fold_id"],
+                                      "family": chosen["family"], "saved_utc": None}
+
+    update_state(Path(run_dir) / "state.json", apply)
+
+
 def _ids(run_root) -> list:
     """The run ids ordered by their snapshotted horn length, then by name.
 
@@ -371,8 +421,9 @@ def test_the_comparison_has_both_values_a_delta_and_a_better_side(diary_root):
     for row in out["rows"]:
         assert row["a"] is not None and row["b"] is not None
         assert row["label"] and row["unit"]
-        assert row["delta"] == pytest.approx(row["b"] - row["a"])
+        assert row["delta"] == round(row["b"] - row["a"], row["digits"])
         assert row["better"] in ("a", "b", None)
+        assert row["better_text"] in ("A", "B", "even", "a choice", "not ranked")
         assert row["badge"] in ("estimate", "1-D model")
 
 
@@ -390,7 +441,14 @@ def test_the_better_side_follows_the_metric_and_a_choice_ranks_nothing(diary_roo
     level = rows["spl_mean_db"]
     assert level["note"].startswith("at ") and level["note"].endswith(" m")
     assert rows["mouth_area_m2"]["better"] is None
+    assert rows["mouth_area_m2"]["better_text"] == "a choice"
     assert rows["path_length_m"]["better"] is None
+    # Two values that print the same are not a difference: the area law error is 0.00
+    # percent on both runs, and naming a winner on it would be noise (HORN-231).
+    area = rows["area_law_percent"]
+    assert area["better"] is None
+    assert area["better_text"] == "even"
+    assert area["delta"] == 0.0
 
 
 def test_a_metric_one_run_does_not_carry_is_left_out(diary_root, tmp_path):
@@ -400,7 +458,7 @@ def test_a_metric_one_run_does_not_carry_is_left_out(diary_root, tmp_path):
         shutil.copytree(Path(diary_root) / run_id, root / run_id)
     target = root / long / "state.json"
     raw = json.loads(target.read_text(encoding="utf-8"))
-    raw.pop("portable", None)
+    raw.pop("architecture_candidates", None)
     target.write_text(json.dumps(raw), encoding="utf-8")
 
     out = diary.compare(root, short, long)
@@ -430,6 +488,50 @@ def test_a_comparison_across_two_schemas_is_refused(diary_root, tmp_path):
 
     assert out["rows"] is None
     assert "not comparable" in out["reason"]
+
+
+def test_two_horns_are_labelled_and_the_built_deltas_named(two_horns):
+    """A different mouth and a different fold: both curves labelled, both built deltas.
+
+    The overlay names each curve, and the comparison table is the built difference the
+    Diary had no row for: the mouth each run was built for, the mass and the panels its
+    design needs.
+    """
+    brief = next(p for p in Path(two_horns).iterdir()
+                 if _snapshot_value(p, "mouth_area") == 16000.0)
+    small = next(p for p in Path(two_horns).iterdir()
+                 if _snapshot_value(p, "mouth_area") == 9000.0)
+
+    overlay = diary.overlay(two_horns, [brief.name, small.name])
+    assert overlay["refused"] is None
+    labels = [series["label"] for series in overlay["series"]]
+    assert all(labels) and labels[0] != labels[1]
+
+    table = diary.compare(two_horns, brief.name, small.name)
+    rows = {row["key"]: row for row in table["rows"]}
+    mouth = rows["mouth_area_m2"]
+    assert mouth["a"] != mouth["b"]
+    assert mouth["delta"] == round(mouth["b"] - mouth["a"], mouth["digits"])
+    assert mouth["better"] is None
+    assert rows["mass_kg"]["delta"] != 0.0
+    assert rows["panel_count"]["delta"] != 0.0
+    assert rows["panel_count"]["better_text"] in ("A", "B")
+
+
+def test_the_compare_route_answers_two_runs(diary_root, live_server_factory):
+    short, long = _ids(diary_root)
+    srv = live_server_factory(_actions(diary_root, short))
+    qa, qb = urllib.parse.quote(short), urllib.parse.quote(long)
+
+    status, text = srv.get_text(f"/api/diary/compare?a={qa}&b={qb}")
+    assert status == 200
+    body = json.loads(text)
+    assert body["a"]["run_id"] == short and body["b"]["run_id"] == long
+    assert body["rows"] and body["reason"] is None
+
+    status, text = srv.get_text(f"/api/diary/compare?a={qa}")
+    assert status == 400
+    assert json.loads(text)["error"]["code"] == "run_id_required"
 
 
 def test_created_utc_falls_back_to_the_run_id(diary_root, tmp_path):
