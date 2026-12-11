@@ -175,14 +175,30 @@ def pick_gasket(flatness_mm: float = 0.5) -> Gasket:
 
 
 # --------------------------------------------------------------------------- #
-#  the corner rail and the test corner (HORN-228)
+#  the corner rail and the test lap (HORN-228, HORN-245)
 # --------------------------------------------------------------------------- #
 RAIL_SECTION_MM = (30.0, 30.0)      # the rail's outer square, mm
 RAIL_WALL_MM = 4.0                  # the rail's printed wall, mm
 LATCH_SPACING_MM = 200.0            # one latch every 200 mm of rail
 LATCH_MM = (40.0, 25.0, 20.0)       # a printed hook latch, mm
-TEST_CORNER_MM = 150.0              # the leg of the printable test corner, mm
-TEST_WALL_MM = 9.0                  # the test corner's wall, mm
+TEST_LAP_MM = 150.0                 # the leg of the two tile ends the lap is tested on
+TEST_WALL_MM = 9.0                  # the plywood the test lap's tile ends are cut from
+CAUL_MM = (150.0, 40.0, 18.0)       # the test lap's caul: length, width, thickness
+STRAP_MM = (150.0, 25.0, 2.0)       # a 25 mm ratchet strap, as the test lap lays it
+
+
+def lap_step_mm(tile_mm: float, foam_mm: float = None) -> float:
+    """How far the bore steps outward at a lap, from the build-up [mm].
+
+    The bigger section's tile lies on the smaller tile's outside face, so the
+    step is the tile's thickness plus the foam left under it: the foam strip
+    starts at 3 mm and is squeezed by up to ``SQUEEZE_MAX`` of its cord, so
+    about 11 mm of tile and foam (HORN-245).
+    """
+    from . import cutlist
+
+    foam = cutlist.FOAM_MM if foam_mm is None else float(foam_mm)
+    return float(tile_mm) + foam * (1.0 - SQUEEZE_MAX)
 
 
 @dataclass
@@ -230,68 +246,87 @@ def corner_rail(length_m: float, load_n: float, *, printer: str = "common",
     )
 
 
-@dataclass
-class TestCorner:
-    """The printable corner: two walls, one rail, one latch, and what to measure."""
+def rail_mass_kg(length_mm: float, material: str = "PETG") -> float:
+    """The mass of one printed rail bar: its square section less its wall [kg]."""
+    from . import printing
 
-    leg_mm: float
-    rail: CornerRail
-    gap_mm: float                # the flatness the cord has to close
-    squeeze_mm: float            # the squeeze the cord gets at that gap
-    spare_mm: float              # the travel the cord has left
+    a = RAIL_SECTION_MM[0]
+    area_mm2 = a * a - (a - 2.0 * RAIL_WALL_MM) ** 2
+    return round(area_mm2 * float(length_mm) * 1e-9 * printing.DENSITY[material], 4)
+
+
+def latch_mass_kg(material: str = "PETG") -> float:
+    """The mass of one printed latch, as the solid its three sizes describe [kg]."""
+    from . import printing
+
+    volume = float(LATCH_MM[0] * LATCH_MM[1] * LATCH_MM[2]) * 1e-9
+    return round(volume * printing.DENSITY[material], 4)
+
+
+@dataclass
+class TestLap:
+    """The joint built and measured before the horn: two tile ends, a strap."""
+
+    tile_mm: float
+    step_mm: float               # the bore step the lap makes, mm
+    foam_mm: float               # the foam strip's own thickness, mm
+    squeezed_mm: tuple           # what the foam measures when it is pulled down
     parts: list = field(default_factory=list)
     notes: list = field(default_factory=list)
 
 
-def test_corner(load_n: float, *, flatness_mm: float = 0.5,
-                leg_mm: float = TEST_CORNER_MM, printer: str = "common") -> TestCorner:
-    """The corner to print and measure before the horn is made (HORN-228).
+def test_lap(*, tile_mm: float = TEST_LAP_MM, wall_mm: float = TEST_WALL_MM) -> TestLap:
+    """The lap to build and measure before the horn is made (HORN-245).
 
-    Two wall stubs ``leg_mm`` square, one rail and one latch: it fits the smallest
-    common bed, costs about an hour, and tells the builder what the full horn will
-    ask of the cord and the latch.  The squeeze is the middle of the cord's range,
-    as a static face seal is set, and the spare is the travel left over a worse gap.
+    Two tile ends of the horn's own plywood, a stiff bar on one end, a foam strip
+    in the overlap, a caul and a strap: the joint B the whole horn is built of,
+    150 mm of it, made from the parts a builder already has.  It answers the two
+    things the app does not decide: whether one strap squeezes the foam enough,
+    and which latch closes the corner rails.
     """
-    from . import printing
+    from . import cutlist
 
-    rail = corner_rail(float(leg_mm) / 1e3, load_n, printer=printer,
-                       flatness_mm=flatness_mm)
-    travel = float(rail.gasket.travel_mm)
-    gap = min(float(flatness_mm), travel)
-    squeeze = rail.gasket.cord_mm * 0.5 * (SQUEEZE_MIN + SQUEEZE_MAX)
+    foam = float(cutlist.FOAM_MM)
     parts = [
-        {"name": "wall", "count": 2,
-         "size_mm": (float(leg_mm), float(leg_mm), TEST_WALL_MM),
-         "fits": printing.fits((float(leg_mm), float(leg_mm), TEST_WALL_MM), printer)},
-        {"name": "rail", "count": 1,
-         "size_mm": (round(rail.length_mm / rail.segments, 1), *rail.section_mm),
-         "fits": rail.fits},
-        {"name": "latch", "count": 1, "size_mm": LATCH_MM,
-         "fits": printing.fits(LATCH_MM, printer)},
+        {"name": "tile end", "count": 2, "made": "cut",
+         "size_mm": (float(tile_mm), float(tile_mm), float(wall_mm)),
+         "material": f"{wall_mm:g} mm birch plywood"},
+        {"name": "stiff bar", "count": 1, "made": "cut",
+         "size_mm": (float(tile_mm), float(cutlist.STIFF_BAR_MM), 15.0),
+         "material": "15 mm birch plywood"},
+        {"name": "foam strip", "count": 1, "made": "bought",
+         "size_mm": (float(tile_mm), float(cutlist.LAP_MM), foam),
+         "material": "closed cell EPDM foam"},
+        {"name": "caul", "count": 1, "made": "cut", "size_mm": CAUL_MM,
+         "material": "18 mm plywood, curved to the tile"},
+        {"name": "strap", "count": 1, "made": "bought", "size_mm": STRAP_MM,
+         "material": "25 mm ratchet strap"},
     ]
+    squeezed = (round(foam * (1.0 - SQUEEZE_MAX), 2), round(foam * (1.0 - SQUEEZE_MIN), 2))
     notes = [
-        (f"{rail.gasket.cord_mm:.0f} mm EPDM cord in a "
-         f"{rail.gasket.groove_depth_mm:.2f} mm deep, "
-         f"{rail.gasket.groove_width_mm:.2f} mm wide groove"),
-        (f"close the latch to {rail.latch_load_n:.0f} N and measure the gap: it has "
-         f"to close {gap:.2f} mm"),
+        (f"One strap pulls the caul down on the overlap; the foam starts at {foam:.2f} mm "
+         f"and should not close past {squeezed[0]:.2f} mm or stop short of "
+         f"{squeezed[1]:.2f} mm."),
+        (f"The bore steps outward by {lap_step_mm(wall_mm):.1f} mm at the overlap, the "
+         f"way it does at every joint of the horn."),
     ]
-    return TestCorner(leg_mm=float(leg_mm), rail=rail, gap_mm=round(gap, 2),
-                      squeeze_mm=round(squeeze, 2), spare_mm=round(travel - gap, 2),
-                      parts=parts, notes=notes)
+    return TestLap(tile_mm=float(tile_mm), step_mm=round(lap_step_mm(wall_mm), 1),
+                   foam_mm=round(foam, 2), squeezed_mm=squeezed, parts=parts, notes=notes)
 
 
-CORNER_EVIDENCE = "ANALYTICAL_ESTIMATE"
+LAP_EVIDENCE = "ANALYTICAL_ESTIMATE"
 
 
 def _pieces_words(parts) -> tuple:
-    """How many pieces to print, and each kind listed once (HORN-234, round 3).
+    """How many pieces to make, and each kind listed once (HORN-234, round 3).
 
-    The step and the facts read this, so the corner cannot say 'three parts' above
-    a list of four.  A kind of one is singular, and the last kind takes 'and'.
+    The step and the facts read this, so the lap cannot say 'three parts' above
+    a list of six.  A kind of one is singular, and the last kind takes 'and'.
     """
-    words = {"wall": ("wall", "walls"), "rail": ("rail bar", "rail bars"),
-             "latch": ("latch", "latches")}
+    words = {"tile end": ("tile end", "tile ends"),
+             "stiff bar": ("stiff bar", "stiff bars"),
+             "foam strip": ("foam strip", "foam strips"),
+             "caul": ("caul", "cauls"), "strap": ("strap", "straps")}
     total = sum(int(row["count"]) for row in parts)
     listed = []
     for row in parts:
@@ -303,143 +338,93 @@ def _pieces_words(parts) -> tuple:
     else:
         text = listed[0] if listed else ""
     return total, text
-NO_STL_NOTE = ("The STL files for these pieces are written into the run beside the "
-               "printed throat's, one file per piece, so a slicer can be handed the "
-               "corner straight from the run.")
-
-
-def _box_mesh(size_mm):
-    """A closed box the size of one piece: 8 nodes, 12 outward triangles (HORN-235)."""
-    from .. import mesh
-
-    a, b, c = (float(value) for value in size_mm)
-    if min(a, b, c) <= 0.0:
-        raise ValueError("a printable piece has three positive sizes")
-    nodes = [(0.0, 0.0, 0.0), (a, 0.0, 0.0), (a, b, 0.0), (0.0, b, 0.0),
-             (0.0, 0.0, c), (a, 0.0, c), (a, b, c), (0.0, b, c)]
-    faces = ((0, 3, 2), (0, 2, 1), (4, 5, 6), (4, 6, 7),
-             (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5),
-             (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7))
-    return mesh.SurfaceMesh(nodes=nodes, tris=[(*face, 1) for face in faces],
-                            physical={1: "part"},
-                            meta={"size_mm": (a, b, c)})
-
-
-def test_corner_meshes(params, *, corner: dict | None = None, leg_mm: float = TEST_CORNER_MM,
-                       flatness_mm: float = 0.5, printer: str = "common") -> dict:
-    """One printable mesh per piece of the test corner, keyed by the card's names.
-
-    The card lists a kind of piece and how many to print; a kind printed twice is two
-    files, so ``wall`` becomes ``wall 1`` and ``wall 2`` while ``rail`` and ``latch``
-    keep their own names.  Each mesh is a closed box of the size the card prints, so
-    the STL a builder hands to a slicer is the piece the sizes describe (HORN-235).
-    """
-    corner = corner if corner is not None else test_corner_block(
-        params, leg_mm=leg_mm, flatness_mm=flatness_mm, printer=printer)
-    meshes = {}
-    for row in corner.get("parts") or []:
-        count = int(row["count"])
-        for index in range(1, count + 1):
-            name = row["name"] if count == 1 else f"{row['name']} {index}"
-            meshes[name] = _box_mesh(row["size_mm"])
-    return meshes
+LAP_STL_NOTE = ("The test lap has no printed part, so its run writes no STL for it.  The "
+                "corner rails and their latches "
+                "are printed parts of the horn, and the run lists them with the rest of "
+                "its printed parts.")
 
 
 
-def test_corner_block(params, *, frames_m=None, leg_mm: float = TEST_CORNER_MM,
-                      flatness_mm: float = 0.5, printer: str = "common",
-                      result=None) -> dict:
-    """The corner to print and measure, with the load the worst joint asks of it.
+def test_lap_block(params, *, frames_m=None, tile_mm: float = TEST_LAP_MM,
+                   result=None) -> dict:
+    """The lap to build first, with the pull the worst joint asks of its strap.
 
-    The load is this module's own rule (HORN-163): the peak pressure at the joint
-    times the tile a latch holds, divided by the latches along that tile's edge.  The
-    tile is the first plywood section's widest wall, split by its braces the way
-    `tiles.plan_wall` splits it, because that is the joint closest to the throat and
-    the hardest to seal.  The corner itself then comes from `test_corner`, so the
-    corner printed to test it is the horn's corner.
+    The pull is this module's own rule (HORN-163), narrowed to the lap: the peak
+    pressure at the hardest joint times the seal area one strap closes, which is
+    the test lap's own perimeter times the lap.  A run whose band the simulation
+    does not cover keeps the lap's parts and says the pull was not taken.
     """
     from ..domain.evidence import known_label, short_label
     from .. import response
-    from . import cutlist, tiles
+    from . import cutlist
 
     result = result if result is not None else response.simulate(params)
     design = result.design
     frames = list(frames_m) if frames_m is not None else cutlist.skeleton_frames(design)
-    width, height = cutlist.section_size_m(design, frames[0] + 1e-3)
-    plan = tiles.plan_wall(max(width, height), frames[1] - frames[0],
-                           tiles.MATERIALS["birch-ply-9"], near_throat=True)
-    tile_area = max(width, height) * plan.tile_length_m
-    per_tile = max(1, int(round(plan.latches / max(1, plan.tiles))))
-    reports, reason = [], None
-    for x_m in frames:
+    lap = test_lap(tile_mm=tile_mm)
+    area_m2 = 4.0 * lap.tile_mm * 1e-3 * cutlist.LAP_MM * 1e-3
+    worst, reason = None, None
+    for x_m in frames[:-1]:
         w, h = cutlist.section_size_m(design, x_m)
         try:
-            reports.append(joint_report(params, x_m, perimeter_m=2.0 * (w + h),
-                                        tile_area_m2=tile_area,
-                                        latches_per_tile=per_tile, result=result))
+            report = joint_report(params, x_m, perimeter_m=2.0 * (w + h), result=result)
         except ValueError as exc:
             reason = str(exc)
-    worst = max(reports, key=lambda report: report.latch_load_n or 0.0) if reports else None
-    load = None if worst is None else (worst.latch_load_n or 0.0)
-    corner = test_corner(load or 0.0, flatness_mm=flatness_mm,
-                         leg_mm=leg_mm, printer=printer)
-    notes = list(corner.notes)
-    if reason:
-        notes.append(f"The load was not taken: {reason}.  The corner's sizes stand.")
-    total, listed = _pieces_words(corner.parts)
-    # One number for the latch, printed by the step and by the facts (round 3): a
-    # builder who reads 3.5 N in one place and 4 N in the other trusts neither.
-    latch_n = None if load is None else corner.rail.latch_load_n
-    latch_text = "not taken" if latch_n is None else f"{latch_n:.1f} N"
-    if latch_n is None:
-        latch_step = ("Press the cord into the groove, then close the latch. The pull "
-                      "was not taken for this run's band.")
+            continue
+        if worst is None or report.peak_pa > worst.peak_pa:
+            worst = report
+    pull = None if worst is None else round(worst.peak_pa * area_m2, 1)
+    total, listed = _pieces_words(lap.parts)
+    squeezed = lap.squeezed_mm
+    if pull is None:
+        strap_step = ("Set the caul over the overlap and pull the strap as tight as the "
+                      "ratchet goes. The pull was not taken for this run's band.")
     else:
-        latch_step = (f"Press the cord into the groove, then close the latch. It pulls "
-                      f"with {latch_n:.1f} N.")
+        strap_step = f"Set the caul over the overlap and pull the strap to {pull:.0f} N."
+    steps = [
+        f"Cut the {total} parts: {listed}.",
+        "Glue the stiff bar on the mouth-side end of one tile end, on its outside face.",
+        (f"Lay the foam strip in the overlap and set the second tile end "
+         f"{cutlist.LAP_MM:.0f} mm over the first, with the bar under the lap."),
+        strap_step,
+        (f"Measure the foam. It should close from {lap.foam_mm:.2f} mm to between "
+         f"{squeezed[0]:.2f} and {squeezed[1]:.2f} mm, and the tile end should not lift."),
+    ]
+    notes = list(lap.notes)
+    if reason:
+        notes.append(f"The pull was not taken: {reason}.  The lap's parts stand.")
     return {
-        "title": "Test corner: print this first",
-        "purpose": (f"A small {corner.leg_mm:.0f} mm corner you print and close with a "
-                    "latch. It shows whether the foam cord seals the joint before any "
-                    "plywood is cut."),
-        "steps": [
-            f"Print the {total} pieces: {listed}.",
-            latch_step,
-            (f"Measure the gap between the two walls. It should close to "
-             f"{corner.gap_mm:.2f} mm, and the cord should have {corner.spare_mm:.2f} mm "
-             "of travel left."),
-        ],
+        "title": "Test lap: build this first",
+        "purpose": (f"A {lap.tile_mm:.0f} mm lap of two tile ends, a stiff bar, a foam "
+                    "strip, a caul and a strap. It shows whether one strap squeezes the "
+                    "foam enough before any of the horn is cut."),
+        "steps": steps,
         "csv": {"label": "Download the parts list (CSV)",
-                "name": "test_corner_parts.csv",
-                "href": "/portable/test_corner_parts.csv"},
-        "leg_mm": corner.leg_mm,
-        "rail_mm": corner.rail.length_mm,
+                "name": "test_lap_parts.csv",
+                "href": "/portable/test_lap_parts.csv"},
+        "tile_mm": lap.tile_mm,
         "pieces": total,
         "parts_summary": f"{total} pieces: {listed}",
-        "segments": corner.rail.segments,
-        "latches": corner.rail.latches,
-        "load_per_latch_n": latch_n,
-        "latch_text": latch_text,
-        "cord_mm": corner.rail.gasket.cord_mm,
-        "groove_depth_mm": corner.rail.gasket.groove_depth_mm,
-        "groove_width_mm": corner.rail.gasket.groove_width_mm,
-        "gap_mm": corner.gap_mm,
-        "squeeze_mm": corner.squeeze_mm,
-        "spare_mm": corner.spare_mm,
+        "strap_n": pull,
+        "strap_text": "not taken" if pull is None else f"{pull:.0f} N",
+        "foam_mm": lap.foam_mm,
+        "squeezed_min_mm": squeezed[0],
+        "squeezed_max_mm": squeezed[1],
+        "step_mm": lap.step_mm,
+        "lap_mm": cutlist.LAP_MM,
         "parts": [{"name": row["name"], "count": row["count"],
-                   "size_mm": [float(size) for size in row["size_mm"]],
-                   "fits": bool(row["fits"])} for row in corner.parts],
+                   "made": row["made"], "material": row["material"],
+                   "size_mm": [float(size) for size in row["size_mm"]]}
+                  for row in lap.parts],
         "notes": notes,
         "worst_joint": (None if worst is None else
                         {"x_m": worst.x_m, "peak_pa": worst.peak_pa,
                          "level_db": worst.level_db}),
-        "tile_area_m2": round(tile_area, 4),
-        "latches_per_tile": per_tile,
         "drive": None if worst is None else worst.drive,
-        "evidence": CORNER_EVIDENCE,
-        "badge": short_label(CORNER_EVIDENCE),
-        "evidence_text": known_label(CORNER_EVIDENCE),
-        "stl_note": NO_STL_NOTE,
+        "evidence": LAP_EVIDENCE,
+        "badge": short_label(LAP_EVIDENCE),
+        "evidence_text": known_label(LAP_EVIDENCE),
+        "stl_note": LAP_STL_NOTE,
     }
 
 

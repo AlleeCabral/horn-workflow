@@ -1249,3 +1249,19 @@ built from the run's own block rather than naming the straight horn or HORN-40. 
 the seven section rows, opened one at a time, and Cut sheets draws the real flat outlines in
 three tabs (the plywood tiles, the frames and ribs, the printed throat), each tab its own
 drawings. The same sentence and the same rows serve a straight design and a saved path.
+
+**Amendment, HORN-245 (2026-12-11): joint B is final, the frames are gone.** The owner's
+final design of that day (drawings `docs/ui/mockups/13-skeleton-side-lap.png` and
+`14-joint-lap.png`, joint B final and the older frame joint A retired) removes every frame
+from the build. Each bigger section laps 40 mm over the one before it, over a closed cell
+EPDM foam strip, a stiff bar is glued on the mouth-side end of every tile, one caul goes on
+every wall at each joint and one strap goes round every joint, with a sixth strap at the
+mouth that only holds the corners: there is no seal there. S1 laps over a printed collar on
+the throat, so every lap has the same build-up and the bore steps outward by the same 11.1 mm
+at each one. The corner seams of each section are closed by printed corner rails with
+latches, one about every 200 mm, and the latch pull is the rail's one number. The counts on
+the owner's brief stand: 6 straps, 20 cauls, 20 stiff bars, 20 tiles and 4 ribs on the S4
+and S5 side walls, no screws and no frame. What it costs: the 15 mm frame board leaves the
+cut list and the sections hang on the straps and the foam while they are assembled, which is
+what the test lap measures before any of the horn is cut. The decision above is unchanged:
+the app shows the design the owner chose, and the skeleton is that design's build.

@@ -273,7 +273,7 @@
   }
 
   // The skeleton horn from the side (HORN-222, round 3): the printed throat, then
-  // the five plywood sections between the frames, at the height the parts are cut.
+  // the five plywood sections between the laps, at the height the parts are cut.
   // It sits under the card's title, where the mockup puts it; nothing is computed
   // here, every point comes from the run's skeleton block.
   function skeletonSideView(sk) {
@@ -356,9 +356,6 @@
       });
       seg.appendChild(button);
     });
-    var frames = el('button', { type: 'button', disabled: 'disabled',
-                                title: 'Planned: frames at the joints', text: 'Frames (later)' });
-    seg.appendChild(frames);
     box.appendChild(seg);
 
     var chosen = build.cut_sheets.filter(function (row) { return row.variant === variant; })[0]
@@ -477,7 +474,7 @@
   function skeletonCard(sk, build) {
     var box = card(sk.title || 'The skeleton horn',
                    sk.sections + ' plywood sections from ' +
-                   Number(sk.printed_to_m).toFixed(2) + ' m, a frame at every joint');
+                   Number(sk.printed_to_m).toFixed(2) + ' m, a 40 mm lap at every joint');
     box.setAttribute('data-skeleton', 'card');
     if (sk.section_note) {
       box.appendChild(el('p', { class: 'note muted', 'data-skeleton': 'section-note',
@@ -506,19 +503,18 @@
           el('span', { text: 'Lap, foam' }),
           el('span', { text: num(joint.lap_mm, 0) + ' mm, ' + joint.foam })]),
         el('div', { class: 'check' }, [
-          el('span', { text: 'Ratchet straps, one every ' +
-                              num(joint.strap_spacing_m, 2) + ' m' }),
+          el('span', { text: 'Strap round each joint, then one at the mouth' }),
           el('span', { text: String(joint.straps) })]),
         el('div', { class: 'check' }, [
-          el('span', { text: 'Curved cauls' }), el('span', { text: String(joint.cauls) })]),
-        el('div', { class: 'check' }, [
-          el('span', { text: 'End bars' }), el('span', { text: String(joint.end_bars) })]),
+          el('span', { text: 'Cauls, one per wall at each joint' }),
+          el('span', { text: String(joint.cauls) })]),
         el('div', { class: 'check' }, [
           el('span', { text: 'Screws' }), el('span', { text: String(joint.screws) })])]));
       box.appendChild(dataTable((joint.rows || []).map(function (row) {
-        return [num(row.x_m, 3), num(row.peak_pa, 0), num(row.level_db, 1),
+        return [row.label, num(row.x_m, 3), num(row.peak_pa, 0), num(row.level_db, 1),
                 num(row.allowed_gap_mm, 2), row.straps, num(row.load_per_strap_n, 1)];
-      }), [{ label: 'Joint at (m)', num: true }, { label: 'Peak (Pa)', num: true },
+      }), [{ label: 'Joint' }, { label: 'At (m)', num: true },
+           { label: 'Peak (Pa)', num: true },
            { label: 'Level (dB)', num: true }, { label: 'Bare gap (mm)', num: true },
            { label: 'Straps', num: true }, { label: 'Load per strap (N)', num: true }]));
     }
@@ -671,19 +667,19 @@
     return box;
   }
 
-  function testCornerCard(corner) {
-    var box = card(corner.title || 'Test corner: print this first',
-                   'check the joint before the horn is made');
-    box.setAttribute('data-test-corner', 'card');
+  function testLapCard(corner) {
+    var box = card(corner.title || 'Test lap: build this first',
+                   'check the lap before the horn is made');
+    box.setAttribute('data-test-lap', 'card');
     if (corner.purpose) {
-      box.appendChild(el('p', { class: 'note', 'data-test-corner': 'purpose',
+      box.appendChild(el('p', { class: 'note', 'data-test-lap': 'purpose',
                                 text: corner.purpose }));
     }
     if (corner.badge) {
-      box.appendChild(el('span', { class: 'badge', 'data-test-corner': 'badge',
+      box.appendChild(el('span', { class: 'badge', 'data-test-lap': 'badge',
                                    text: corner.badge }));
     }
-    var steps = el('ol', { class: 'corner-steps', 'data-test-corner': 'steps' });
+    var steps = el('ol', { class: 'corner-steps', 'data-test-lap': 'steps' });
     (corner.steps || []).forEach(function (step) {
       steps.appendChild(el('li', { text: step }));
     });
@@ -693,32 +689,31 @@
       return el('div', { class: 'check' }, [el('span', { text: label }),
                                             el('span', { text: value })]);
     }
-    // One latch number, and it is the one the steps print (round 3).
-    box.appendChild(el('div', { class: 'build-checks', 'data-test-corner': 'numbers' }, [
-      line('Cord', num(corner.cord_mm, 0) + ' mm EPDM'),
-      line('Groove, depth by width', num(corner.groove_depth_mm, 2) + ' x ' +
-                                      num(corner.groove_width_mm, 2) + ' mm'),
-      line('Latch pull', corner.latch_text || num(corner.load_per_latch_n, 1) + ' N'),
-      line('Gap the cord closes', num(corner.gap_mm, 2) + ' mm'),
-      line('Cord squeeze', num(corner.squeeze_mm, 2) + ' mm'),
-      line('Travel left', num(corner.spare_mm, 2) + ' mm')]));
+    // One strap pull, and it is the one the steps print.
+    box.appendChild(el('div', { class: 'build-checks', 'data-test-lap': 'numbers' }, [
+      line('Lap', num(corner.lap_mm, 0) + ' mm, over foam'),
+      line('Bore step', num(corner.step_mm, 1) + ' mm'),
+      line('Strap pull', corner.strap_text || num(corner.strap_n, 0) + ' N'),
+      line('Foam, from', num(corner.foam_mm, 2) + ' mm'),
+      line('Foam closes to', num(corner.squeezed_min_mm, 2) + ' to ' +
+                                num(corner.squeezed_max_mm, 2) + ' mm')]));
     box.appendChild(dataTable((corner.parts || []).map(function (row) {
       return [row.name, row.count, (row.size_mm || []).join(' x ') + ' mm',
-              row.fits ? 'fits the printer' : 'too big for the printer'];
+              row.made, row.material];
     }), [{ label: 'Part' }, { label: 'How many', num: true }, { label: 'Size', num: true },
-         { label: 'Printer' }]));
+         { label: 'Made' }, { label: 'Material' }]));
     (corner.notes || []).forEach(function (note) {
-      box.appendChild(el('p', { class: 'note muted', 'data-test-corner': 'note',
+      box.appendChild(el('p', { class: 'note muted', 'data-test-lap': 'note',
                                 text: note }));
     });
     if (corner.csv && corner.csv.href) {
-      box.appendChild(el('p', { class: 'note muted', 'data-test-corner': 'csv', text:
-        'The parts list, with sizes and the printer answer, is in this run.' }));
+      box.appendChild(el('p', { class: 'note muted', 'data-test-lap': 'csv', text:
+        'The parts list, with sizes and how each part is made, is in this run.' }));
       box.appendChild(el('a', { class: 'btn-secondary', href: corner.csv.href,
                                 download: corner.csv.name, text: corner.csv.label }));
     }
     if (corner.stl_note) {
-      box.appendChild(el('p', { class: 'note', 'data-test-corner': 'stl',
+      box.appendChild(el('p', { class: 'note', 'data-test-lap': 'stl',
                                 text: corner.stl_note }));
     }
     return box;
@@ -765,12 +760,12 @@
     var see = group('See', [sk ? null : (p.build.side ? sideCard(p.build) : null),
                             sk ? skeletonSheetsCard(sk)
                                : (p.build.cut_sheets ? cutSheetsCard(p.build) : null)]);
-    // The corner is a Make card: it sits with the parts the builder cuts, not at
+    // The lap is a Make card: it sits with the parts the builder cuts, not at
     // the bottom of the page (mockup 10, round 3).
-    var corner = ((view || {}).tables || {}).test_corner;
+    var lap = ((view || {}).tables || {}).test_lap;
     var make = group('Make', [sk ? null : asideCard(p.build),
                               sk ? null : notesCard(p),
-                              corner ? testCornerCard(corner) : null]);
+                              lap ? testLapCard(lap) : null]);
     if (choose) { main.appendChild(choose); }
     if (see) { main.appendChild(see); }
     if (make) { main.appendChild(make); }

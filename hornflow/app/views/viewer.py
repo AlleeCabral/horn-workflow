@@ -99,13 +99,16 @@ def skeleton_colours(block: dict) -> dict | None:
         rows.append({"key": key, "swatch": key, "label": label,
                      "detail": f"{start} to {end} m{material}"})
     joints = [float(joint) for joint in side.get("joints_mm") or []]
-    if len(joints) > 1:
-        rows.append({"key": "frames", "swatch": "frames", "label": "Joint frames",
-                     "detail": "at " + ", ".join(_metres(joint) for joint in joints[:-1])
-                               + " m"})
+    mouth_mm = side.get("mouth_mm")
+    if joints:
+        spans = ", ".join(_metres(joint) for joint in joints)
+        if mouth_mm:
+            spans += f" and {_metres(mouth_mm)} m"
+        rows.append({"key": "straps", "swatch": "straps", "label": "Joint straps",
+                     "detail": "at " + spans})
     mouth = side.get("mouth") or {}
     if mouth.get("width_mm") and mouth.get("height_mm"):
-        rows.append({"key": "mouth", "swatch": "mouth", "label": "Mouth frame",
+        rows.append({"key": "mouth", "swatch": "mouth", "label": "Mouth",
                      "detail": f"{_metres(mouth['width_mm'])} x "
                                f"{_metres(mouth['height_mm'])} m"})
     return {
@@ -113,7 +116,7 @@ def skeleton_colours(block: dict) -> dict | None:
         "note": "each part keeps its colour in every view",
         "rows": rows,
         "toggles": [{"key": "colours", "label": "Show section colours", "on": True},
-                    {"key": "frames", "label": "Show frames", "on": True}],
+                    {"key": "straps", "label": "Show straps", "on": True}],
     }
 
 

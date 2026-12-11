@@ -2,14 +2,14 @@
 
 The Viewer draws the horn the run is built from, one group per part, so each part
 can take the colour mockup 11 gives it: the printed throat grey, S1 to S5 in
-their own tones, and the frames tan.  A legend names the same colours, and two
-toggles turn the colours and the frames off without touching the camera.
+their own tones, and the straps tan.  A legend names the same colours, and two
+toggles turn the colours and the straps off without touching the camera.
 
 The points are the run's own: `portable.skeleton["side"]` carries every section's
-outline in millimetres as `[station, half height, half width]`, and this module
-only sweeps that outline into a closed rectangular tube.  Nothing here works out
-a size, a station or a joint; the one constant it borrows is the cut list's frame
-face, so a frame is drawn as wide as the bar the builder cuts.
+outline in millimetres as `[station, half height, half width]`, and the block
+carries the joints and the lap, so this module only sweeps that outline into a
+closed rectangular tube and rings a strap round each joint.  Nothing here works
+out a size, a station or a joint (HORN-245).
 
 The token here is the colour the glTF file carries; `app.css` carries the same
 colours as the UI tokens, and a test keeps the two together.
@@ -18,7 +18,6 @@ colours as the UI tokens, and a test keeps the two together.
 from __future__ import annotations
 
 from . import gltf
-from ..manufacturing import cutlist
 
 # Mockup 11's eight colours, as the tokens `app.css` declares and the hex the
 # glTF writer takes.  The legend's keys are the section index, so the page can
@@ -30,17 +29,18 @@ TOKENS = {
     "sec-3": "#C792EA",
     "sec-4": "#F2A33A",
     "sec-5": "#E5849A",
-    "frames": "#D9C7A3",
+    "straps": "#D9C7A3",
     "mouth": "#F2E3C0",
 }
 
-JOINT_FRAME_MM = 15.0       # the plywood frame's own thickness along the horn
-MOUTH_FRAME_MM = 30.0       # the mouth frame is thicker, and lighter
+STRAP_WIDTH_MM = 25.0       # one ratchet strap, laid round the joint
+STRAP_LIFT_MM = 12.0        # it sits on the tile's outside face, over the lap
+MOUTH_LIFT_MM = 12.0
 
 THROAT_PART = "skeleton-part-0"
 SECTION_PART = "skeleton-part-%d"
-JOINT_FRAME = "skeleton-frame-%d"
-MOUTH_FRAME = "skeleton-mouth-frame"
+JOINT_STRAP = "skeleton-strap-%d"
+MOUTH_STRAP = "skeleton-mouth-strap"
 
 
 def colour(key: str) -> tuple:
@@ -60,12 +60,13 @@ def section_name(index: int) -> str:
 
 
 def scene_parts(block: dict) -> list:
-    """One glTF part per section, then the frames, all from the stored block.
+    """One glTF part per section, then a strap round every joint, from the block.
 
     The horn is drawn throat first, so the camera the page already frames on the
     scene looks into the flare: the throat is the near end and every section is
-    seen in front of the next.  The stations grow towards -x; the mouth frame is
-    the last joint the block carries, drawn thicker and lighter than the others.
+    seen in front of the next.  The stations grow towards -x; a strap is the ring
+    that pulls one lap closed, and the last one round the mouth only holds the
+    corners (HORN-245).
     """
     side = block.get("side") or {}
     sections = side.get("sections") or []
@@ -76,17 +77,18 @@ def scene_parts(block: dict) -> list:
                            colour(section_key(index)), section_name(index)))
     sizes = _station_sizes(sections)
     joints = [float(joint) for joint in side.get("joints_mm") or []]
-    for number, joint in enumerate(joints[:-1], start=1):
+    for number, joint in enumerate(joints, start=1):
         station = _nearest(sizes, joint)
         if station is None:
             continue
-        parts.append(_frame(joint, station[0], station[1], JOINT_FRAME_MM,
-                            "frames", JOINT_FRAME % number))
+        parts.append(_strap(joint, station[0], station[1], "straps",
+                            JOINT_STRAP % number))
     mouth = side.get("mouth") or {}
     width, height = mouth.get("width_mm"), mouth.get("height_mm")
-    if width is not None and height is not None and joints:
-        parts.append(_frame(joints[-1], float(height) / 2.0, float(width) / 2.0,
-                            MOUTH_FRAME_MM, "mouth", MOUTH_FRAME))
+    mouth_mm = side.get("mouth_mm")
+    if width is not None and height is not None and mouth_mm is not None:
+        parts.append(_strap(float(mouth_mm), float(height) / 2.0, float(width) / 2.0,
+                            "mouth", MOUTH_STRAP, lift_mm=MOUTH_LIFT_MM))
     return parts
 
 
@@ -125,12 +127,11 @@ def _nearest(sizes: dict, x_mm: float):
     return sizes[key]
 
 
-def _frame(x_mm: float, half_height: float, half_width: float, thickness_mm: float,
-           key: str, name: str) -> dict:
-    """A short ring around the duct at a joint: the frame bar, drawn to its face."""
-    face = cutlist.FRAME_FACE_MM
-    stations = [[x_mm - thickness_mm / 2.0, half_height + face, half_width + face],
-                [x_mm + thickness_mm / 2.0, half_height + face, half_width + face]]
+def _strap(x_mm: float, half_height: float, half_width: float, key: str, name: str,
+           lift_mm: float = STRAP_LIFT_MM) -> dict:
+    """A short ring round the duct at a joint: the strap that pulls the lap closed."""
+    stations = [[x_mm - STRAP_WIDTH_MM / 2.0, half_height + lift_mm, half_width + lift_mm],
+                [x_mm + STRAP_WIDTH_MM / 2.0, half_height + lift_mm, half_width + lift_mm]]
     return _tube(stations, colour(key), name)
 
 

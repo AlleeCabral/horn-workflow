@@ -1,4 +1,4 @@
-"""Cut list for the skeleton build: tiles, frames, boards, CSV and DXF (HORN-40).
+"""Cut list for the skeleton build: tiles, bars, boards, CSV and DXF (HORN-40, HORN-245).
 
 Run:  python3 -m pytest tests/test_cutlist.py -q
 """
@@ -90,11 +90,17 @@ def test_a_wall_over_the_piece_limit_is_cut_at_its_ribs(design):
                       and t.info["wall"] == r.info["wall"] for t in cut.tiles))
 
 
-def test_four_bars_per_frame_at_each_joint_and_end(cut):
-    frames = [p for p in cut.parts if p.kind == "frame"]
-    assert len(frames) == 4 * 4
-    xs = sorted({p.info["x_m"] for p in frames})
-    assert len(xs) == 4 and xs[0] == pytest.approx(0.3)
+def test_every_tile_carries_a_stiff_bar_and_there_is_no_frame(cut):
+    """The lap is the joint: one 40 mm bar on every tile's mouth-side end, no frames."""
+    bars = [p for p in cut.parts if p.kind == "stiff"]
+    assert len(bars) == len(cut.tiles) == 12
+    assert not [p for p in cut.parts if p.kind == "frame"]
+    for bar in bars:
+        assert bar.thickness_mm == 15.0
+        assert bar.size_mm[1] == pytest.approx(cl.STIFF_BAR_MM, abs=0.1)
+        tile = next(p for p in cut.tiles if p.info["section"] == bar.info["section"]
+                    and p.info["wall"] == bar.info["wall"])
+        assert bar.info["x_m"] == pytest.approx(tile.info["x_to_m"])
 
 
 def test_every_part_lies_on_a_board_without_overlap(cut):
@@ -141,7 +147,7 @@ def test_the_mouth_has_the_briefs_aspect(design):
     assert w0 == pytest.approx(h0)
 
 
-def test_the_mouth_frame_is_cut_to_the_briefs_mouth(cut):
-    """The longest frame bar is the mouth's top bar: 1599 mm duct, two 9 mm walls, two 40 mm faces."""
-    longest = max(max(p.size_mm) for p in cut.parts if p.kind == "frame")
-    assert longest == pytest.approx(1599 + 2 * 9 + 2 * cl.FRAME_FACE_MM, abs=3)
+def test_the_longest_part_is_the_mouth_end_of_the_last_section(cut):
+    """The mouth's top tile is 1599 mm of duct plus the two 9 mm side walls it laps."""
+    longest = max(max(p.size_mm) for p in cut.parts if p.kind == "tile")
+    assert longest == pytest.approx(1599 + 2 * 9, abs=4)

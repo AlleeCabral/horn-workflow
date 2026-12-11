@@ -2,7 +2,7 @@
 
 The 3-D view draws the skeleton horn the run stores, one part per section, in the
 eight colours mockup 11 names; the panel lists those colours with the span each
-part covers, and two toggles turn the colours and the frames off.  The last test
+part covers, and two toggles turn the colours and the straps off.  The last test
 reads real pixels from the rendered canvas at three sections, so a scene that
 loses a colour, or paints one part in another's tone, fails here.
 
@@ -31,7 +31,7 @@ from hornflow.viz import skeleton_scene                                  # noqa:
 import dom_support                                                       # noqa: E402
 
 CSS = ROOT / "hornflow" / "viz" / "viewer" / "ui" / "app.css"
-KEYS = ["throat", "sec-1", "sec-2", "sec-3", "sec-4", "sec-5", "frames", "mouth"]
+KEYS = ["throat", "sec-1", "sec-2", "sec-3", "sec-4", "sec-5", "straps", "mouth"]
 
 
 @pytest.fixture(scope="module")
@@ -54,13 +54,13 @@ def _metres(value) -> str:
     return f"{float(value) / 1e3:.2f}"
 
 
-def test_the_scene_is_one_part_per_section_and_a_part_per_frame(block):
-    """Mockup 11's pin 1: a mesh group per part, the frames their own group."""
+def test_the_scene_is_one_part_per_section_and_a_strap_per_joint(block):
+    """Mockup 11's pin 1: a mesh group per part, the straps their own group."""
     parts = skeleton_scene.scene_parts(block)
     names = [part["name"] for part in parts]
     assert names == ["skeleton-part-%d" % index for index in range(6)] + \
-        ["skeleton-frame-%d" % index for index in range(1, 6)] + \
-        ["skeleton-mouth-frame"]
+        ["skeleton-strap-%d" % index for index in range(1, 6)] + \
+        ["skeleton-mouth-strap"]
     for part in parts:
         assert len(part["positions"]) > 0
         assert len(part["indices"]) % 3 == 0
@@ -73,17 +73,17 @@ def test_every_part_carries_the_colour_the_stylesheet_declares(block):
     for index in range(1, 6):
         key = "sec-%d" % index
         assert tokens[key].upper() == skeleton_scene.TOKENS[key].upper()
-    assert tokens["sec-frame"].upper() == skeleton_scene.TOKENS["frames"].upper()
+    assert tokens["sec-strap"].upper() == skeleton_scene.TOKENS["straps"].upper()
     assert tokens["sec-mouth"].upper() == skeleton_scene.TOKENS["mouth"].upper()
     parts = {part["name"]: part for part in skeleton_scene.scene_parts(block)}
     for key, name in (("throat", "skeleton-part-0"), ("sec-1", "skeleton-part-1"),
-                      ("sec-5", "skeleton-part-5"), ("frames", "skeleton-frame-1"),
-                      ("mouth", "skeleton-mouth-frame")):
+                      ("sec-5", "skeleton-part-5"), ("straps", "skeleton-strap-1"),
+                      ("mouth", "skeleton-mouth-strap")):
         rgba = skeleton_scene.colour(key)
         assert list(parts[name]["color"][:3]) == pytest.approx(list(rgba[:3]), abs=1e-6)
 
 
-def test_the_legend_lists_the_six_parts_and_the_two_frames(colours):
+def test_the_legend_lists_the_six_parts_the_straps_and_the_mouth(colours):
     """Mockup 11's pin 2: eight rows, each with the span it covers."""
     assert colours["title"] == "Colours"
     assert [row["key"] for row in colours["rows"]] == KEYS
@@ -100,8 +100,8 @@ def test_the_legend_spans_are_the_runs_own_numbers(colours, block):
         key = "sec-%d" % section["index"]
         assert rows[key] == (f"{_metres(section['from_mm'])} to "
                              f"{_metres(section['to_mm'])} m")
-    joints = ",".join(" " + _metres(joint) for joint in side["joints_mm"][:-1])
-    assert rows["frames"] == "at" + joints + " m"
+    joints = ", ".join(_metres(joint) for joint in side["joints_mm"])
+    assert rows["straps"] == "at " + joints + " and " + _metres(side["mouth_mm"]) + " m"
     mouth = side["mouth"]
     assert rows["mouth"] == f"{_metres(mouth['width_mm'])} x {_metres(mouth['height_mm'])} m"
 
@@ -114,9 +114,9 @@ def test_a_run_without_the_skeleton_block_has_no_legend():
 
 def test_the_two_toggles_are_on_by_default(colours):
     toggles = {toggle["key"]: toggle for toggle in colours["toggles"]}
-    assert set(toggles) == {"colours", "frames"}
+    assert set(toggles) == {"colours", "straps"}
     assert toggles["colours"]["label"] == "Show section colours"
-    assert toggles["frames"]["label"] == "Show frames"
+    assert toggles["straps"]["label"] == "Show straps"
     assert all(toggle["on"] for toggle in toggles.values())
 
 
@@ -125,14 +125,14 @@ def test_the_two_toggles_are_on_by_default(colours):
 # grid of screen points and keeping a point whose frontmost visible part is the
 # section and whose four neighbours are the same part, so an anti-aliased edge
 # is not mistaken for the part's colour.  Then both toggles are clicked and the
-# same pixel is read again (the plain shape) and the frames' visibility checked.
+# same pixel is read again (the plain shape) and the straps' visibility checked.
 PROBE = """(function () {
   var s3d = window.HornflowScene3D;
   var THREE = s3d.THREE;
   var scene = s3d.scene, camera = s3d.camera, renderer = s3d.renderer;
   var canvas = renderer.domElement;
   var wanted = ['skeleton-part-1', 'skeleton-part-2', 'skeleton-part-3'];
-  var out = {rows: [], pixels: {}, plain: null, frames_visible: null};
+  var out = {rows: [], pixels: {}, plain: null, straps_visible: null};
   var card = document.getElementById('colours');
   out.card = !!card;
   out.visible = !!(card && card.offsetParent !== null);
@@ -181,10 +181,10 @@ PROBE = """(function () {
   if (colours) { colours.click(); }
   renderer.render(scene, camera);
   out.plain = points[wanted[0]] ? readPixel(points[wanted[0]][0], points[wanted[0]][1]) : null;
-  var frames = document.querySelector('[data-toggle="frames"] input');
-  if (frames) { frames.click(); }
-  var frame = scene.getObjectByName('skeleton-frame-1');
-  out.frames_visible = frame ? frame.visible : null;
+  var straps = document.querySelector('[data-toggle="straps"] input');
+  if (straps) { straps.click(); }
+  var strap = scene.getObjectByName('skeleton-strap-1');
+  out.straps_visible = strap ? strap.visible : null;
   document.title = JSON.stringify(out);
 }());"""
 
@@ -218,7 +218,7 @@ def test_the_viewer_draws_three_sections_in_their_own_colours(tmp_path, block):
     plain = [round(channel * 255) for channel in _text_colour()]
     assert all(abs(got - want) <= 3 for got, want in zip(read["plain"], plain)), \
         read["plain"]
-    assert read["frames_visible"] is False
+    assert read["straps_visible"] is False
 
 
 def _text_colour() -> tuple:

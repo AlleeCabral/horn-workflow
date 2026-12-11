@@ -79,34 +79,34 @@ def test_the_cut_sheet_tabs_redraw_their_own_parts_in_their_own_parent():
     assert "9 printed rings" not in dom
 
     values, errors = _clicks(page, "build",
-                             [('[data-sheet-tab="frames"]', _SHEET_PROBE),
+                             [('[data-sheet-tab="bars"]', _SHEET_PROBE),
                               ('[data-sheet-tab="printed"]', _SHEET_PROBE)],
                              width=1280)
 
-    frames, printed = values
-    for value, key in ((frames, "frames"), (printed, "printed")):
+    bars, printed = values
+    for value, key in ((bars, "bars"), (printed, "printed")):
         assert value["pressed"] == key, value
         assert value["sheet"] == key, value
         assert value["parts"], value
         assert value["note"], value
-    assert frames["note"] != printed["note"]
-    assert frames["parts"] != printed["parts"]
+    assert bars["note"] != printed["note"]
+    assert bars["parts"] != printed["parts"]
     assert errors == [], errors
 
 
 def test_the_second_and_third_tab_each_draw_their_own_parts():
-    """Frames, then the printed throat, then back to the tiles: three drawings."""
+    """The bars, then the printed parts, then back to the tiles: three drawings."""
     _skip_without_browser()
     page = _render(_build_view())
 
     values, errors = _clicks(page, "build",
-                             [('[data-sheet-tab="frames"]', _SHEET_PROBE),
+                             [('[data-sheet-tab="bars"]', _SHEET_PROBE),
                               ('[data-sheet-tab="printed"]', _SHEET_PROBE),
                               ('[data-sheet-tab="tiles"]', _SHEET_PROBE)],
                              width=1280)
 
     pressed = [value["pressed"] for value in values]
-    assert pressed == ["frames", "printed", "tiles"], pressed
+    assert pressed == ["bars", "printed", "tiles"], pressed
     assert len({value["parts"] for value in values}) == 3, values
     assert errors == [], errors
 
