@@ -303,8 +303,47 @@ def _pieces_words(parts) -> tuple:
     else:
         text = listed[0] if listed else ""
     return total, text
-NO_STL_NOTE = ("There is no printable STL file yet. This card gives every size the "
-               "corner needs, and the files for the printer come in a later round.")
+NO_STL_NOTE = ("The STL files for these pieces are written into the run beside the "
+               "printed throat's, one file per piece, so a slicer can be handed the "
+               "corner straight from the run.")
+
+
+def _box_mesh(size_mm):
+    """A closed box the size of one piece: 8 nodes, 12 outward triangles (HORN-235)."""
+    from .. import mesh
+
+    a, b, c = (float(value) for value in size_mm)
+    if min(a, b, c) <= 0.0:
+        raise ValueError("a printable piece has three positive sizes")
+    nodes = [(0.0, 0.0, 0.0), (a, 0.0, 0.0), (a, b, 0.0), (0.0, b, 0.0),
+             (0.0, 0.0, c), (a, 0.0, c), (a, b, c), (0.0, b, c)]
+    faces = ((0, 3, 2), (0, 2, 1), (4, 5, 6), (4, 6, 7),
+             (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5),
+             (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7))
+    return mesh.SurfaceMesh(nodes=nodes, tris=[(*face, 1) for face in faces],
+                            physical={1: "part"},
+                            meta={"size_mm": (a, b, c)})
+
+
+def test_corner_meshes(params, *, corner: dict | None = None, leg_mm: float = TEST_CORNER_MM,
+                       flatness_mm: float = 0.5, printer: str = "common") -> dict:
+    """One printable mesh per piece of the test corner, keyed by the card's names.
+
+    The card lists a kind of piece and how many to print; a kind printed twice is two
+    files, so ``wall`` becomes ``wall 1`` and ``wall 2`` while ``rail`` and ``latch``
+    keep their own names.  Each mesh is a closed box of the size the card prints, so
+    the STL a builder hands to a slicer is the piece the sizes describe (HORN-235).
+    """
+    corner = corner if corner is not None else test_corner_block(
+        params, leg_mm=leg_mm, flatness_mm=flatness_mm, printer=printer)
+    meshes = {}
+    for row in corner.get("parts") or []:
+        count = int(row["count"])
+        for index in range(1, count + 1):
+            name = row["name"] if count == 1 else f"{row['name']} {index}"
+            meshes[name] = _box_mesh(row["size_mm"])
+    return meshes
+
 
 
 def test_corner_block(params, *, frames_m=None, leg_mm: float = TEST_CORNER_MM,

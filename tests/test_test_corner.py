@@ -67,10 +67,11 @@ def test_every_part_in_the_list_carries_its_size_count_and_fits_flag(corner):
         assert part["fits"] is True
 
 
-def test_the_card_says_there_is_no_stl_export_yet(corner):
+def test_the_card_says_where_the_stl_files_are(corner):
+    """Re-baselined by HORN-235: the files exist now, so the card says where."""
     assert corner["evidence"] == "ANALYTICAL_ESTIMATE"
-    assert "no printable STL file yet" in corner["stl_note"]
-    assert "STL" in corner["stl_note"] and "HORN-" not in corner["stl_note"]
+    assert "STL" in corner["stl_note"] and "run" in corner["stl_note"]
+    assert "HORN-" not in corner["stl_note"]
     assert len(corner["notes"]) == 2
     assert corner["title"] == "Test corner: print this first"
     assert len(corner["steps"]) == 3
@@ -175,7 +176,7 @@ def test_build_shows_the_test_corner_card():
     for part in ("wall", "rail", "latch"):
         assert 'data-corner-part="%s"' % part in dom, part
     assert "test_corner_parts.csv" in dom
-    assert "no printable STL file yet" in dom
+    assert "written into the run" in dom
     # The badge a person reads is the word, not the stored label (the view data
     # still carries the label; only the screen text is held to plain words).
     assert 'data-test-corner="badge"' in dom

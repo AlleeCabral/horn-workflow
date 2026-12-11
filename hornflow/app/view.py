@@ -183,6 +183,10 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
                             event_view(s), mouth_3d=_mouth_3d(tables)),
         "diary": diary,
         "tables": tables,
+        # The files this run wrote for the cards that offer them: the cut sheets, the
+        # printed throat and now the test corner (HORN-235).  One place, so no card
+        # names a file beside the run that wrote it.
+        "downloads": ((tables.get("portable") or {}).get("build") or {}).get("downloads") or {},
         "artifacts": _artifacts(run_dir),
         "annotations": annotations_for(s),
         # The design the whole app shows, in the model's words (ADR-0019); the

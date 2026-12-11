@@ -134,6 +134,79 @@ def test_a_long_rail_is_printed_in_bars_and_latched_more_than_once():
     assert rail.fits is True
 
 
+def test_every_test_corner_part_has_a_watertight_mesh(run):
+    """One mesh per piece the card tells the builder to print (HORN-235)."""
+    from hornflow.manufacturing import meshbuild
+
+    params, _result = run
+    corner = joints.test_corner_block(params)
+    meshes = joints.test_corner_meshes(params)
+
+    expected = []
+    for row in corner["parts"]:
+        for index in range(1, int(row["count"]) + 1):
+            expected.append(row["name"] if row["count"] == 1
+                            else f"{row['name']} {index}")
+    assert sorted(meshes) == sorted(expected)
+
+    for name, mesh in meshes.items():
+        report = meshbuild.edge_manifold_report(mesh)
+        assert report["watertight"], (name, report)
+        low, high = mesh.bounds()
+        size = [float(value) for value in (high - low)]
+        assert min(size) > 0.0, (name, size)
+
+
+def test_the_rail_mesh_is_the_rail_the_card_names(run):
+    """The rail is the test corner's leg long, and 30 x 30 mm in section."""
+    params, _result = run
+
+    mesh = joints.test_corner_meshes(params)["rail"]
+    low, high = mesh.bounds()
+    size = [float(value) for value in (high - low)]
+
+    assert max(size) == pytest.approx(joints.TEST_CORNER_MM, abs=1e-6)
+    assert sorted(size)[:2] == pytest.approx(list(joints.RAIL_SECTION_MM), abs=1e-6)
+
+
+def test_a_fresh_run_writes_one_stl_for_every_test_corner_part(tmp_path, run):
+    from hornflow.architecture.front_loaded import build_master
+    from hornflow.manufacturing.portable import report
+
+    params, _result = run
+    _design, master = build_master(params, "folded_horn")
+    out = tmp_path / "deliverables"
+
+    written = report.write_run_folder(out, params, master)
+
+    folder = out / "portable" / "test_corner"
+    files = sorted(path.name for path in folder.glob("*.stl"))
+    assert len(files) == 4, files
+    assert sorted(written["test_corner"]) == ["portable/test_corner/" + name for name in files]
+    for name in files:
+        assert (folder / name).read_text(encoding="ascii").startswith("solid ")
+
+
+def test_the_build_view_lists_the_test_corner_files_the_run_wrote(tmp_path, run):
+    from hornflow.app import view as V
+    from hornflow.architecture.front_loaded import build_master
+    from hornflow.manufacturing.portable import report
+
+    params, _result = run
+    _design, master = build_master(params, "folded_horn")
+    out = tmp_path / "deliverables"
+    report.write_run_folder(out, params, master)
+    written = sorted(path.name for path in (out / "portable" / "test_corner").glob("*.stl"))
+
+    block = report.portable_block(params, master)
+    listed = block["build"]["downloads"]["test_corner"]
+    view = V.build_view({"portable": block, "validation": {}})
+
+    assert listed["count"] == len(written) == len(listed["files"])
+    assert sorted(row["name"] for row in listed["files"]) == written
+    assert view["downloads"]["test_corner"] == listed
+
+
 def test_the_test_corner_is_printed_and_measured_before_the_horn():
     """Two walls, one rail and one latch: the joint is measured on the bench first.
 
