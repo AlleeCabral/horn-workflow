@@ -282,8 +282,8 @@ def test_corner(load_n: float, *, flatness_mm: float = 0.5,
 
 
 CORNER_EVIDENCE = "ANALYTICAL_ESTIMATE"
-NO_STL_NOTE = ("There is no STL export yet: this card describes the corner's parts and "
-               "their sizes, and the export is tracked as HORN-235.")
+NO_STL_NOTE = ("There is no printable STL file yet. This card gives every size the "
+               "corner needs, and the files for the printer come in a later round.")
 
 
 def test_corner_block(params, *, frames_m=None, leg_mm: float = TEST_CORNER_MM,
@@ -327,7 +327,20 @@ def test_corner_block(params, *, frames_m=None, leg_mm: float = TEST_CORNER_MM,
     if reason:
         notes.append(f"The load was not taken: {reason}.  The corner's sizes stand.")
     return {
-        "title": "Test corner",
+        "title": "Test corner: print this first",
+        "purpose": (f"A {corner.leg_mm:.0f} mm corner you print and close with the latch, "
+                    "to check the joint seals before any plywood is cut."),
+        "steps": [
+            ("Print the three parts: two wall pieces, one rail bar and one latch."),
+            (f"Close the latch to {corner.rail.latch_load_n:.0f} N and watch the cord "
+             "squeeze in its groove."),
+            (f"Measure the gap between the two walls: it has to close to "
+             f"{corner.gap_mm:.2f} mm, and the cord should have {corner.spare_mm:.2f} mm "
+             "of travel left."),
+        ],
+        "csv": {"label": "Download the parts list (CSV)",
+                "name": "test_corner_parts.csv",
+                "href": "/portable/test_corner_parts.csv"},
         "leg_mm": corner.leg_mm,
         "rail_mm": corner.rail.length_mm,
         "segments": corner.rail.segments,

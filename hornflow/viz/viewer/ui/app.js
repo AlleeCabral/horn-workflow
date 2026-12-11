@@ -443,6 +443,19 @@
   // ---------------------------------------------------------------- summary
   // The persistent top summary.  Everything here is read from current_state,
   // next_action, completion and brief_actions - the browser adds nothing.
+  // The evidence names a person can read: the stored labels never reach the
+  // screen, and the model keeps the long form in its own block (round 2).
+  var EVIDENCE_WORDS = {
+    ANALYTICAL_ESTIMATE: 'estimate',
+    ONE_DIMENSIONAL_SIMULATION: '1-D model',
+    BEM_SIMULATION: '3-D BEM',
+    BEM_VALIDATED: '3-D BEM, validated',
+    MEASURED: 'measured'
+  };
+  function evidenceWords(value) {
+    return EVIDENCE_WORDS[value] || value;
+  }
+
   function gateMark(g) {
     return g.status === 'passed' ? '\u2713'
       : g.status === 'skipped' ? '-'
@@ -1107,7 +1120,7 @@
                                   + mm.band_hz[1].toFixed(0) : '-'],
        ['mean difference (dB)', fmt(mm.mean_diff_db, 2)],
        ['worst |difference| (dB)', fmt(mm.worst_diff_db, 2)],
-       ['evidence', oc.evidence || '-']
+       ['evidence', evidenceWords(oc.evidence) || '-']
       ].forEach(function (r) {
         kv.appendChild(h('dt', { text: r[0] }));
         kv.appendChild(h('dd', { text: (r[1] === null || r[1] === undefined)

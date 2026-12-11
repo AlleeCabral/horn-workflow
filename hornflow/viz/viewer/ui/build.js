@@ -624,44 +624,98 @@
     return box;
   }
 
-  // The test corner (HORN-228's model, shown here since HORN-234): the joint printed
-  // and measured before the horn is made.  Every number is the model's.
+  var CORNER_MAX_WIDTH = 900;       // the drawing's cap, so the labels stay small
+  var CORNER_PX_PER_MM = 1.4;       // the mockup's scale: 1 mm = 1.4 px
+
+  function cornerDrawing(parts) {
+    var rows = [];
+    (parts || []).forEach(function (part) {
+      for (var i = 1; i <= part.count; i += 1) { rows.push({ part: part, index: i }); }
+    });
+    var gap = 30;
+    var total_mm = rows.reduce(function (sum, row) {
+      return sum + Math.max(1, row.part.size_mm[0]);
+    }, 0);
+    // One scale for every piece, and never wider than the cap: a wider window must
+    // not grow the labels with it (mockup 10).
+    var scale = Math.min(CORNER_PX_PER_MM,
+                         (CORNER_MAX_WIDTH - gap * Math.max(0, rows.length - 1)) /
+                         Math.max(1, total_mm));
+    var box = el('div', { class: 'corner-parts' });
+    rows.forEach(function (row) {
+      var part = row.part;
+      var w = Math.max(2, part.size_mm[0] * scale);
+      var h = Math.max(2, part.size_mm[1] * scale);
+      var name = part.name + (part.count > 1 ? ' ' + row.index : '');
+      var kids = [
+        shape('rect', { x: 1, y: 1, width: w, height: h, rx: 2, class: 'corner-part' }),
+        shape('line', { x1: 1, y1: h + 12, x2: w + 1, y2: h + 12,
+                        class: 'corner-measure' })
+      ];
+      kids.push(textAt(w / 2 + 1, h + 26, num(part.size_mm[0], 0) + ' mm',
+                       'build-label', 'middle'));
+      var node = svg('0 0 ' + (w + 2) + ' ' + (h + 34), kids,
+                     name + ': ' + part.size_mm.join(' by ') + ' millimetres');
+      node.setAttribute('width', String(Math.ceil(w + 2)));
+      node.setAttribute('height', String(Math.ceil(h + 34)));
+      var group = el('div', { class: 'corner-part-box', 'data-corner-part': part.name });
+      group.appendChild(node);
+      group.appendChild(el('p', { class: 'note muted',
+        text: name + ', ' + part.size_mm.join(' x ') + ' mm' }));
+      box.appendChild(group);
+    });
+    box.appendChild(el('p', { class: 'note muted', 'data-corner-scale': 'true',
+      text: 'Drawn to one scale, 1 mm = ' + scale.toFixed(1) +
+            ' px, so the sizes can be compared. Every piece fits the 256 mm printer ' +
+            'bed.' }));
+    return box;
+  }
+
   function testCornerCard(corner) {
-    var box = card(corner.title || 'Test corner',
-                   'print it and measure it before the horn is made');
+    var box = card(corner.title || 'Test corner: print this first',
+                   'check the joint before the horn is made');
     box.setAttribute('data-test-corner', 'card');
-    box.appendChild(el('p', { class: 'note', 'data-test-corner': 'badge',
-      text: (corner.badge || 'estimate') + ': ' + (corner.evidence_text || '') }));
+    if (corner.purpose) {
+      box.appendChild(el('p', { class: 'note', 'data-test-corner': 'purpose',
+                                text: corner.purpose }));
+    }
+    if (corner.badge) {
+      box.appendChild(el('span', { class: 'badge', 'data-test-corner': 'badge',
+                                   text: corner.badge }));
+    }
+    var steps = el('ol', { class: 'corner-steps', 'data-test-corner': 'steps' });
+    (corner.steps || []).forEach(function (step) {
+      steps.appendChild(el('li', { text: step }));
+    });
+    box.appendChild(steps);
+    box.appendChild(cornerDrawing(corner.parts));
     function line(label, value) {
       return el('div', { class: 'check' }, [el('span', { text: label }),
                                             el('span', { text: value })]);
     }
+    // One latch number, and it is the one the steps print (round 3).
     box.appendChild(el('div', { class: 'build-checks', 'data-test-corner': 'numbers' }, [
-      line('Leg', num(corner.leg_mm, 0) + ' mm'),
-      line('Rail', num(corner.rail_mm, 0) + ' mm'),
-      line('Segments', String(corner.segments)),
-      line('Latches', String(corner.latches)),
-      line('Load per latch', num(corner.load_per_latch_n, 1) + ' N'),
       line('Cord', num(corner.cord_mm, 0) + ' mm EPDM'),
-      line('Groove', num(corner.groove_depth_mm, 2) + ' x ' +
-                     num(corner.groove_width_mm, 2) + ' mm'),
-      line('Gap it closes', num(corner.gap_mm, 2) + ' mm'),
-      line('Squeeze', num(corner.squeeze_mm, 2) + ' mm'),
-      line('Spare travel', num(corner.spare_mm, 2) + ' mm')]));
+      line('Groove, depth by width', num(corner.groove_depth_mm, 2) + ' x ' +
+                                      num(corner.groove_width_mm, 2) + ' mm'),
+      line('Latch pull', corner.latch_text || num(corner.load_per_latch_n, 1) + ' N'),
+      line('Gap the cord closes', num(corner.gap_mm, 2) + ' mm'),
+      line('Cord squeeze', num(corner.squeeze_mm, 2) + ' mm'),
+      line('Travel left', num(corner.spare_mm, 2) + ' mm')]));
     box.appendChild(dataTable((corner.parts || []).map(function (row) {
       return [row.name, row.count, (row.size_mm || []).join(' x ') + ' mm',
-              row.fits ? 'fits' : 'does not fit'];
-    }), [{ label: 'Part' }, { label: 'Count', num: true }, { label: 'Size', num: true },
-         { label: 'Fits' }]));
+              row.fits ? 'fits the printer' : 'too big for the printer'];
+    }), [{ label: 'Part' }, { label: 'How many', num: true }, { label: 'Size', num: true },
+         { label: 'Printer' }]));
     (corner.notes || []).forEach(function (note) {
       box.appendChild(el('p', { class: 'note muted', 'data-test-corner': 'note',
                                 text: note }));
     });
-    if (corner.drive) {
-      box.appendChild(el('p', { class: 'note muted', 'data-test-corner': 'drive',
-        text: 'Load taken at ' + corner.drive + ' on the worst joint, ' +
-              num((corner.worst_joint || {}).peak_pa, 0) + ' Pa at ' +
-              num((corner.worst_joint || {}).x_m, 3) + ' m.' }));
+    if (corner.csv && corner.csv.href) {
+      box.appendChild(el('p', { class: 'note muted', 'data-test-corner': 'csv', text:
+        'The parts list, with sizes and the printer answer, is in this run.' }));
+      box.appendChild(el('a', { class: 'btn-secondary', href: corner.csv.href,
+                                download: corner.csv.name, text: corner.csv.label }));
     }
     if (corner.stl_note) {
       box.appendChild(el('p', { class: 'note', 'data-test-corner': 'stl',

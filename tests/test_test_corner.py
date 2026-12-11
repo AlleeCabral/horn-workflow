@@ -69,9 +69,13 @@ def test_every_part_in_the_list_carries_its_size_count_and_fits_flag(corner):
 
 def test_the_card_says_there_is_no_stl_export_yet(corner):
     assert corner["evidence"] == "ANALYTICAL_ESTIMATE"
-    assert "no STL export" in corner["stl_note"]
-    assert "HORN-235" in corner["stl_note"]
+    assert "no printable STL file yet" in corner["stl_note"]
+    assert "STL" in corner["stl_note"] and "HORN-" not in corner["stl_note"]
     assert len(corner["notes"]) == 2
+    assert corner["title"] == "Test corner: print this first"
+    assert len(corner["steps"]) == 3
+    assert "150 mm corner" in corner["purpose"]
+    assert corner["csv"]["href"] == "/portable/test_corner_parts.csv"
 
 
 def test_a_load_that_cannot_be_taken_keeps_the_corner(params, monkeypatch):
@@ -124,8 +128,16 @@ def test_build_shows_the_test_corner_card():
     dom = _dom(_render(view), tab="build")
 
     assert 'data-test-corner="card"' in dom
-    for label in ("Leg", "Rail", "Segments", "Latches", "Load per latch", "Cord",
-                  "Groove", "Gap", "Squeeze", "Spare travel"):
+    assert "Test corner: print this first" in dom
+    assert 'data-test-corner="purpose"' in dom
+    assert 'data-test-corner="steps"' in dom
+    for label in ("Leg", "Rail", "Parts to print", "Latch load", "Cord", "Groove",
+                  "Gap to close", "Cord squeeze", "Travel left"):
         assert label in dom, label
-    assert "no STL export yet" in dom
-    assert "estimate" in dom.lower()
+    assert "corner-part" in dom
+    assert "test_corner_parts.csv" in dom
+    assert "no printable STL file yet" in dom
+    # The badge a person reads is the word, not the stored label (the view data
+    # still carries the label; only the screen text is held to plain words).
+    assert 'data-test-corner="badge"' in dom
+    assert ">estimate<" in dom
