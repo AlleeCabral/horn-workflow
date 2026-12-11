@@ -82,8 +82,12 @@
     if (withActions !== false) {
       var pickers = el('div', { class: 'diary-actions' });
       ['a', 'b'].forEach(function (which) {
+        var chosen = (state.picks || {})[which] === row.run_id;
         var btn = el('button', { class: 'btn', type: 'button',
-                                 text: 'Compare ' + which.toUpperCase() });
+                                 'data-pick': which,
+                                 'aria-pressed': chosen ? 'true' : 'false',
+                                 text: chosen ? 'Chosen as ' + which.toUpperCase()
+                                              : 'Compare ' + which.toUpperCase() });
         btn.addEventListener('click', function () { pick(which, row.run_id); });
         pickers.appendChild(btn);
       });
@@ -123,7 +127,7 @@
     ]);
     diff.rows.forEach(function (row) {
       table.appendChild(el('tr', {}, [
-        el('td', { text: row.key }),
+        el('td', { text: row.label || row.key }),
         el('td', { text: show(row.a) }),
         el('td', { text: show(row.b) })
       ]));
@@ -214,12 +218,20 @@
         text: compare.reason || 'no comparison' }));
       return box;
     }
+    if (compare.a || compare.b) {
+      box.appendChild(el('p', { class: 'note', 'data-compare': 'names', text:
+        'A: ' + ((compare.a || {}).label || 'not named') + '.  B: ' +
+        ((compare.b || {}).label || 'not named') + '.' }));
+    }
     var table = el('table', { class: 'data', 'data-compare': 'designs' }, [
       el('tr', {}, [el('th', { text: 'Metric' }), el('th', { class: 'num', text: 'A' }),
                     el('th', { class: 'num', text: 'B' }),
                     el('th', { class: 'num', text: 'A to B' }),
                     el('th', { text: 'Better' })])]);
-    function value(row, number) {
+    function value(row, number, words) {
+      if (number === null || number === undefined) {
+        return words || 'no 3-D result yet';
+      }
       return window.HornflowDom.fmt(number, row.digits) +
              (row.unit ? ' ' + row.unit : '');
     }
@@ -239,8 +251,8 @@
       }
       table.appendChild(el('tr', { 'data-metric': row.key }, [
         label,
-        el('td', { class: 'num', text: value(row, row.a) }),
-        el('td', { class: 'num', text: value(row, row.b) }),
+        el('td', { class: 'num', text: value(row, row.a, row.a_text) }),
+        el('td', { class: 'num', text: value(row, row.b, row.b_text) }),
         el('td', { class: 'num', text: signed(row) }),
         el('td', { text: row.better_text || '' })]));
     });
@@ -249,6 +261,8 @@
   }
 
   function pick(which, runId) {
+    state.picks = state.picks || {};
+    state.picks[which] = runId;
     if (which === 'a') { state.a = runId; } else { state.b = runId; }
     state.diff = null;
     state.overlay = null;
@@ -257,6 +271,8 @@
     // answer already in flight belongs to the previous pick and must not paint
     // (HORN-75).
     state.seq += 1;
+    // The pick shows on the card at once, before any answer arrives.
+    render();
     if (state.a && state.b && state.a !== state.b) {
       var qa = encodeURIComponent(state.a);
       var qb = encodeURIComponent(state.b);

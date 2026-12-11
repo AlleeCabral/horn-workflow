@@ -56,18 +56,23 @@ def _family_words(name) -> str:
 
 
 def _label(state: dict) -> str:
-    """The design in one line: fold family and the band it was built for."""
-    best = (state.get("final_recommendations") or {}).get("best_folded_horn") or {}
-    family = best.get("family")
-    band = ((state.get("validation") or {}).get("excursion") or {}).get("band_hz")
-    if family and band:
-        return f"{_family_words(family)}, {float(band[0]):g}-{float(band[1]):g} Hz"
-    if family:
-        return _family_words(family)
-    band = (state.get("validation") or {}).get("excursion") or {}
-    if band.get("band_hz"):
-        return f"unfolded run, {float(band['band_hz'][0]):g}-{float(band['band_hz'][1]):g} Hz"
-    return "unlabelled run"
+    """The design in one line: what it is, and the mouth it was built for.
+
+    The label comes from the design the run records (ADR-0019) and from its own
+    mouth area, never from a fold it only considered: "Straight horn, mouth
+    1.60 m2", or "Your saved path, mouth 0.90 m2".
+    """
+    design = (state.get("validation") or {}).get("design") or {}
+    candidates = state.get("architecture_candidates") or []
+    master = ((candidates[0] or {}).get("master") or {}) if candidates else {}
+    area = master.get("mouth_area_m2")
+    if design.get("kind") == "fold":
+        words = "Your saved path"
+    else:
+        words = "Straight horn"
+    if area is None:
+        return words
+    return f"{words}, mouth {float(area):.2f} m2"
 
 
 def _headline(state: dict) -> dict:
@@ -83,10 +88,18 @@ def _headline(state: dict) -> dict:
     if spl is None:
         spl = ((runs[0] or {}).get("metrics") or {}).get("spl_mean_db")
     analysis = (state.get("validation") or {}).get("excursion") or {}
-    distance = float(analysis.get("observation_distance_m") or 1.0)
-    volts = (runs[0] or {}).get("drive_voltage_v") if runs else None
-    label = (f"at {float(volts):.4g} V, {distance:g} m" if volts
-             else f"at the simulation level, {distance:g} m")
+    distance = analysis.get("observation_distance_m")
+    # The drive the Diary's chart is drawn at, so one run does not read two drives
+    # on one screen (round 2).
+    volts = analysis.get("drive_vrms")
+    if volts is None:
+        volts = (runs[0] or {}).get("drive_voltage_v") if runs else None
+    if volts is None:
+        label = "at the simulation level"
+    elif distance is None:
+        label = f"at {float(volts):4g} V rms"
+    else:
+        label = f"at {float(volts):4g} V rms, {float(distance):g} m"
     outside_mm = None
     folds = state.get("fold_candidates") or []
     if folds:
@@ -253,10 +266,44 @@ def diff(run_root, a: str, b: str) -> dict:
         return {"a": a, "b": b, "rows": None, "code_version": versions,
                 "reason": reason}
     flat_a, flat_b = _flatten(raw_a), _flatten(raw_b)
-    rows = [{"key": key, "a": flat_a.get(key), "b": flat_b.get(key)}
-            for key in sorted(set(flat_a) | set(flat_b))
-            if flat_a.get(key) != flat_b.get(key)]
+    rows = []
+    for key in sorted(set(flat_a) | set(flat_b)):
+        if flat_a.get(key) == flat_b.get(key):
+            continue
+        if key in DIFF_SKIP or key.startswith(DIFF_SKIP_PREFIXES):
+            continue
+        label, left, right = _diff_words(key, flat_a.get(key), flat_b.get(key))
+        rows.append({"key": key, "label": label, "a": left, "b": right})
     return {"a": a, "b": b, "rows": rows, "code_version": versions, "reason": None}
+
+
+# A person reads what the two designs differ in, not the definition's key names: the
+# run and file bookkeeping never reaches the table (round 2).
+DIFF_SKIP = {"variant.parent_run_id", "meta.created", "meta.created_utc"}
+DIFF_SKIP_PREFIXES = ("meta.driver", "meta.input", "run.", "variant.driver")
+DIFF_LABELS = {
+    "horn.mouth_area": ("Mouth area", lambda v: f"{float(v) / 1e4:.2f} m2"),
+    "horn.length": ("Length", lambda v: "auto" if v in (None, "auto")
+                    else f"{float(v) / 1e3:.2f} m"),
+    "target.fc": ("Flare cutoff", lambda v: f"{float(v):g} Hz"),
+    "target.f_low": ("Lowest frequency", lambda v: f"{float(v):g} Hz"),
+    "target.f_high": ("Highest frequency", lambda v: f"{float(v):g} Hz"),
+    "target.drive_vrms": ("Drive voltage", lambda v: f"{float(v):g} V"),
+    "path.length_m": ("Path length", lambda v: f"{float(v):.2f} m"),
+}
+
+
+def _diff_words(key: str, left, right) -> tuple:
+    """A dotted key as words, with both values as a person reads them."""
+    label, words = DIFF_LABELS.get(key, (key.replace("_", " ").replace(".", ", "), str))
+    def show(value):
+        if value is None:
+            return "not set"
+        try:
+            return words(value)
+        except (TypeError, ValueError):
+            return str(value)
+    return label, show(left), show(right)
 
 
 def _raw_schema(run_dir) -> str:

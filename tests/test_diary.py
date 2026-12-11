@@ -163,8 +163,8 @@ def test_diff_lists_only_changed_input_keys(diary_root):
     short, long = _ids(diary_root)
     d = diary.diff(diary_root, short, long)
     assert [row["key"] for row in d["rows"]] == ["horn.length"]
-    assert d["rows"][0]["a"] == pytest.approx(1400.0)
-    assert d["rows"][0]["b"] == pytest.approx(1600.0)
+    assert d["rows"][0]["label"] == "Length"
+    assert d["rows"][0]["a"] == "1.40 m" and d["rows"][0]["b"] == "1.60 m"
     assert d["code_version"]["a"] and d["code_version"]["b"]
     assert d["reason"] is None
 
@@ -417,10 +417,18 @@ def test_the_comparison_has_both_values_a_delta_and_a_better_side(diary_root):
     assert out["a"]["label"] and out["b"]["label"]
     assert [row["key"] for row in out["rows"]] == [
         "spl_mean_db", "spl_variation_db", "mass_kg", "panel_count", "outside_mm",
-        "area_law_percent", "mouth_area_m2", "path_length_m"]
+        "area_law_percent", "mouth_area_m2", "path_length_m",
+        "mean_3d_db", "ripple_3d_db"]
     for row in out["rows"]:
-        assert row["a"] is not None and row["b"] is not None
         assert row["label"] and row["unit"]
+        if row["key"] in ("mean_3d_db", "ripple_3d_db"):
+            # the 3-D record has no such mouth: the cells say so, never a 1-D number
+            assert row["a"] is None and row["b"] is None
+            assert row["a_text"] == row["b_text"] == "no 3-D result yet"
+            assert row["delta"] is None and row["better"] is None
+            assert row["badge"] == "3-D BEM"
+            continue
+        assert row["a"] is not None and row["b"] is not None
         assert row["delta"] == round(row["b"] - row["a"], row["digits"])
         assert row["better"] in ("a", "b", None)
         assert row["better_text"] in ("A", "B", "even", "a choice", "not ranked")
@@ -442,7 +450,7 @@ def test_the_better_side_follows_the_metric_and_a_choice_ranks_nothing(diary_roo
     # These two runs carry different mouths (1.28 and 2.01 m2): the length moves the
     # mouth with the flare, so the 1-D level cannot rank them (HORN-233).
     assert level["better_text"] == "not ranked"
-    assert "cannot judge a mouth size" in level["note"]
+    assert "cannot judge mouth size" in level["note"]
     assert rows["mouth_area_m2"]["better"] is None
     assert rows["mouth_area_m2"]["better_text"] == "a choice"
     assert rows["path_length_m"]["better"] is None
@@ -551,10 +559,22 @@ def test_two_mouths_that_differ_are_not_ranked_by_the_one_d_model(two_horns):
         assert row["better"] is None, key
         assert row["better_text"] == "not ranked", key
         assert row["badge"] == "1-D model", key
-        assert "cannot judge a mouth size" in row["note"], key
-        assert "1.60 m2" in row["note"] and "0.90 m2" in row["note"], key
-        assert "5.49 dB below" in row["note"], key
-        assert "47150587075" in row["note"], key
+        # one plain sentence, and nothing a reader has to look up
+        assert row["note"] == ("These two horns have different mouths, 0.90 and 1.60 "
+                              "m2. The 1-D model cannot judge mouth size, so look at "
+                              "the 3-D numbers."), row["note"]
+        for word in ("ADR", "run ", "1-D model,"):
+            assert word not in row["note"], word
+    # the 3-D numbers are shown for both mouths, never the 1-D difference
+    mean = rows["mean_3d_db"]
+    assert mean["a"] == pytest.approx(107.39, abs=0.01)
+    assert mean["b"] == pytest.approx(101.90, abs=0.01)
+    assert mean["delta"] is None and mean["better"] is None
+    assert mean["a_text"] is None and mean["b_text"] is None
+    ripple = rows["ripple_3d_db"]
+    assert ripple["a"] == pytest.approx(18.24, abs=0.01)
+    assert ripple["b"] == pytest.approx(14.72, abs=0.01)
+    assert "on the ground" in mean["note"]
 
 
 def test_a_run_that_stores_no_distance_ranks_no_level(diary_root, tmp_path):

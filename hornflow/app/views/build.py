@@ -215,36 +215,32 @@ MOUTH_EQUAL_M2 = 0.01
 
 
 def _mouth_reason(left: float, right: float) -> str:
-    """Why two mouths this different cannot be ranked by the 1-D model (HORN-233).
+    """The one plain sentence for two horns whose mouths differ (HORN-233, round 2).
 
-    The figures are the recorded 3-D mouth check's, read from the module the Build
-    card draws, so this sentence cannot drift from ADR-0018's table.  The 1-D model's
-    level rises with the mouth; the 3-D answer on the ground does not, because a
-    bigger mouth is not a louder one once the mouth itself is what radiates.
+    The 1-D model's level rises with the mouth; the 3-D answer on the ground does
+    not, so a difference between the two 1-D numbers is not a verdict.  No table,
+    no run id and no evidence label reaches this sentence: it is read on screen.
     """
+    small, large = min(float(left), float(right)), max(float(left), float(right))
+    return (f"These two horns have different mouths, {small:.2f} and {large:.2f} m2. "
+            "The 1-D model cannot judge mouth size, so look at the 3-D numbers.")
+
+
+def _three_d(area) -> dict:
+    """The recorded 3-D ground numbers for a mouth, or the words for not having any."""
     from ...manufacturing.portable import mouth_ground
 
-    def known(area: float):
-        return next((key for key in mouth_ground.NUMBERS if abs(key - area) < 0.005), None)
-
-    head = (f"the mouths differ ({left:.2f} m2 and {right:.2f} m2), and the 1-D model "
-            "cannot judge a mouth size")
-    large, small = max(left, right), min(left, right)
-    large_key, small_key = known(large), known(small)
-    if large_key is None or small_key is None:
-        sizes = ", ".join(f"{key:.2f}" for key in sorted(mouth_ground.NUMBERS, reverse=True))
-        return (f"{head}: the 3-D mouth check is recorded for {sizes} m2 only, so "
-                "neither row is ranked")
-
-    def mean(table, key):
-        return mouth_ground.curve_summary(mouth_ground.CURVES_HZ, table[key])["mean_db"]
-
-    three_d = mean(mouth_ground.CURVES, large_key) - mean(mouth_ground.CURVES, small_key)
-    one_d = mean(mouth_ground.CURVES_1D, large_key) - mean(mouth_ground.CURVES_1D, small_key)
-    return (f"{head}: on the band mean the 3-D mouth check reads {small_key:.2f} m2 "
-            f"{three_d:.2f} dB below {large_key:.2f} m2, where the 1-D model reads it "
-            f"{one_d:.2f} dB below, so neither row is ranked (ADR-0018, run "
-            f"{mouth_ground.RUN})")
+    if area is None:
+        return {"mean_db": None, "ripple_db": None,
+                "text": "no 3-D result yet"}
+    key = next((k for k in mouth_ground.NUMBERS if abs(k - float(area)) < 0.005), None)
+    if key is None:
+        return {"mean_db": None, "ripple_db": None,
+                "text": "no 3-D result yet"}
+    summary = mouth_ground.curve_summary(mouth_ground.CURVES_HZ,
+                                         mouth_ground.CURVES.get(key, []))
+    return {"mean_db": summary["mean_db"], "ripple_db": summary["ripple_db"],
+            "text": None}
 
 
 def comparison(a_state: dict, b_state: dict) -> list:
@@ -307,6 +303,22 @@ def comparison(a_state: dict, b_state: dict) -> list:
                      "better": better, "better_text": text, "note": note,
                      "evidence": known_label(evidence),
                      "badge": short_label(evidence)})
+    # The 3-D ground numbers for the same two mouths, when the record has them: the
+    # page shows them and never a 1-D difference as the verdict (round 2).
+    three_a, three_b = _three_d(mouth_a), _three_d(mouth_b)
+    for key, label in (("mean_3d_db", "3-D mean level"),
+                       ("ripple_3d_db", "3-D ripple in the band")):
+        left = three_a["mean_db"] if key == "mean_3d_db" else three_a["ripple_db"]
+        right = three_b["mean_db"] if key == "mean_3d_db" else three_b["ripple_db"]
+        if left is None and right is None and not mouths_differ:
+            continue
+        rows.append({"key": key, "label": label, "unit": "dB", "digits": 2,
+                     "a": left, "b": right, "delta": None, "better": None,
+                     "better_text": "a reference, not a choice",
+                     "a_text": three_a["text"], "b_text": three_b["text"],
+                     "note": "on the ground, from the 3-D mouth check",
+                     "evidence": known_label("BEM_SIMULATION"),
+                     "badge": short_label("BEM_SIMULATION")})
     return rows
 
 
@@ -326,10 +338,14 @@ def _level_text(state: dict) -> dict:
     text says the distance is not stored and the caller ranks no level (HORN-233).
     """
     runs = state.get("simulation_runs") or []
-    volts = (runs[0] or {}).get("drive_voltage_v") if runs else None
     analysis = (state.get("validation") or {}).get("excursion") or {}
+    # The same drive the Diary's curve is drawn at, so the table and the chart of one
+    # run cannot name two different drives (round 2).
+    volts = analysis.get("drive_vrms")
+    if volts is None:
+        volts = (runs[0] or {}).get("drive_voltage_v") if runs else None
     distance = analysis.get("observation_distance_m")
-    level = "the simulation level" if volts is None else f"{float(volts):g} V"
+    level = "the simulation level" if volts is None else f"{float(volts):4g} V rms"
     if distance is None:
         return {"text": f"at {level}, the distance is not stored", "distance_m": None}
     return {"text": f"at {level}, {float(distance):g} m", "distance_m": float(distance)}
