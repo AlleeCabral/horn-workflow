@@ -50,9 +50,9 @@
   --sec-3: #C792EA;
   --sec-4: #F2A33A;
   --sec-5: #E5849A;
-  /* the frames at the joints, and the mouth frame, in the same set (mockup 11):
-     tan joints, a lighter and thicker mouth frame */
-  --sec-frame: #D9C7A3;
+  /* the straps at the joints, and the mouth's, in the same set (mockup 11):
+     tan straps, a lighter mouth */
+  --sec-strap: #D9C7A3;
   --sec-mouth: #F2E3C0;
   --accent-band: rgba(242, 163, 58, .18);
   --code-bg: #101216;
@@ -567,7 +567,7 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .swatch-sec-3 { background: var(--sec-3); }
 .swatch-sec-4 { background: var(--sec-4); }
 .swatch-sec-5 { background: var(--sec-5); }
-.swatch-frames { background: var(--sec-frame); }
+.swatch-straps { background: var(--sec-strap); }
 .swatch-mouth { background: var(--sec-mouth); }
 .colours { border: 1px solid var(--border); border-radius: var(--radius-card);
            background: var(--panel-2); padding: 10px 12px; margin: 8px 0; }

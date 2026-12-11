@@ -107,7 +107,8 @@ def test_build_lists_the_skeleton_horn_and_no_l_rows(pipeline_run):
     skeleton = view["tables"]["skeleton"]
 
     assert skeleton["sections"] == 5 and skeleton["printed_to_m"] == 0.29
-    assert skeleton["joints_m"] == [0.29, 0.532, 0.774, 1.015, 1.257, 1.499]
+    assert skeleton["joints_m"] == [0.29, 0.532, 0.774, 1.015, 1.257]
+    assert skeleton["mouth_m"] == 1.499
     names = [row["name"] for row in skeleton["parts"]]
     assert any(name.startswith("S00 ") for name in names)      # the printed throat
     assert any(row["first_mode_hz"] for row in skeleton["parts"])
@@ -120,7 +121,7 @@ def test_build_lists_the_skeleton_horn_and_no_l_rows(pipeline_run):
     assert "S10 R1 ne" not in text
     assert "Joint B" in text and "no screws" in text
     # One summary row per section, opened to show its parts (round 2)
-    for label in ("Printed throat", "Section 1", "Section 5", "Mouth frame"):
+    for label in ("Printed throat", "Section 1", "Section 5", "Stiff bars"):
         assert label in text, label
     assert "Cut sheets" in text and "Plywood tiles" in text
     assert "These parts are the straight horn" not in text

@@ -1,22 +1,26 @@
-"""Cut list for the skeleton build: every plywood tile and frame, and the boards.
+"""Cut list for the skeleton build: every plywood tile and bar, and the boards.
 
-The horn is a run of rectangular sections with a frame at each joint; inside
-a section, braces split each wall into tiles (`hornflow/manufacturing/tiles.py`).
-This module turns the horn's area law into the parts to cut:
+The horn is a run of rectangular sections that lap over one another at every
+joint (owner's final design, 2026-12-11: joint B, no frames); inside a section,
+braces split each wall into tiles (`hornflow/manufacturing/tiles.py`).  This
+module turns the horn's area law into the parts to cut:
 
 - the four walls of each section, developed along the flare. Each wall is one
-  tile from frame to frame; ``tiles.plan_wall`` says where ribs go across it,
+  tile from joint to joint; ``tiles.plan_wall`` says where ribs go across it,
   so the wall rings above the band (owner decision, 2026-12-10: one tile plus
   ribs, no seam in the middle of a section, half the joints to seal). A wall
   that is over the piece mass limit or wider than a board is split at its ribs
   instead, and then each rib carries a seam;
 - each rib is a 15 mm bar glued across the outside of its tile, as long as the
   wall is wide, a part of its own;
+- a stiff bar as wide as the lap is glued on the mouth-side end of every tile,
+  inside the lap: it keeps the tile's end straight under the foam and the caul;
 - each tile bends onto its ribs along the flare; its sag and bend radius say
   how far, so a thicker sheet that will not bend shows up;
 - the top and bottom walls lap over the side walls, so they are two
   thicknesses wider than the duct;
-- one rectangular frame per joint and at each end, as four bars that travel flat;
+- there is no frame: the bigger section's tile laps 40 mm over the one before
+  it, so the 15 mm frame board is gone and the tiles are the joint;
 - the parts laid onto boards, a row packing with a saw gap, and the board count;
 - a CSV and an R12 DXF (one LINE per edge, a layer per board) for the shop.
 
@@ -39,7 +43,12 @@ from . import tiles as _tiles
 
 BOARD_MM = (2500.0, 1250.0)      # birch plywood board, the common European size
 GAP_MM = 6.0                     # saw kerf plus a margin between parts
-FRAME_FACE_MM = 40.0             # the frame's width around the duct
+BAR_FACE_MM = 40.0               # the rib's depth across the wall, and a stiff bar's width
+LAP_MM = 40.0                    # joint B: the bigger section laps this far over the one before
+FOAM_MM = 3.0                    # the closed cell EPDM foam strip in every overlap
+# The lap is the joint: the model owes one number per lap and it is this one, so
+# the step the bore takes and the stiff bar's width both read it here (HORN-245).
+STIFF_BAR_MM = LAP_MM
 # The ring each wall has in every part's name, the same order the mouth pieces use
 # for their quarters: a builder places a tile by its section and this number
 # (HORN-222, after HORN-227).
@@ -61,7 +70,7 @@ PLYWOOD_SECTIONS = 5
 @dataclass
 class Part:
     name: str
-    kind: str                    # "tile", "rib" or "frame"
+    kind: str                    # "tile", "stiff" or "rib"
     outline_mm: np.ndarray       # closed outline, in the part's own frame
     thickness_mm: float
     mass_kg: float
@@ -163,16 +172,18 @@ def _trapezoid(length: float, w0: float, w1: float) -> np.ndarray:
 def wall_tiles(design, x0: float, x1: float, which: str, section: int, *,
                material: str = "birch-ply-9", rib_material: str = "birch-ply-15",
                aspect=None, board_mm=None, rib_mm: float = None, **plan_kw) -> list:
-    """The tile, or tiles, of one wall of one section, and the ribs across it.
+    """The tile, or tiles, of one wall of one section, its ribs and its stiff bar.
 
-    One tile runs from frame to frame. ``tiles.plan_wall`` gives the rib
+    One tile runs from joint to joint. ``tiles.plan_wall`` gives the rib
     positions that bring the wall's first mode above the band; each rib is a
     bar glued across the outside. Only when one tile would be over the piece
-    mass limit or would not fit a board is the wall cut at its ribs.
+    mass limit or would not fit a board is the wall cut at its ribs.  Every
+    tile carries one stiff bar, glued on its mouth-side end, as wide as the lap
+    it sits under (HORN-245).
     """
     mat = _tiles.MATERIALS[material]
     rib_mat = _tiles.MATERIALS[rib_material]
-    rib_mm = FRAME_FACE_MM if rib_mm is None else float(rib_mm)
+    rib_mm = BAR_FACE_MM if rib_mm is None else float(rib_mm)
     board = tuple(map(float, board_mm or BOARD_MM))
     t = mat.total_mm * 1e-3
     xs, ys, widths = _wall_curve(design, x0, x1, aspect, which)
@@ -200,17 +211,28 @@ def wall_tiles(design, x0: float, x1: float, which: str, section: int, *,
         sag = _sag_mm(xs, ys, i0, i1)
         radius = chord ** 2 / (8.0 * sag * 1e-3) if sag > 1e-6 else math.inf
         ring = WALL_RINGS[which]
-        label = (f"{which} tile {k + 1}/{len(spans)}" if split
-                 else f"{which} tile")
-        name = _part_name(section, ring, label)
+        of = f" {k + 1}/{len(spans)}" if split else ""
+        name = _part_name(section, ring, f"{which} tile{of}")
         parts.append(Part(
             name, "tile", _trapezoid(chord, w0, w1) * 1e3, mat.total_mm,
             round(area * mat.mass_kg_m2, 3),
             {"section": section, "ring": ring, "wall": which,
              "x_from_m": round(float(xs[i0]), 4),
-             "x_to_m": round(float(xs[i1]), 4), "first_mode_hz": round(plan.first_mode_hz, 1),
+             "x_to_m": round(float(xs[i1]), 4), "area_m2": round(area, 4),
+             "first_mode_hz": round(plan.first_mode_hz, 1),
              "sag_mm": round(sag, 2), "bend_radius_m": round(radius, 2),
              "verdict": plan.verdict, "ribs": plan.tiles - 1, "split_at_ribs": split}))
+        # The stiff bar of this tile: glued on the tile's mouth-side end, on the
+        # outside, as wide as the lap the next section laps over it (HORN-245).
+        bar_len = float(widths[i1]) * 1e3
+        bar = np.array([[0.0, 0.0], [bar_len, 0.0], [bar_len, STIFF_BAR_MM],
+                        [0.0, STIFF_BAR_MM], [0.0, 0.0]])
+        parts.append(Part(
+            _part_name(section, ring, f"{which} stiff bar{of}"), "stiff", bar,
+            rib_mat.total_mm,
+            round(bar_len * STIFF_BAR_MM * 1e-6 * rib_mat.mass_kg_m2, 3),
+            {"section": section, "ring": ring, "wall": which,
+             "x_m": round(float(xs[i1]), 4), "bar_mm": STIFF_BAR_MM}))
     for r, i in enumerate(idx[1:-1], start=1):
         length = float(widths[i]) * 1e3
         outline = np.array([[0.0, 0.0], [length, 0.0], [length, rib_mm], [0.0, rib_mm],
@@ -221,33 +243,6 @@ def wall_tiles(design, x0: float, x1: float, which: str, section: int, *,
             {"section": section, "ring": WALL_RINGS[which], "wall": which,
              "x_m": round(float(xs[i]), 4), "seam": split}))
     return parts
-
-
-def frame_parts(design, x: float, index: int, *, material: str = "birch-ply-15",
-                aspect=None, face_mm: float = FRAME_FACE_MM,
-                wall_mm: float = 9.0) -> list:
-    """One rectangular frame at ``x``, as four bars that travel flat.
-
-    The frame rings the walls, so its opening is the duct plus two wall
-    thicknesses. The top and bottom bars run the full outer width; the side
-    bars fit between them.
-    """
-    mat = _tiles.MATERIALS[material]
-    w, h = section_size_m(design, x, aspect)
-    iw, ih = w * 1e3 + 2.0 * wall_mm, h * 1e3 + 2.0 * wall_mm
-    ow = iw + 2.0 * face_mm
-    bars = (("top", ow), ("bottom", ow), ("left", ih), ("right", ih))
-    out = []
-    for side, length in bars:
-        outline = np.array([[0.0, 0.0], [length, 0.0], [length, face_mm], [0.0, face_mm],
-                            [0.0, 0.0]])
-        out.append(Part(_part_name(index, WALL_RINGS[side], f"frame {side} bar"),
-                        "frame", outline, mat.total_mm,
-                        round(length * face_mm * 1e-6 * mat.mass_kg_m2, 3),
-                        {"section": index, "ring": WALL_RINGS[side],
-                         "x_m": round(float(x), 4),
-                         "opening_mm": (round(iw, 1), round(ih, 1))}))
-    return out
 
 
 def nest(parts, board_mm=BOARD_MM, gap_mm: float = GAP_MM) -> tuple:
@@ -275,9 +270,9 @@ def nest(parts, board_mm=BOARD_MM, gap_mm: float = GAP_MM) -> tuple:
 
 
 def cut_list(design, frames_m=None, *, sections: int = 3, material: str = "birch-ply-9",
-             frame_material: str = "birch-ply-15", aspect=None,
+             bar_material: str = "birch-ply-15", aspect=None,
              printed_to_m: float = 0.0, board_mm=BOARD_MM, **plan_kw) -> CutList:
-    """Every tile and frame of the plywood part of the horn, nested onto boards.
+    """Every tile, rib and stiff bar of the plywood part of the horn, onto boards.
 
     ``frames_m`` are the joints along the horn; by default ``sections`` equal
     sections from ``printed_to_m`` (where the printed throat ends) to the mouth.
@@ -292,16 +287,13 @@ def cut_list(design, frames_m=None, *, sections: int = 3, material: str = "birch
         frames_m = list(np.linspace(start, length, int(sections) + 1))
     frames = sorted({round(float(x), 6) for x in frames_m} | {start, length})
     frames = [x for x in frames if start <= x <= length]
-    wall_mm = _tiles.MATERIALS[material].total_mm
     parts = []
     for i, (x0, x1) in enumerate(zip(frames[:-1], frames[1:]), start=1):
         for which in ("top", "bottom", "left", "right"):
             parts += wall_tiles(design, x0, x1, which, i, material=material,
-                                rib_material=frame_material, aspect=aspect,
+                                rib_material=bar_material, aspect=aspect,
                                 board_mm=board_mm, **plan_kw)
-    for j, x in enumerate(frames, start=1):
-        parts += frame_parts(design, x, j, material=frame_material, aspect=aspect,
-                             wall_mm=wall_mm)
+    # No frame at the joints: the sections lap, and the lap is the joint (HORN-245).
     by_material = {}
     for p in parts:
         by_material.setdefault(p.thickness_mm, []).append(p)

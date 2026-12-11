@@ -160,8 +160,8 @@ def _tables(state: dict) -> dict:
             tables["skeleton"] = tables["portable"]["skeleton"]
         # The test corner is its own card: the joint measured before the horn is made
         # (HORN-228, HORN-234).
-        if tables["portable"].get("test_corner"):
-            tables["test_corner"] = tables["portable"]["test_corner"]
+        if tables["portable"].get("test_lap"):
+            tables["test_lap"] = tables["portable"]["test_lap"]
     return tables
 
 

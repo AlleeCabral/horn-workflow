@@ -22,7 +22,7 @@ CORNERS_NOTE = "corners sharp, area law identical to the master"
 PIECE_COLUMNS = ("name", "section", "ring", "label", "file", "variant", "area_m2",
                  "sheet_thickness_mm", "sheet_mass_kg", "bbox_width_mm",
                  "bbox_height_mm", "note")
-CORNER_COLUMNS = ("name", "count", "size_mm", "fits")
+LAP_COLUMNS = ("name", "count", "size_mm", "made")
 MOUTH_COLUMNS = ("area_m2", "width_m", "height_m", "flare_fc_hz",
                  "spl_60_hz", "spl_65_hz", "spl_80_hz", "spl_100_hz",
                  "spl_150_hz", "mean_db_60_200", "mean_db_60_70",
@@ -79,8 +79,8 @@ def portable_block(params, master) -> dict:
         row["ground_spl_db"] = {f"{int(freq)}": value
                                 for freq, value in option.ground_spl_db.items()}
         options.append(row)
-    # The corner is measured once: the card, the STL list and the files agree (HORN-235).
-    corner = _joints.test_corner_block(params)
+    # The test lap is measured once: the card and the CSV agree (HORN-245).
+    lap = _joints.test_lap_block(params)
     return {
         "variant": variant,
         "split_mm": round(split * 1e3, 1),
@@ -90,11 +90,11 @@ def portable_block(params, master) -> dict:
         "mouth_decision": _mouth_decision(option_objects),
         "build": _build(master, split, params,
                         params.manufacturing.panel_thickness_mm,
-                        params.manufacturing.panel_material, corner=corner),
+                        params.manufacturing.panel_material),
         "corners_note": CORNERS_NOTE,
         "one_d_note": ONE_D_NOTE,
         "skeleton": _skeleton.block(params),
-        "test_corner": corner,
+        "test_lap": lap,
         "evidence": "ANALYTICAL_ESTIMATE",
         "mouth_evidence": "ONE_D_SIMULATION",
         "evidence_note": "sizes and masses: estimate; mouth SPL: 1-D model",
@@ -186,7 +186,7 @@ def _cut_sheets(master, split, thickness, material) -> list:
                                            material_words(material))})
     return out
 
-def _build(master, split, params, thickness, material, corner=None) -> dict:
+def _build(master, split, params, thickness, material) -> dict:
     """Everything the 05b Build card shows: the side view, the sheets, the parts,
     the checks and the downloads, all from the model's own pieces (T3b)."""
     side = _side(master, split)
@@ -257,19 +257,12 @@ def _build(master, split, params, thickness, material, corner=None) -> dict:
               "files": [{"name": ring["file"] + ".stl",
                          "href": "/portable/throat/%s.stl" % ring["file"]}
                         for ring in side["rings"]]}
-    # The test corner's own parts, one STL per piece (HORN-235): the builder hands
-    # these to a slicer before any of the horn's parts are made.
-    test_corner = {"count": 0, "files": []}
-    for name in _joints.test_corner_meshes(params, corner=corner or
-                                           _joints.test_corner_block(params)):
-        stem = name.replace(" ", "_")
-        test_corner["files"].append({"name": f"{stem}.stl",
-                                     "href": f"/portable/test_corner/{stem}.stl"})
-    test_corner["count"] = len(test_corner["files"])
+    # The test lap has no printed part: its parts list is the CSV the card links
+    # (HORN-245).  The corner rails and their latches are printed parts of the
+    # horn and are listed with the rest of the run's printed parts.
     return {"side": side, "cut_sheets": sheets, "parts": parts, "checks": checks,
             "l_size_note": l_size_note,
             "downloads": {"sheets": downloads, "throat": throat,
-                          "test_corner": test_corner,
                           "note": "links work in the local host; a static page has "
                                   "no files beside it"}}
 
@@ -512,17 +505,11 @@ def write_run_folder(out_dir, params, master, wall_mm: float = 18.0) -> dict:
                                 layer=part.file)
         rows += piece_rows(master, split, variant, thickness, material)
     _write_csv(root / "pieces.csv", PIECE_COLUMNS, rows)
-    corner = _joints.test_corner_block(params)
-    _write_csv(root / "test_corner_parts.csv", CORNER_COLUMNS,
+    lap = _joints.test_lap_block(params)
+    _write_csv(root / "test_lap_parts.csv", LAP_COLUMNS,
                [{"name": part["name"], "count": part["count"],
                  "size_mm": " x ".join(f"{size:g}" for size in part["size_mm"]),
-                 "fits": "yes" if part["fits"] else "no"} for part in corner["parts"]])
-    corner_stl = []
-    corner_folder = root / "test_corner"
-    for name, mesh in _joints.test_corner_meshes(params, corner=corner).items():
-        stem = name.replace(" ", "_")
-        exporters.write_stl(mesh, corner_folder / f"{stem}.stl", stem)
-        corner_stl.append(f"portable/test_corner/{stem}.stl")
+                 "made": part["made"]} for part in lap["parts"]])
     _write_csv(root / "mouth_options.csv", MOUTH_COLUMNS,
                _mouth_rows(params, master))
 
@@ -545,7 +532,7 @@ def write_run_folder(out_dir, params, master, wall_mm: float = 18.0) -> dict:
                 for piece in pieces.mouth_pieces(master, split, variant)],
         "stl": [f"portable/throat/{pieces.file_stem(index + 1, 1, 'throat ring')}.stl"
                 for index in range(len(sections) - 1)],
-        "test_corner": corner_stl,
+        "test_lap": "portable/test_lap_parts.csv",
         "split_mm": round(split * 1e3, 1),
         "mouth_mm": [round(float(width) * 1e3, 1), round(float(height) * 1e3, 1)],
     }

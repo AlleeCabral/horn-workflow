@@ -102,9 +102,10 @@ def test_a_named_platform_width_is_a_constraint_the_load_respects():
     named, and the real length, width and height come back.
     """
     items = _cut_list_items()
-    # a floor, not a value: the cut list grows on its own (a wall becomes one tile
-    # and its ribs, HORN-225), and this test is about the width, not the parts.
-    assert len(items) >= 40
+    # a floor, not a value: the cut list changes on its own (a wall becomes one
+    # tile, its ribs and its stiff bar; the frames left it with HORN-245), and this
+    # test is about the width, not the parts.
+    assert len(items) >= 36
 
     r = pk.pack(items, max_width_mm=1700.0)
 

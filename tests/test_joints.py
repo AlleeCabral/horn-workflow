@@ -134,99 +134,67 @@ def test_a_long_rail_is_printed_in_bars_and_latched_more_than_once():
     assert rail.fits is True
 
 
-def test_every_test_corner_part_has_a_watertight_mesh(run):
-    """One mesh per piece the card tells the builder to print (HORN-235)."""
-    from hornflow.manufacturing import meshbuild
+def test_a_rail_and_a_latch_know_the_mass_of_their_plastic():
+    """The printed parts weigh what their sections and their density say (HORN-245)."""
+    rail = joints.rail_mass_kg(242.0)
+    latch = joints.latch_mass_kg()
 
+    assert 0.10 < rail < 0.20
+    assert 0.02 < latch < 0.04
+    assert joints.rail_mass_kg(484.0) == pytest.approx(2.0 * rail, rel=1e-3)
+
+
+def test_the_lap_step_is_the_tile_plus_the_squeezed_foam():
+    """The bore steps outward by nine millimetres of tile and the foam left under it."""
+    assert joints.lap_step_mm(9.0) == pytest.approx(11.1, abs=0.05)
+    assert joints.lap_step_mm(9.0, foam_mm=0.0) == pytest.approx(9.0)
+
+
+def test_the_test_lap_is_six_bought_and_cut_parts_and_no_print():
+    """Two tile ends, a stiff bar, a foam strip, a caul and a strap (HORN-245)."""
+    lap = joints.test_lap()
+
+    assert lap.tile_mm == joints.TEST_LAP_MM == 150.0
+    assert [part["name"] for part in lap.parts] == [
+        "tile end", "stiff bar", "foam strip", "caul", "strap"]
+    assert sum(part["count"] for part in lap.parts) == 6
+    assert {part["made"] for part in lap.parts} == {"cut", "bought"}
+    assert lap.step_mm == pytest.approx(11.1, abs=0.05)
+    assert lap.squeezed_mm[0] < lap.squeezed_mm[1] < lap.foam_mm
+
+
+def test_the_test_lap_card_carries_its_parts_its_steps_and_its_csv(run):
+    """The card a builder reads before cutting any of the horn (HORN-245)."""
     params, _result = run
-    corner = joints.test_corner_block(params)
-    meshes = joints.test_corner_meshes(params)
+    block = joints.test_lap_block(params)
 
-    expected = []
-    for row in corner["parts"]:
-        for index in range(1, int(row["count"]) + 1):
-            expected.append(row["name"] if row["count"] == 1
-                            else f"{row['name']} {index}")
-    assert sorted(meshes) == sorted(expected)
-
-    for name, mesh in meshes.items():
-        report = meshbuild.edge_manifold_report(mesh)
-        assert report["watertight"], (name, report)
-        low, high = mesh.bounds()
-        size = [float(value) for value in (high - low)]
-        assert min(size) > 0.0, (name, size)
+    assert block["title"] == "Test lap: build this first"
+    assert len(block["parts"]) == 5 and block["pieces"] == 6
+    assert block["parts_summary"].startswith("6 pieces: ")
+    assert len(block["steps"]) == 5
+    assert block["steps"][0].startswith("Cut the 6 parts: ")
+    assert block["strap_n"] > 0 and block["strap_text"] == f"{block['strap_n']:.0f} N"
+    assert block["strap_text"] in block["steps"][3]
+    assert "40 mm" in block["steps"][2]
+    assert block["csv"]["href"] == "/portable/test_lap_parts.csv"
+    assert block["evidence"] == "ANALYTICAL_ESTIMATE" and block["badge"] == "estimate"
+    assert "STL" in block["stl_note"] and "printed parts" in block["stl_note"]
+    assert "V rms" in block["drive"]
 
 
-def test_the_rail_mesh_is_the_rail_the_card_names(run):
-    """The rail is the test corner's leg long, and 30 x 30 mm in section."""
+def test_a_pull_that_cannot_be_taken_keeps_the_laps_parts(run, monkeypatch):
+    """A run whose band the simulation does not cover keeps the lap's parts."""
+    from hornflow.manufacturing import joints as J
+
+    def boom(*_args, **_kw):
+        raise ValueError("the simulated range does not cover the passband")
+
+    monkeypatch.setattr(J, "joint_report", boom)
     params, _result = run
 
-    mesh = joints.test_corner_meshes(params)["rail"]
-    low, high = mesh.bounds()
-    size = [float(value) for value in (high - low)]
+    block = joints.test_lap_block(params)
 
-    assert max(size) == pytest.approx(joints.TEST_CORNER_MM, abs=1e-6)
-    assert sorted(size)[:2] == pytest.approx(list(joints.RAIL_SECTION_MM), abs=1e-6)
-
-
-def test_a_fresh_run_writes_one_stl_for_every_test_corner_part(tmp_path, run):
-    from hornflow.architecture.front_loaded import build_master
-    from hornflow.manufacturing.portable import report
-
-    params, _result = run
-    _design, master = build_master(params, "folded_horn")
-    out = tmp_path / "deliverables"
-
-    written = report.write_run_folder(out, params, master)
-
-    folder = out / "portable" / "test_corner"
-    files = sorted(path.name for path in folder.glob("*.stl"))
-    assert len(files) == 4, files
-    assert sorted(written["test_corner"]) == ["portable/test_corner/" + name for name in files]
-    for name in files:
-        assert (folder / name).read_text(encoding="ascii").startswith("solid ")
-
-
-def test_the_build_view_lists_the_test_corner_files_the_run_wrote(tmp_path, run):
-    from hornflow.app import view as V
-    from hornflow.architecture.front_loaded import build_master
-    from hornflow.manufacturing.portable import report
-
-    params, _result = run
-    _design, master = build_master(params, "folded_horn")
-    out = tmp_path / "deliverables"
-    report.write_run_folder(out, params, master)
-    written = sorted(path.name for path in (out / "portable" / "test_corner").glob("*.stl"))
-
-    block = report.portable_block(params, master)
-    listed = block["build"]["downloads"]["test_corner"]
-    view = V.build_view({"portable": block, "validation": {}})
-
-    assert listed["count"] == len(written) == len(listed["files"])
-    assert sorted(row["name"] for row in listed["files"]) == written
-    assert view["downloads"]["test_corner"] == listed
-
-
-def test_the_test_corner_is_printed_and_measured_before_the_horn():
-    """Two walls, one rail and one latch: the joint is measured on the bench first.
-
-    The corner costs an hour of printing and tells the builder the gap the cord
-    must close, the squeeze it gets and the load the latch carries, before any of
-    the horn's own parts are made (HORN-228).
-    """
-    corner = joints.test_corner(load_n=120.0, flatness_mm=0.5)
-
-    assert corner.leg_mm == joints.TEST_CORNER_MM == 150.0
-    assert corner.rail.length_mm == pytest.approx(corner.leg_mm)
-    assert corner.rail.latches == 1
-    assert corner.rail.latch_load_n == pytest.approx(120.0)
-    assert corner.gap_mm == pytest.approx(0.5)
-    cord = corner.rail.gasket.cord_mm
-    assert cord * joints.SQUEEZE_MIN <= corner.squeeze_mm <= cord * joints.SQUEEZE_MAX
-    assert corner.spare_mm == pytest.approx(corner.rail.gasket.travel_mm - corner.gap_mm,
-                                            abs=0.01)
-    assert {part["name"] for part in corner.parts} == {"wall", "rail", "latch"}
-    for part in corner.parts:
-        assert part["fits"] is True, part
-        assert min(part["size_mm"]) > 0.0, part
-    assert corner.notes
+    assert block["strap_n"] is None and block["strap_text"] == "not taken"
+    assert "was not taken" in block["steps"][3]
+    assert block["parts"]
+    assert any("not taken" in note for note in block["notes"])

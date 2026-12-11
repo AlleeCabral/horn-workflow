@@ -1,11 +1,11 @@
 /* The skeleton horn's colours in the Viewer (HORN-221, mockup 11).
  *
  * The 3-D scene draws one part per section (`skeleton-part-0` to
- * `-5`), the frames at the joints and the mouth frame.  This file names them
- * where a person reads them: the eight colours with the span each covers, and
- * the two toggles the mockup asks for.  Every word and every span is the view
+ * `-5`) and a strap round every joint, the mouth's included.  This file names
+ * them where a person reads them: the eight colours with the span each covers,
+ * and the two toggles the mockup asks for.  Every word and every span is the view
  * model's (`viewer.colours`); this file only prints them, flips a part's colour
- * and hides the frames.  A run written before the skeleton block has no
+ * and hides the straps.  A run written before the skeleton block has no
  * `colours`, and the panel stays exactly as it was.
  *
  * The camera is not touched: the Orbit controls, the drag and the zoom are the
@@ -17,7 +17,7 @@
   var el = window.HornflowDom.el;
 
   var PART_PREFIX = 'skeleton-part-';
-  var FRAME_PREFIXES = ['skeleton-frame-', 'skeleton-mouth-frame'];
+  var STRAP_PREFIXES = ['skeleton-strap-', 'skeleton-mouth-strap'];
 
   // The colour each part was drawn with, so the toggle can put it back.
   var original = {};
@@ -50,9 +50,9 @@
     return meshes(function (name) { return name.indexOf(PART_PREFIX) === 0; });
   }
 
-  function frames() {
+  function straps() {
     return meshes(function (name) {
-      return FRAME_PREFIXES.some(function (prefix) {
+      return STRAP_PREFIXES.some(function (prefix) {
         return name.indexOf(prefix) === 0;
       });
     });
@@ -79,13 +79,13 @@
     });
   }
 
-  function showFrames(on) {
-    frames().forEach(function (mesh) { mesh.visible = on; });
+  function showStraps(on) {
+    straps().forEach(function (mesh) { mesh.visible = on; });
   }
 
   function apply(key, on) {
     if (key === 'colours') { paintParts(on); }
-    if (key === 'frames') { showFrames(on); }
+    if (key === 'straps') { showStraps(on); }
   }
 
   function render(colours) {
@@ -133,7 +133,7 @@
     // A run change re-mounts the scene with the colours already in the GLB, so
     // the page's own default (both toggles on) is what it starts from again.
     paintParts(true);
-    showFrames(true);
+    showStraps(true);
   }
 
   function boot() {

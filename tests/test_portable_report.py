@@ -318,7 +318,7 @@ def test_build_shows_the_side_view_the_skeleton_its_joint_and_the_files(
     for label in ("Area law same as the master", "Every tile rings above 200 Hz",
                   "Every printed part fits the 256 mm bed",
                   "Every plywood part fits a 2500 x 1250 board",
-                  "Joint B, pulled by straps alone"):
+                  "Joint B, straps over cauls, no frames"):
         assert label in dom, label
     # the portable L card and its files left the view with it: those DXFs and STLs
     # belong to the old build and must not sit inside the skeleton card
@@ -330,7 +330,7 @@ def test_build_shows_the_side_view_the_skeleton_its_joint_and_the_files(
     # one row per section, the parts of a section only when it is opened
     assert 'data-skeleton="sections"' in dom
     assert dom.count('data-skeleton="section"') >= 7
-    assert 'data-sheet-tab="tiles"' in dom and 'data-sheet-tab="frames"' in dom
+    assert 'data-sheet-tab="tiles"' in dom and 'data-sheet-tab="bars"' in dom
 
 
 def _older_block():
