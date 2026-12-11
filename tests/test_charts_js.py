@@ -61,6 +61,27 @@ def test_charts_whitelists_exactly_its_coordinate_mapping():
     assert "window.uPlot" in text and "distr" in text
 
 
+def test_the_run_picker_opens_a_run_instead_of_starting_a_new_one():
+    """Choosing a run in the picker is a switch, not a new run (HORN-237).
+
+    The picker posted to the start endpoint, so choosing an older run asked for a
+    frozen brief and answered "no frozen brief yet: freeze one first".
+    """
+    text = (UI / "app.js").read_text(encoding="utf-8")
+    start = text.index("function wireRunPicker")
+    picker = text[start:start + 900]
+
+    assert "/api/run/select" in picker
+    assert "'/api/run'" not in picker
+
+
+def test_a_server_error_tells_the_person_what_to_try():
+    """The 500 body is a sentence a person can act on, not a pointer to a log."""
+    text = (ROOT / "hornflow" / "app" / "server.py").read_text(encoding="utf-8")
+    assert "see the server log" not in text
+    assert "try again" in text.lower() or "restart" in text.lower()
+
+
 def test_build_renders_the_models_words():
     text = (UI / "build.js").read_text(encoding="utf-8")
     # Every row, note and badge is the model's (tables.portable).

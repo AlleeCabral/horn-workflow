@@ -50,6 +50,22 @@ __all__ = ["VIEW_SCHEMA", "BEM_STATES", "FIRST_RUN_QUESTIONS", "WORKFLOW_STAGES"
            "emit_view", "brief_actions_for"]
 
 
+def _read_only(run_rec: dict, first_run: bool) -> dict | None:
+    """Why a run cannot be changed on this page, or None when it can.
+
+    A run records the design it was made from under ``run.inputs``.  A run made
+    before that existed has no design to change, and saying so once is better than
+    offering a start that answers "freeze a brief first" (HORN-237).
+    """
+    if first_run:
+        return None
+    if (run_rec.get("inputs") or {}).get("definition"):
+        return None
+    return {"why": ("This design did not save the design file it was made from, so "
+                    "the page is read only. Open another design, or freeze a brief "
+                    "and start a new run.")}
+
+
 def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
                runs_available=None, host: str = "static", logs=None,
                include_diary: bool = True) -> dict:
@@ -119,6 +135,10 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "generated_utc": now or now_utc(),
         "host": host,
         "mode": mode,
+        # Why the page cannot change this run, when it cannot (HORN-237).  A run
+        # made before the design snapshot existed has nothing to start the next
+        # run from, so the honest answer is one sentence and no buttons.
+        "read_only": _read_only(run_rec, first_run),
         "project": {"name": project.get("name", ""),
                     "author": project.get("author", "")},
         "run": None if first_run else dict({
