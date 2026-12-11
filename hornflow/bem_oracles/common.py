@@ -142,8 +142,8 @@ def _finish(z, p_per_volume_velocity):
     return finish_at(reference(REFERENCE, "Mic1")[0], z, p_per_volume_velocity)
 
 
-def _one_dimensional(freq) -> tuple:
-    """(throat impedance, pressure per throat volume velocity) from Webster.
+def _one_d_series(freq) -> tuple:
+    """(throat impedance, complex mic pressure per throat volume velocity) from Webster.
 
     Free-standing: `half_space` off, so the piston transfer uses 4 pi, the same
     mounting the AKABAK reference and the headless solve use.
@@ -163,7 +163,22 @@ def _one_dimensional(freq) -> tuple:
     transfer = 1j * w * sim.rho * np.exp(-1j * k * r) / (4.0 * np.pi * r)
     ratio = theory.mouth_volume_velocity(design, freq, np.ones_like(freq),
                                         sim.mouth_termination, sim.segments)
-    return np.asarray(z, dtype=complex), np.abs(transfer * ratio)
+    return np.asarray(z, dtype=complex), np.asarray(transfer * ratio, dtype=complex)
+
+
+def one_dimensional_pressure(freq) -> np.ndarray:
+    """The 1-D pressure at the mic per unit throat volume velocity, with its phase.
+
+    The magnitude is the level a case compares; the phase is what a signal needs,
+    because a delay is a phase.
+    """
+    return _one_d_series(freq)[1]
+
+
+def _one_dimensional(freq) -> tuple:
+    """(throat impedance, pressure per throat volume velocity) from Webster."""
+    z, pressure = _one_d_series(freq)
+    return z, np.abs(pressure)
 
 
 def peak_frequency(freq, values) -> float:

@@ -43,6 +43,9 @@ from bem_cases import (CAP_DB, CAP_FREQUENCIES, CAP_PHASE_DEG,  # noqa: F401
 
 CASES = ("pipe-20x32", "pipe-32x64", "pipe-closed", "model-check", "walls-120",
          "walls-160", "ground-3.8",
+         # The 3-D answer as a signal, not a sweep: the group delay at the mic against
+         # the 1-D model's, inside D1's level band as well (HORN-229).
+         "signal-3.8",
          # The exact oracles the badge stands on (ADR-0018, D1 as amended): every one is a
          # problem with a closed-form answer, so it is judged with no reference at all.
          "sphere", "monopole", "piston", "piston-cap",

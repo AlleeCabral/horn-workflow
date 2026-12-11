@@ -52,6 +52,20 @@ def _sig_list(values, digits: int = 4) -> list:
     return [_sig(value, digits) for value in values]
 
 
+def group_delay_ms(frequencies_hz, pressure) -> list:
+    """Group delay of a complex pressure series, in ms: -d(unwrapped phase)/d(omega).
+
+    One implementation for the chart and for the 3-D case layer: a 3-D answer and the
+    1-D baseline it is judged against cannot come from two different derivatives.
+    """
+    f = np.asarray([] if frequencies_hz is None else frequencies_hz, dtype=float)
+    p = np.asarray([] if pressure is None else pressure, dtype=complex)
+    if f.size < 2 or p.size != f.size:
+        return []
+    return [float(value) for value in
+            -np.gradient(np.unwrap(np.angle(p)), 2.0 * np.pi * f) * 1e3]
+
+
 def _highpass(analysis) -> dict | None:
     """The high-pass the excursion curve is drawn with: configured, else recommended.
 
