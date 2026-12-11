@@ -102,9 +102,9 @@ def _headline(state: dict) -> dict:
     if volts is None:
         label = "at the simulation level"
     elif distance is None:
-        label = f"at {float(volts):4g} V rms"
+        label = f"at {float(volts):g} V rms"
     else:
-        label = f"at {float(volts):4g} V rms, {float(distance):g} m"
+        label = f"at {float(volts):g} V rms, {float(distance):g} m"
     outside_mm = None
     folds = state.get("fold_candidates") or []
     if folds:
@@ -421,7 +421,7 @@ def compare(run_root, a: str, b: str) -> dict:
     the same thing.  The better side is the metric's own direction, never the page's.
     """
     from .actions import safe_under
-    from .views.build import comparison
+    from .views.build import comparison, mouth_sentence
 
     root = Path(run_root)
 
@@ -448,7 +448,8 @@ def compare(run_root, a: str, b: str) -> dict:
         return {"a": head(a, state_a), "b": head(b, state_b), "rows": None,
                 "reason": "the two runs carry none of the numbers a design is "
                           "compared on"}
-    return {"a": head(a, state_a), "b": head(b, state_b), "rows": rows, "reason": None}
+    return {"a": head(a, state_a), "b": head(b, state_b), "rows": rows,
+            "note": mouth_sentence(state_a, state_b), "reason": None}
 
 
 def current_card(run_root, only_run_id=None) -> dict:

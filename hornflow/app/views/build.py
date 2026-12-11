@@ -214,16 +214,42 @@ def design_values(state: dict) -> dict:
 MOUTH_EQUAL_M2 = 0.01
 
 
-def _mouth_reason(left: float, right: float) -> str:
-    """The one plain sentence for two horns whose mouths differ (HORN-233, round 2).
+def _db(value: float) -> str:
+    """A dB difference as a reader reads it: two decimals, no sign."""
+    return f"{abs(float(value)):.2f}"
 
-    The 1-D model's level rises with the mouth; the 3-D answer on the ground does
-    not, so a difference between the two 1-D numbers is not a verdict.  No table,
-    no run id and no evidence label reaches this sentence: it is read on screen.
+
+def _three_d_sentence(a_db, b_db, a_ripple, b_ripple) -> str:
+    """The 3-D difference as one plain sentence, or an empty string (round 3)."""
+    if None in (a_db, b_db, a_ripple, b_ripple):
+        return ""
+    louder = "B" if float(b_db) > float(a_db) else "A"
+    quieter = "A" if louder == "B" else "B"
+    ripple_up = "B" if float(b_ripple) > float(a_ripple) else "A"
+    return (f" In the 3-D check, {louder} is {_db(float(b_db) - float(a_db))} dB louder "
+            f"than {quieter}, and {ripple_up}'s ripple is "
+            f"{_db(float(b_ripple) - float(a_ripple))} dB larger.")
+
+
+def mouth_sentence(a_state: dict, b_state: dict) -> str | None:
+    """The one sentence for two horns whose mouths differ, or None (HORN-233).
+
+    It is shown once, above the table, and never on a row (round 3).  The 1-D
+    model cannot judge a mouth size, so the sentence names the 3-D difference the
+    record carries; with no 3-D record it says only that the mouths differ.
     """
-    small, large = min(float(left), float(right)), max(float(left), float(right))
-    return (f"These two horns have different mouths, {small:.2f} and {large:.2f} m2. "
-            "The 1-D model cannot judge mouth size, so look at the 3-D numbers.")
+    values_a, values_b = design_values(a_state), design_values(b_state)
+    mouth_a, mouth_b = values_a.get("mouth_area_m2"), values_b.get("mouth_area_m2")
+    if mouth_a is None or mouth_b is None:
+        return None
+    if abs(float(mouth_a) - float(mouth_b)) <= MOUTH_EQUAL_M2:
+        return None
+    small, large = min(float(mouth_a), float(mouth_b)), max(float(mouth_a), float(mouth_b))
+    text = (f"These two horns have different mouths, {small:.2f} and {large:.2f} m2, "
+            "so the quick 1-D model cannot compare them.")
+    three_a, three_b = _three_d(mouth_a), _three_d(mouth_b)
+    return text + _three_d_sentence(three_a["mean_db"], three_b["mean_db"],
+                                    three_a["ripple_db"], three_b["ripple_db"])
 
 
 def _three_d(area) -> dict:
@@ -243,14 +269,52 @@ def _three_d(area) -> dict:
             "text": None}
 
 
+# The three blocks a comparison of two different mouths is read in (round 3).
+GROUP_3D = "3-D check, this decides"
+GROUP_1D = "Quick 1-D model only"
+GROUP_DIFF = "What differs"
+
+
+def _three_d_rows(three_a: dict, three_b: dict, mouths_differ: bool) -> list:
+    """The two 3-D ground rows: the difference in dB and which side it favours."""
+    from ...domain.evidence import known_label, short_label
+
+    out = []
+    for key, label, direction in (("mean_3d_db", "3-D mean level", "higher"),
+                                  ("ripple_3d_db", "3-D ripple in the band", "lower")):
+        left = three_a["mean_db"] if key == "mean_3d_db" else three_a["ripple_db"]
+        right = three_b["mean_db"] if key == "mean_3d_db" else three_b["ripple_db"]
+        if left is None and right is None and not mouths_differ:
+            continue
+        if left is None or right is None:
+            delta, better, text = None, None, "run the 3-D check"
+        else:
+            delta = round(float(right) - float(left), 2)
+            better = _better(float(left), float(right), direction)
+            if better is None:
+                text = "even"
+            elif key == "mean_3d_db":
+                text = better.upper() + " is louder"
+            else:
+                text = better.upper() + " is smoother"
+        out.append({"key": key, "label": label, "unit": "dB", "digits": 2,
+                    "a": left, "b": right, "delta": delta, "better": better,
+                    "better_text": text, "a_text": three_a["text"],
+                    "b_text": three_b["text"],
+                    "note": "on the ground, from the 3-D mouth check",
+                    "evidence": known_label("BEM_SIMULATION"),
+                    "badge": short_label("BEM_SIMULATION")})
+    return out
+
+
 def comparison(a_state: dict, b_state: dict) -> list:
     """One row per metric both runs carry: both values, the signed delta, the better side.
 
     A metric only one run carries is left out rather than filled with a zero.  The two
     1-D level rows are ranked only when the comparison can bear it: the two levels were
     taken at one drive and one stored distance, and the two designs have the same mouth.
-    A run that stores no distance is not assumed to be at 1 m, and two mouths that
-    differ are a question the 1-D model cannot answer (HORN-233).
+    Two mouths that differ are a question the 1-D model cannot answer, so the 3-D rows
+    come first, carry their own difference, and the 1-D rows say "model only" (HORN-233).
     """
     from ...domain.evidence import known_label, short_label
 
@@ -259,6 +323,7 @@ def comparison(a_state: dict, b_state: dict) -> list:
     mouth_a, mouth_b = values_a.get("mouth_area_m2"), values_b.get("mouth_area_m2")
     mouths_differ = (mouth_a is not None and mouth_b is not None
                      and abs(float(mouth_a) - float(mouth_b)) > MOUTH_EQUAL_M2)
+    three_a, three_b = _three_d(mouth_a), _three_d(mouth_b)
     reasons = []
     missing = [side for side, head in (("A", level_a), ("B", level_b))
                if head["distance_m"] is None]
@@ -268,8 +333,6 @@ def comparison(a_state: dict, b_state: dict) -> list:
     elif level_a["text"] != level_b["text"]:
         reasons.append(f"taken {level_a['text']} and {level_b['text']}: the levels are "
                        "shown, not ranked")
-    if mouths_differ:
-        reasons.append(_mouth_reason(float(mouth_a), float(mouth_b)))
     rows = []
     for key, label, unit, digits, direction, evidence in COMPARISON_METRICS:
         left, right = values_a.get(key), values_b.get(key)
@@ -279,7 +342,11 @@ def comparison(a_state: dict, b_state: dict) -> list:
         note = None
         ranked = True
         if key in LEVEL_METRICS:
-            if reasons:
+            if mouths_differ:
+                # The sentence for the two mouths is shown once above the table, and
+                # the 1-D rows carry no verdict at all (round 3).
+                ranked = False
+            elif reasons:
                 note = "; ".join(reasons)
                 ranked = False
             else:
@@ -303,23 +370,22 @@ def comparison(a_state: dict, b_state: dict) -> list:
                      "better": better, "better_text": text, "note": note,
                      "evidence": known_label(evidence),
                      "badge": short_label(evidence)})
-    # The 3-D ground numbers for the same two mouths, when the record has them: the
-    # page shows them and never a 1-D difference as the verdict (round 2).
-    three_a, three_b = _three_d(mouth_a), _three_d(mouth_b)
-    for key, label in (("mean_3d_db", "3-D mean level"),
-                       ("ripple_3d_db", "3-D ripple in the band")):
-        left = three_a["mean_db"] if key == "mean_3d_db" else three_a["ripple_db"]
-        right = three_b["mean_db"] if key == "mean_3d_db" else three_b["ripple_db"]
-        if left is None and right is None and not mouths_differ:
-            continue
-        rows.append({"key": key, "label": label, "unit": "dB", "digits": 2,
-                     "a": left, "b": right, "delta": None, "better": None,
-                     "better_text": "a reference, not a choice",
-                     "a_text": three_a["text"], "b_text": three_b["text"],
-                     "note": "on the ground, from the 3-D mouth check",
-                     "evidence": known_label("BEM_SIMULATION"),
-                     "badge": short_label("BEM_SIMULATION")})
-    return rows
+    three_rows = _three_d_rows(three_a, three_b, mouths_differ)
+    if not mouths_differ:
+        # One table: the 1-D numbers first, the 3-D record after them as a reference.
+        return rows + three_rows
+    level_rows = [row for row in rows if row["key"] in LEVEL_METRICS]
+    other_rows = [row for row in rows if row["key"] not in LEVEL_METRICS]
+    for row in level_rows:
+        row["group"] = GROUP_1D
+        row["note"] = None
+        row["better"] = None
+        row["better_text"] = "model only, not compared"
+    for row in three_rows:
+        row["group"] = GROUP_3D
+    for row in other_rows:
+        row["group"] = GROUP_DIFF
+    return three_rows + level_rows + other_rows
 
 
 def _better(a: float, b: float, direction) -> str | None:
@@ -345,7 +411,7 @@ def _level_text(state: dict) -> dict:
     if volts is None:
         volts = (runs[0] or {}).get("drive_voltage_v") if runs else None
     distance = analysis.get("observation_distance_m")
-    level = "the simulation level" if volts is None else f"{float(volts):4g} V rms"
+    level = "the simulation level" if volts is None else f"{float(volts):g} V rms"
     if distance is None:
         return {"text": f"at {level}, the distance is not stored", "distance_m": None}
     return {"text": f"at {level}, {float(distance):g} m", "distance_m": float(distance)}

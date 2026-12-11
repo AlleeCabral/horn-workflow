@@ -223,11 +223,12 @@
         'A: ' + ((compare.a || {}).label || 'not named') + '.  B: ' +
         ((compare.b || {}).label || 'not named') + '.' }));
     }
-    var table = el('table', { class: 'data', 'data-compare': 'designs' }, [
-      el('tr', {}, [el('th', { text: 'Metric' }), el('th', { class: 'num', text: 'A' }),
-                    el('th', { class: 'num', text: 'B' }),
-                    el('th', { class: 'num', text: 'A to B' }),
-                    el('th', { text: 'Better' })])]);
+    if (compare.note) {
+      // One sentence for the two mouths, above the table and never on a row
+      // (mockup 08, round 3).
+      box.appendChild(el('p', { class: 'compare-note', 'data-compare': 'mouth-note',
+                                text: compare.note }));
+    }
     function value(row, number, words) {
       if (number === null || number === undefined) {
         return words || 'no 3-D result yet';
@@ -242,22 +243,85 @@
       return (d > 0 ? '+' : d < 0 ? '-' : '') + text +
              (row.unit ? ' ' + row.unit : '');
     }
-    compare.rows.forEach(function (row) {
-      var label = el('td', {}, [el('span', { text: row.label })]);
-      if (row.note) { label.appendChild(el('div', { class: 'muted', text: row.note })); }
-      if (row.badge) {
-        label.appendChild(el('div', {}, [
-          el('span', { class: 'chip optional', text: row.badge })]));
+    function tableFor(rows, heading) {
+      if (heading) {
+        box.appendChild(el('h3', { class: 'k', 'data-compare': 'group', text: heading }));
       }
-      table.appendChild(el('tr', { 'data-metric': row.key }, [
-        label,
-        el('td', { class: 'num', text: value(row, row.a, row.a_text) }),
-        el('td', { class: 'num', text: value(row, row.b, row.b_text) }),
-        el('td', { class: 'num', text: signed(row) }),
-        el('td', { text: row.better_text || '' })]));
+      var only_model = heading === 'Quick 1-D model only';
+      var table = el('table', { class: 'data compare-table' +
+                                (only_model ? ' compare-model' : ''),
+                                'data-compare': 'designs' }, [
+        el('tr', {}, [el('th', { text: 'Metric' }),
+                      el('th', { class: 'num', text: 'A' }),
+                      el('th', { class: 'num', text: 'B' }),
+                      el('th', { class: 'num', text: 'B minus A' }),
+                      el('th', { text: 'Result' })])]);
+      rows.forEach(function (row) {
+        var label = el('td', {}, [el('span', { text: row.label })]);
+        if (row.note) { label.appendChild(el('div', { class: 'muted', text: row.note })); }
+        if (row.badge) {
+          label.appendChild(el('div', {}, [
+            el('span', { class: 'chip optional', text: row.badge })]));
+        }
+        table.appendChild(el('tr', { 'data-metric': row.key }, [
+          label,
+          el('td', { class: 'num', text: value(row, row.a, row.a_text) }),
+          el('td', { class: 'num', text: value(row, row.b, row.b_text) }),
+          el('td', { class: 'num', text: signed(row) }),
+          el('td', { text: row.better_text || '' })]));
+      });
+      box.appendChild(table);
+    }
+    // A comparison of two different mouths is read in three blocks: the 3-D
+    // numbers decide, the 1-D numbers are the quick model only, then what differs.
+    var heading = null;
+    var batch = [];
+    compare.rows.forEach(function (row) {
+      var name = row.group || null;
+      if (name !== heading) {
+        if (batch.length) { tableFor(batch, heading); }
+        batch = [];
+        heading = name;
+      }
+      batch.push(row);
     });
-    box.appendChild(table);
+    if (batch.length) { tableFor(batch, heading); }
     return box;
+  }
+
+  function labelOf(runId) {
+    var rows = (state.data || {}).timeline || [];
+    var row = rows.filter(function (r) { return r.run_id === runId; })[0];
+    return (row && row.label) || runId;
+  }
+
+  // The two picks, named, with the one control that empties them (round 3).
+  function picksBar() {
+    if (!state.a && !state.b) { return null; }
+    var box = el('div', { class: 'diary-picks', 'data-picks': 'row' }, []);
+    [['a', 'A'], ['b', 'B']].forEach(function (pair) {
+      var id = pair[0] === 'a' ? state.a : state.b;
+      box.appendChild(el('span', { class: 'chip optional', 'data-picked': pair[1],
+        text: pair[1] + ': ' + (id ? labelOf(id) : 'not picked') }));
+    });
+    var clear = el('button', { class: 'btn', type: 'button', 'data-clear': 'picks',
+                               text: 'Clear comparison' });
+    clear.addEventListener('click', clearPicks);
+    box.appendChild(clear);
+    return box;
+  }
+
+  function clearPicks() {
+    state.a = null;
+    state.b = null;
+    state.picks = {};
+    state.diff = null;
+    state.overlay = null;
+    state.compare = null;
+    state.error = null;
+    // An answer in flight belongs to the picks that were just cleared.
+    state.seq += 1;
+    render();
   }
 
   function pick(which, runId) {
@@ -500,6 +564,8 @@
     });
     side.appendChild(list);
     if (top) { main.appendChild(top); }
+    var picks = picksBar();
+    if (picks) { main.appendChild(picks); }
     var diff = diffTable(state.diff);
     if (diff) { main.appendChild(diff); }
     main.appendChild(overlayChart(state.overlay));
@@ -514,7 +580,7 @@
   }
 
   window.HornflowDiary = { render: render, load: load, pick: pick,
-                           saveNote: saveNote, state: state };
+                           saveNote: saveNote, clear: clearPicks, state: state };
 
   if (window.HornflowTabs) {
     window.HornflowTabs.register('diary', 'Diary', function () {

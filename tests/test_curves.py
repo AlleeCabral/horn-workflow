@@ -138,13 +138,16 @@ def test_every_level_headline_names_its_drive_and_its_distance(pipeline_run):
 
 
 def test_the_diary_level_names_its_drive_and_its_distance(pipeline_run):
+    """The row reports the drive the Diary's own chart is drawn at (round 2)."""
     from hornflow.app import diary
 
     state = load_state_file(pipeline_run / "state.json")
-    head = diary._headline(state.to_dict())
+    raw = state.to_dict()
+    head = diary._headline(raw)
 
     assert head["spl_mean_db"] is not None
-    assert head["spl_mean_label"] == "at 2.83 V, 1 m"
+    gate = raw["validation"]["excursion"]["drive_vrms"]
+    assert head["spl_mean_label"] == f"at {float(gate):g} V rms, 1 m"
 
 
 def test_a_first_run_view_has_no_curves():

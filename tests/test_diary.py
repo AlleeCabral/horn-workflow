@@ -433,7 +433,7 @@ def test_a_run_still_being_written_is_a_row_and_not_a_crash(diary_root, tmp_path
 
 
 def test_the_comparison_has_both_values_a_delta_and_a_better_side(diary_root):
-    """Two designs, one row per metric: the values, the difference, and who is ahead."""
+    """Two designs: the 3-D rows first, then the 1-D rows and the built numbers."""
     short, long = _ids(diary_root)
 
     out = diary.compare(diary_root, short, long)
@@ -442,22 +442,26 @@ def test_the_comparison_has_both_values_a_delta_and_a_better_side(diary_root):
     assert out["a"]["run_id"] == short and out["b"]["run_id"] == long
     assert out["a"]["label"] and out["b"]["label"]
     assert [row["key"] for row in out["rows"]] == [
-        "spl_mean_db", "spl_variation_db", "mass_kg", "panel_count", "outside_mm",
-        "area_law_percent", "mouth_area_m2", "path_length_m",
-        "mean_3d_db", "ripple_3d_db"]
+        "mean_3d_db", "ripple_3d_db", "spl_mean_db", "spl_variation_db", "mass_kg",
+        "panel_count", "outside_mm", "area_law_percent", "mouth_area_m2",
+        "path_length_m"]
     for row in out["rows"]:
         assert row["label"] and row["unit"]
         if row["key"] in ("mean_3d_db", "ripple_3d_db"):
-            # the 3-D record has no such mouth: the cells say so, never a 1-D number
+            # the record has no 3-D result for either mouth: the cells say so and
+            # the row sends the reader to run the check (round 3)
             assert row["a"] is None and row["b"] is None
             assert row["a_text"] == row["b_text"] == "no 3-D result yet"
             assert row["delta"] is None and row["better"] is None
+            assert row["better_text"] == "run the 3-D check"
             assert row["badge"] == "3-D BEM"
             continue
         assert row["a"] is not None and row["b"] is not None
         assert row["delta"] == round(row["b"] - row["a"], row["digits"])
         assert row["better"] in ("a", "b", None)
-        assert row["better_text"] in ("A", "B", "even", "a choice", "not ranked")
+        if row["key"] in ("spl_mean_db", "spl_variation_db"):
+            assert row["better_text"] == "model only, not compared"
+            assert row["note"] is None
         assert row["badge"] in ("estimate", "1-D model")
 
 
@@ -474,9 +478,15 @@ def test_the_better_side_follows_the_metric_and_a_choice_ranks_nothing(diary_roo
     assert rows["mass_kg"]["a"] != rows["mass_kg"]["b"]
     level = rows["spl_mean_db"]
     # These two runs carry different mouths (1.28 and 2.01 m2): the length moves the
-    # mouth with the flare, so the 1-D level cannot rank them (HORN-233).
-    assert level["better_text"] == "not ranked"
-    assert "cannot judge mouth size" in level["note"]
+    # mouth with the flare, so the 1-D level cannot rank them, and the sentence for
+    # it is shown once above the table, never on a row (round 3).
+    assert level["better_text"] == "model only, not compared"
+    assert level["note"] is None
+    out = diary.compare(diary_root, short, long)
+    assert "different mouths" in out["note"] and "m2" in out["note"]
+    assert out["note"].count("different mouths") == 1
+    for row in out["rows"]:
+        assert "different mouths" not in (row.get("note") or "")
     assert rows["mouth_area_m2"]["better"] is None
     assert rows["mouth_area_m2"]["better_text"] == "a choice"
     assert rows["path_length_m"]["better"] is None
@@ -567,50 +577,70 @@ def test_two_horns_are_labelled_and_the_built_deltas_named(two_horns):
 
 
 def test_two_mouths_that_differ_are_not_ranked_by_the_one_d_model(two_horns):
-    """The 1-D model cannot judge a mouth size, and the 3-D table says how much.
+    """The 1-D model cannot judge a mouth size; the 3-D rows come first and decide.
 
-    The figures in the reason are the recorded mouth check's own, read from the
-    module the Build card draws, so the sentence cannot drift from ADR-0018's table.
+    The figures in the sentence and in the rows are the recorded mouth check's own,
+    read from the module the Build card draws, so they cannot drift from ADR-0018's
+    table.  The sentence is one line above the tables; the 1-D rows say model only.
     """
     brief = next(p for p in Path(two_horns).iterdir()
                  if _snapshot_value(p, "mouth_area") == 16000.0)
     small = next(p for p in Path(two_horns).iterdir()
                  if _snapshot_value(p, "mouth_area") == 9000.0)
 
-    rows = {row["key"]: row
-            for row in diary.compare(two_horns, brief.name, small.name)["rows"]}
+    out = diary.compare(two_horns, brief.name, small.name)
+    rows = {row["key"]: row for row in out["rows"]}
 
     for key in ("spl_mean_db", "spl_variation_db"):
         row = rows[key]
         assert row["better"] is None, key
-        assert row["better_text"] == "not ranked", key
+        assert row["better_text"] == "model only, not compared", key
         assert row["badge"] == "1-D model", key
-        # one plain sentence, and nothing a reader has to look up
-        assert row["note"] == ("These two horns have different mouths, 0.90 and 1.60 "
-                              "m2. The 1-D model cannot judge mouth size, so look at "
-                              "the 3-D numbers."), row["note"]
-        for word in ("ADR", "run ", "1-D model,"):
-            assert word not in row["note"], word
-    # the 3-D numbers are shown for both mouths, never the 1-D difference
+        assert row["note"] is None, key
+        assert row["group"] == "Quick 1-D model only", key
+    # the sentence is one line above the table, and it carries the 3-D difference
+    sentence = out["note"]
+    assert sentence.startswith("These two horns have different mouths, 0.90 and 1.60 "
+                               "m2, so the quick 1-D model cannot compare them.")
+    assert "In the 3-D check, A is 5.49 dB louder than B" in sentence, sentence
+    assert "A's ripple is 3.52 dB larger" in sentence, sentence
+    for word in ("ADR", "run ", "1-D model,"):
+        assert word not in sentence, word
+    # the 3-D numbers decide, and they come first
+    order = [row["key"] for row in out["rows"]]
+    assert order[:2] == ["mean_3d_db", "ripple_3d_db"], order
     mean = rows["mean_3d_db"]
     assert mean["a"] == pytest.approx(107.39, abs=0.01)
     assert mean["b"] == pytest.approx(101.90, abs=0.01)
-    assert mean["delta"] is None and mean["better"] is None
+    assert mean["delta"] == pytest.approx(-5.49, abs=0.01)
+    assert mean["better"] == "a" and mean["better_text"] == "A is louder"
+    assert mean["group"] == "3-D check, this decides"
     assert mean["a_text"] is None and mean["b_text"] is None
+    assert "on the ground" in mean["note"]
     ripple = rows["ripple_3d_db"]
     assert ripple["a"] == pytest.approx(18.24, abs=0.01)
     assert ripple["b"] == pytest.approx(14.72, abs=0.01)
-    assert "on the ground" in mean["note"]
+    assert ripple["delta"] == pytest.approx(-3.52, abs=0.01)
+    assert ripple["better"] == "b" and ripple["better_text"] == "B is smoother"
+    # the built numbers are the third block
+    assert rows["mass_kg"]["group"] == "What differs"
 
 
 def test_a_run_that_stores_no_distance_ranks_no_level(diary_root, tmp_path):
-    """A run written before the distance was stored is not assumed to be at 1 m."""
+    """A run written before the distance was stored is not assumed to be at 1 m.
+
+    The two designs keep one mouth here, so the no-distance rule is what the 1-D
+    rows report: with two mouths the mouth rule speaks instead (round 3).
+    """
     short, long = _ids(diary_root)
     root = tmp_path / "runs"
-    for run_id in (short, long):
-        shutil.copytree(Path(diary_root) / run_id, root / run_id)
+    shutil.copytree(Path(diary_root) / short, root / short)
+    shutil.copytree(Path(diary_root) / long, root / long)
+    source = json.loads((Path(diary_root) / short / "state.json").read_text(encoding="utf-8"))
+    mouth = source["architecture_candidates"][0]["master"]["mouth_area_m2"]
     target = root / long / "state.json"
     raw = json.loads(target.read_text(encoding="utf-8"))
+    raw["architecture_candidates"][0]["master"]["mouth_area_m2"] = mouth
     raw["validation"]["excursion"].pop("observation_distance_m", None)
     target.write_text(json.dumps(raw), encoding="utf-8")
 
@@ -647,3 +677,60 @@ def test_created_utc_falls_back_to_the_run_id(diary_root, tmp_path):
     update_state(a.run_dir / "state.json", lambda st: st.run.pop("created_utc", None))
     row = next(r for r in diary.timeline(root) if r["run_id"] == run_id)
     assert row["created_utc"] and "T" in row["created_utc"]
+
+
+# The two picks and the clear button, clicked in the page the owner clicks (round 3).
+_DIARY_PICKS_PROBE = """(function () {
+  var pressedA = document.querySelector('[data-pick="a"][aria-pressed="true"]');
+  var pressedB = document.querySelector('[data-pick="b"][aria-pressed="true"]');
+  var note = document.querySelector('[data-compare="mouth-note"]');
+  var clear = document.querySelector('[data-clear="picks"]');
+  var rows = document.querySelectorAll('[data-compare="designs"] tr[data-metric]');
+  var keys = Array.prototype.map.call(rows, function (row) {
+    return row.getAttribute('data-metric'); });
+  return { a: pressedA ? pressedA.textContent : '',
+           b: pressedB ? pressedB.textContent : '',
+           clear: !!clear,
+           note: note ? note.textContent : '',
+           first: keys.length ? keys[0] : null,
+           count: keys.length };
+}())"""
+
+
+def test_the_two_picks_and_the_clear_button_change_the_screen(
+        two_horns, live_server_factory):
+    """Compare A, then Compare B, then Clear: each click changes what is on screen."""
+    from dom_support import clicks as _clicks, skip_unless_available
+
+    skip_unless_available()
+    brief = next(p for p in Path(two_horns).iterdir()
+                 if _snapshot_value(p, "mouth_area") == 16000.0)
+    small = next(p for p in Path(two_horns).iterdir()
+                 if _snapshot_value(p, "mouth_area") == 9000.0)
+    srv = live_server_factory(_actions(two_horns, brief.name))
+    url = srv.base + "/viewer/viewer.html?tab=diary"
+    pick_a = '.diary-row[data-run="%s"] [data-pick="a"]' % brief.name
+    pick_b = '.diary-row[data-run="%s"] [data-pick="b"]' % small.name
+
+    values, errors = _clicks(url, steps=[
+        (pick_a, _DIARY_PICKS_PROBE,
+         '''!!document.querySelector('[data-picked="A"]')'''),
+        (pick_b, _DIARY_PICKS_PROBE,
+         '''!!document.querySelector('[data-compare="mouth-note"]')'''),
+        ('[data-clear="picks"]', _DIARY_PICKS_PROBE,
+         '''!document.querySelector('[data-clear="picks"]')'''),
+    ], width=1280)
+
+    picked_a, picked_both, cleared = values
+    assert "Chosen as A" in picked_a["a"], picked_a
+    assert picked_a["b"] == "", picked_a
+    assert picked_a["clear"] is True
+    assert "Chosen as A" in picked_both["a"], picked_both
+    assert "Chosen as B" in picked_both["b"], picked_both
+    assert "different mouths" in picked_both["note"], picked_both
+    assert picked_both["first"] == "mean_3d_db", picked_both
+    assert picked_both["count"] >= 4, picked_both
+    assert cleared["a"] == "" and cleared["b"] == "", cleared
+    assert cleared["clear"] is False and cleared["note"] == "", cleared
+    assert cleared["count"] == 0, cleared
+    assert errors == [], errors
