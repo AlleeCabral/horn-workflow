@@ -55,6 +55,11 @@ as the model made it (`hornflow/manufacturing/skeleton.py`):
 - `joint_b`, the lapped joint: `lap_mm`, `foam`, `straps`, `cauls`, `end_bars`,
   `screws` (0, and the block says so) and one row per joint with its peak pressure,
   level, allowed bare gap, strap count and load per strap;
+- `section_rows`, one row per section the page reads first: `index` (0 the printed
+  throat, 1 to 5 the plywood sections, 6 the mouth frame), `label`, `pieces`,
+  `mass_kg` and the `joint_m` the section closes at;
+- `cut_sheets`, one tab per kind of part (`tiles`, `frames`, `printed`) with the
+  flat `outlines` of every part on it, so no two tabs draw the same shapes;
 - `mouth`, `mass_kg`, `checks` and `notes`.
 
 Build renders that block as it stands and derives nothing from it: the section and

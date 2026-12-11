@@ -106,12 +106,62 @@ def test_a_joint_pressure_that_cannot_be_taken_keeps_the_parts(params, monkeypat
     assert any("not taken" in note for note in block["notes"])
 
 
+def test_the_sections_are_the_printed_throat_five_plywood_sections_and_the_mouth(
+        block):
+    """One summary row per section, so a person reads 7 rows and opens one."""
+    sections = block["section_rows"]
+
+    assert [row["index"] for row in sections] == [0, 1, 2, 3, 4, 5, 6]
+    assert sections[0]["label"] == "Printed throat"
+    assert sections[0]["pieces"] == 32 and sections[0]["mass_kg"] > 0
+    assert sections[0]["joint_m"] == 0.29
+    assert sections[5]["label"] == "Section 5" and sections[5]["joint_m"] == 1.499
+    assert sections[6]["label"] == "Mouth frame" and sections[6]["joint_m"] is None
+    assert sum(row["pieces"] for row in sections) == len(block["parts"])
+    for row in sections:
+        assert row["pieces"] > 0 and row["mass_kg"] > 0
+
+
+def test_no_cut_sheet_tab_draws_the_same_shapes_as_another(block):
+    """A tab whose drawings another tab already shows is a tab that does nothing."""
+    import json
+
+    seen = {}
+    for sheet in block["cut_sheets"]:
+        shapes = tuple(sorted(json.dumps(part["outlines"]) for part in sheet["parts"]))
+        assert shapes, sheet["key"]
+        seen.setdefault(shapes, []).append(sheet["key"])
+
+    shared = {key: tabs for key, tabs in seen.items() if len(tabs) > 1}
+    assert shared == {}, shared
+    assert {sheet["key"] for sheet in block["cut_sheets"]} == {"tiles", "frames",
+                                                               "printed"}
+
+
 def test_every_part_fits_the_machine_it_is_made_on(block):
     """A printed part goes on the 256 mm bed, a plywood part on a 2500 x 1250 board."""
     assert all(row["fits"] for row in block["parts"])
     checks = {row["key"]: row for row in block["checks"]}
     assert checks["printer"]["value"] == "ok"
     assert checks["board"]["value"] == "ok"
+
+
+def test_the_top_line_is_the_skeleton_horn_and_never_horn_40(block):
+    """The sentence above the parts says what the build is, in the run's own numbers."""
+    from hornflow.app.bend import design_view
+
+    note = design_view({"portable": {"skeleton": block},
+                        "validation": {}})["build_note"]
+
+    assert "Printed throat to 0.29 m" in note
+    assert "5 plywood sections" in note
+    assert "1.599 by 1.000 m mouth" in note
+    assert "HORN-40" not in note and "straight horn" not in note
+
+
+def test_no_screen_text_still_claims_the_folded_cut_list_is_not_built():
+    text = (ROOT / "hornflow" / "app" / "bend.py").read_text(encoding="utf-8")
+    assert "HORN-40" not in text
 
 
 def test_build_replaces_the_portable_l_rows_with_the_skeleton_rows(block):

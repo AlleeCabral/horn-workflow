@@ -93,6 +93,8 @@ def block(params) -> dict:
         "mouth": {"width_m": round(width, 3), "height_m": round(height, 3),
                   "area_m2": round(width * height, 3)},
         "parts": rows,
+        "section_rows": _sections(rows, joints_m),
+        "cut_sheets": _cut_sheets(rows),
         "joint_b": joint_b,
         "mass_kg": {"plywood": round(plywood_kg, 1), "printed": round(printed_kg, 1),
                     "total": round(plywood_kg + printed_kg, 1)},
@@ -122,10 +124,15 @@ def _printed_rows(design) -> list:
         plan = printing.tile_tube(name, w * 1e3, h * 1e3, step * 1e3, THROAT_WALL_MM,
                                   PRINTER, PRINT_MATERIAL)
         for piece in plan.pieces:
+            width_mm, height_mm = float(piece.size_mm[0]), float(piece.size_mm[1])
             rows.append({
                 "name": piece.name, "section": 0, "ring": index + 1, "kind": "print",
                 "label": piece.name,
                 "size_mm": [round(float(size), 1) for size in piece.size_mm],
+                "bbox_mm": [round(width_mm, 1), round(height_mm, 1)],
+                "outlines": [[[0.0, 0.0], [round(width_mm, 1), 0.0],
+                              [round(width_mm, 1), round(height_mm, 1)],
+                              [0.0, round(height_mm, 1)], [0.0, 0.0]]],
                 "thickness_mm": THROAT_WALL_MM,
                 "mass_kg": round(float(piece.mass_kg), 3),
                 "material": f"{PRINT_MATERIAL}, {THROAT_WALL_MM:.0f} mm wall",
@@ -156,6 +163,9 @@ def _cut_rows(cut) -> list:
             "section": info.get("section"), "ring": info.get("ring"),
             "kind": part.kind, "label": part.name,
             "size_mm": [round(a, 1), round(b, 1), round(thickness, 1)],
+            "bbox_mm": [round(a, 1), round(b, 1)],
+            "outlines": [[[round(float(x), 1), round(float(y), 1)]
+                          for x, y in part.outline_mm]],
             "thickness_mm": thickness,
             "mass_kg": round(float(part.mass_kg), 3),
             "material": f"{thickness:g} mm birch plywood",
@@ -215,6 +225,65 @@ def _joint_b(params, design, joints_m, result) -> dict:
     if reason:
         joint["pressure_note"] = f"The joint pressures were not taken: {reason}"
     return joint
+
+
+def _sections(rows: list, joints_m: list) -> list:
+    """One row per section: what it holds, what it weighs, and where its joint is.
+
+    Section 0 is the printed throat, 1 to 5 are the plywood sections, and 6 is the
+    frame that closes the last section at the mouth (HORN-222, round 2: the parts
+    table was 80 rows long, so a person reads the sections and opens one).
+    """
+    out = []
+    for index in range(7):
+        parts = [row for row in rows if row["section"] == index]
+        if not parts:
+            continue
+        if index == 0:
+            label = "Printed throat"
+        elif index == SECTIONS + 1:
+            label = "Mouth frame"
+        else:
+            label = f"Section {index}"
+        out.append({
+            "index": index,
+            "label": label,
+            "pieces": len(parts),
+            "mass_kg": round(sum(row["mass_kg"] for row in parts), 2),
+            "joint_m": (joints_m[index] if index < len(joints_m) else None),
+            "kinds": sorted({row["kind"] for row in parts}),
+        })
+    return out
+
+
+def _cut_sheets(rows: list) -> list:
+    """The flat drawings, one tab per kind of part, each tab its own drawings.
+
+    A tab that draws the same shapes as another tab is a tab that does nothing, so
+    the groups are the three kinds a builder cuts or prints apart (HORN-222).
+    """
+    groups = (("tiles", "Plywood tiles", ("tile",),
+               "the four walls of every section, flat"),
+              ("frames", "Frames and ribs", ("frame", "rib"),
+               "the 15 mm bars around each joint and across each tile"),
+              ("printed", "Printed throat", ("print",),
+               "the PETG parts of the throat, as flat rectangles on the bed"))
+    out = []
+    for key, label, kinds, note in groups:
+        parts = [row for row in rows if row["kind"] in kinds]
+        if not parts:
+            continue
+        drawn = []
+        for row in parts:
+            outlines = row.get("outlines") or []
+            if not outlines:
+                continue
+            drawn.append({"name": row["name"], "mass_kg": row["mass_kg"],
+                          "bbox_mm": row.get("bbox_mm") or row.get("size_mm"),
+                          "outlines": outlines})
+        if drawn:
+            out.append({"key": key, "label": label, "note": note, "parts": drawn})
+    return out
 
 
 def _checks(rows: list, joint_b: dict) -> list:

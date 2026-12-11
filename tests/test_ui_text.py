@@ -119,9 +119,14 @@ def test_build_lists_the_skeleton_horn_and_no_l_rows(pipeline_run):
     text = _visible_text(_dom(page, tab="build", budget=8000, width=1280))
     assert "S10 R1 ne" not in text
     assert "Joint B" in text and "no screws" in text
-    assert any(name in text for name in names), names[:3]
+    # One summary row per section, opened to show its parts (round 2)
+    for label in ("Printed throat", "Section 1", "Section 5", "Mouth frame"):
+        assert label in text, label
+    assert "Cut sheets" in text and "Plywood tiles" in text
+    assert "These parts are the straight horn" not in text
 
 
+def test_sound_says_the_run_carries_its_3d_mouth_results(pipeline_run):
     """A run with the mouth record does not pretend the 3-D check never ran (T16)."""
     view = _real_view(pipeline_run, "static")
 

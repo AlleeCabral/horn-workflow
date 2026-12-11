@@ -708,8 +708,8 @@ dialog::backdrop { background: var(--overlay); }
 .cell-3d { display: block; margin-top: 4px; font-size: 10px; white-space: normal;
            color: var(--text-soft); }
 /* one outline per cut piece, side by side (T16) */
-.build-parts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-                    gap: 12px 16px; }
+.build-parts-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+                    gap: 10px 14px; }
 .build-svg { width: 100%; height: auto; display: block; }
 /* The side view keeps its own height: about 420 px at 1440, and the same at
    1920, so a wider window draws a longer duct rather than a taller picture. */
@@ -723,7 +723,7 @@ dialog::backdrop { background: var(--overlay); }
 .build-part { min-width: 0; }
 /* a developed sheet is long and thin: cap the drawing so the card keeps its
    shape and the switch, the parts and the downloads stay on screen. */
-.build-part .build-svg { max-height: 320px; }
+.build-part .build-svg { max-height: 140px; }
 .card input[type="file"], .card input[type="number"], .card input[type="text"] {
   background: var(--code-bg); color: var(--text); border: 1px solid var(--border);
   border-radius: var(--radius-control); padding: 6px 8px; font: inherit;
@@ -769,3 +769,12 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 .build-heading { margin: 6px 0 0; font-size: 12px; letter-spacing: .04em;
                  text-transform: uppercase; color: var(--text-soft); }
 
+
+.skeleton-sections { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.skeleton-section + .skeleton-section { border-top: 1px solid var(--line); }
+.skeleton-section summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 14px; align-items: baseline; padding: 9px 12px; cursor: pointer; }
+.skeleton-section summary:hover { background: rgba(255, 255, 255, 0.04); }
+.skeleton-section[open] summary { background: rgba(255, 255, 255, 0.05); }
+.skeleton-sec-name { font-weight: 600; }
+.skeleton-section table.data { margin: 0 12px 10px; width: calc(100% - 24px); }

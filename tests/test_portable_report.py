@@ -316,13 +316,17 @@ def test_build_shows_the_side_view_the_skeleton_its_joint_and_the_files(
                   "Every plywood part fits a 2500 x 1250 board",
                   "Joint B, pulled by straps alone"):
         assert label in dom, label
-    # the portable L card left the view, and the files it wrote did not
+    # the portable L card and its files left the view with it: those DXFs and STLs
+    # belong to the old build and must not sit inside the skeleton card
     assert 'data-cut-sheets="head"' not in dom
     assert 'data-parts="S10 R1 ne"' not in dom
-    assert 'data-downloads="files"' in dom
-    assert "/portable/ls/S10-R1-ne.dxf" in dom
-    assert "Throat prints (9 STL)" in dom
+    assert "/portable/ls/S10-R1-ne.dxf" not in dom
+    assert "Throat prints (9 STL)" not in dom
     assert "walls stay flat" not in dom
+    # one row per section, the parts of a section only when it is opened
+    assert 'data-skeleton="sections"' in dom
+    assert dom.count('data-skeleton="section"') >= 7
+    assert 'data-sheet-tab="tiles"' in dom and 'data-sheet-tab="frames"' in dom
 
 
 def _older_block():

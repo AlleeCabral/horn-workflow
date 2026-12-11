@@ -111,20 +111,31 @@ def design_view(state: dict) -> dict:
         label = "Design: straight"
         return {"kind": "straight", "fold_id": record.get("fold_id"),
                 "name": "straight", "saved": None, "label": label,
-                # The Build tab's parts are the straight portable horn's, which is
-                # the design here, so the two agree without a caveat.
-                "build_note": (label + ". These parts are the straight horn: the "
-                               "throat rings and the L sections.")}
+                "build_note": _build_note(state, label, folded=False)}
     fold = design_fold(state)
     name = _design_name(record.get("family") or fold.get("family"))
     day = _saved_day(record.get("saved_utc"))
     label = f"Design: {name}, saved {day}" if day else f"Design: {name}"
     return {"kind": "fold", "fold_id": record.get("fold_id"), "name": name,
             "saved": day or None, "label": label,
-            # A folded design's cut list is not built yet (HORN-40), and the parts
-            # below are still the straight horn's; saying so is the honest note.
-            "build_note": (label + ". These parts are the straight horn; the folded "
-                           "design's own cut list is HORN-40 and is not built yet.")}
+            "build_note": _build_note(state, label, folded=True)}
+
+
+def _build_note(state: dict, label: str, *, folded: bool) -> str:
+    """The one sentence Build prints above the parts (HORN-222, round 2).
+
+    The sentence is built from the skeleton block the run stores, so it names the
+    printed throat, the plywood sections and the mouth this design is made of.
+    """
+    block = (state.get("portable") or {}).get("skeleton") or {}
+    if not block:
+        return label + ". These parts are this design's build."
+    mouth = block.get("mouth") or {}
+    end = ", on your saved path." if folded else "."
+    return (f"{label}. Printed throat to {block.get('printed_to_m', 0.0):.2f} m, then "
+            f"{block.get('sections', 0)} plywood sections to a "
+            f"{mouth.get('width_m', 0.0):.3f} by {mouth.get('height_m', 0.0):.3f} m "
+            f"mouth{end}")
 
 
 def _design_name(family) -> str:

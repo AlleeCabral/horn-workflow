@@ -394,27 +394,9 @@
         num((sk.mass_kg || {}).plywood, 1) + ' kg plywood, ' +
         num((sk.mass_kg || {}).printed, 1) + ' kg printed.' }));
     }
-    var table = el('table', { class: 'data', 'data-skeleton': 'parts' }, [
-      el('tr', {}, [el('th', { class: 'num', text: 'Section' }),
-                    el('th', { class: 'num', text: 'Ring' }),
-                    el('th', { text: 'Part' }),
-                    el('th', { class: 'num', text: 'Size (mm)' }),
-                    el('th', { class: 'num', text: 'Mass' }),
-                    el('th', { class: 'num', text: 'First mode' })])]);
-    (sk.parts || []).forEach(function (row) {
-      var size = (row.size_mm || []).map(function (v) { return String(v); }).join(' x ');
-      var mode = row.first_mode_hz === null || row.first_mode_hz === undefined
-        ? (row.kind === 'print' ? 'printed' : '')
-        : num(row.first_mode_hz, 0) + ' Hz';
-      table.appendChild(el('tr', { 'data-skeleton': 'part', 'data-part': row.name }, [
-        el('td', { class: 'num', text: String(row.section) }),
-        el('td', { class: 'num', text: String(row.ring) }),
-        el('td', { text: row.label || row.name }),
-        el('td', { class: 'num', text: size }),
-        el('td', { class: 'num', text: num(row.mass_kg, 2) + ' kg' }),
-        el('td', { class: 'num', text: mode })]));
-    });
-    box.appendChild(table);
+    // One row per section, and the parts of a section only when it is opened: 80
+    // rows at once was a wall of numbers (HORN-222, round 2).
+    box.appendChild(skeletonSections(sk));
     var joint = sk.joint_b;
     if (joint) {
       box.appendChild(el('h3', { class: 'k', text: 'Joint B' }));
@@ -450,9 +432,92 @@
     (sk.notes || []).forEach(function (note) {
       box.appendChild(el('p', { class: 'note muted', 'data-skeleton': 'note', text: note }));
     });
-    if (build && build.downloads) {
-      box.appendChild(downloadsEl(build));
-    }
+    return box;
+  }
+
+  function skeletonSections(sk) {
+    var box = el('div', { class: 'skeleton-sections', 'data-skeleton': 'sections' });
+    (sk.section_rows || []).forEach(function (sec) {
+      var details = el('details', { class: 'skeleton-section', 'data-skeleton': 'section',
+                                    'data-section': String(sec.index) });
+      details.appendChild(el('summary', {}, [
+        el('span', { class: 'skeleton-sec-name', text: sec.label }),
+        el('span', { class: 'num', text: sec.pieces + ' pieces' }),
+        el('span', { class: 'num', text: num(sec.mass_kg, 2) + ' kg' }),
+        el('span', { class: 'num muted', text: sec.joint_m === null ? ''
+          : 'joint at ' + num(sec.joint_m, 3) + ' m' })]));
+      var table = el('table', { class: 'data', 'data-skeleton': 'parts' }, [
+        el('tr', {}, [el('th', { class: 'num', text: 'Section' }),
+                      el('th', { class: 'num', text: 'Ring' }),
+                      el('th', { text: 'Part' }),
+                      el('th', { class: 'num', text: 'Size (mm)' }),
+                      el('th', { class: 'num', text: 'Mass' }),
+                      el('th', { class: 'num', text: 'First mode' })])]);
+      (sk.parts || []).filter(function (row) {
+        return row.section === sec.index;
+      }).forEach(function (row) {
+        var size = (row.size_mm || []).map(function (v) { return String(v); }).join(' x ');
+        var mode = row.first_mode_hz === null || row.first_mode_hz === undefined
+          ? (row.kind === 'print' ? 'printed' : '')
+          : num(row.first_mode_hz, 0) + ' Hz';
+        table.appendChild(el('tr', { 'data-skeleton': 'part', 'data-part': row.name }, [
+          el('td', { class: 'num', text: String(row.section) }),
+          el('td', { class: 'num', text: String(row.ring) }),
+          el('td', { text: row.label || row.name }),
+          el('td', { class: 'num', text: size }),
+          el('td', { class: 'num', text: num(row.mass_kg, 2) + ' kg' }),
+          el('td', { class: 'num', text: mode })]));
+      });
+      details.appendChild(table);
+      box.appendChild(details);
+    });
+    return box;
+  }
+
+  // The skeleton horn's own cut sheets: one tab per kind of part, each tab its own
+  // drawings, and the open tab says which one it is (HORN-222, round 2).
+  var sheetKey = null;
+
+  function skeletonSheetsCard(sk, mount) {
+    var sheets = sk.cut_sheets || [];
+    if (!sheets.length) { return null; }
+    var chosen = sheets.filter(function (row) { return row.key === sheetKey; })[0]
+                 || sheets[0];
+    var box = card('Cut sheets', sheets.length + ' sheets, all drawn from the parts');
+    box.setAttribute('data-sheets', 'card');
+    var seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Cut sheets' });
+    sheets.forEach(function (sheet) {
+      var button = el('button', { type: 'button', 'data-sheet-tab': sheet.key,
+                                  'aria-pressed': sheet.key === chosen.key ? 'true' : 'false',
+                                  text: sheet.label + ', ' + sheet.parts.length + ' pieces' });
+      button.addEventListener('click', function () {
+        sheetKey = sheet.key;
+        mount.replaceChild(skeletonSheetsCard(sk, mount), box);
+      });
+      seg.appendChild(button);
+    });
+    box.appendChild(seg);
+    var grid = el('div', { class: 'build-parts-grid', 'data-sheet': chosen.key });
+    chosen.parts.forEach(function (part) {
+      var size = part.bbox_mm || [0, 0];
+      var lines = (part.outlines || []).map(function (line) {
+        var d = line.map(function (p, i) {
+          return (i ? 'L' : 'M') + p[0] + ' ' + (size[1] - p[1]);
+        }).join(' ') + ' Z';
+        return shape('path', { d: d, class: 'build-sheet' });
+      });
+      var group = el('div', { class: 'build-part', 'data-part': part.name }, []);
+      group.appendChild(svg('0 0 ' + (size[0] + 2) + ' ' + (size[1] + 2), lines,
+                            'Cut outline of ' + part.name + ': ' + size[0] +
+                            ' by ' + size[1] + ' millimetres'));
+      group.appendChild(el('p', { class: 'note muted',
+        text: part.name + ', ' + size[0] + ' x ' + size[1] + ' mm, ' +
+              num(part.mass_kg, 2) + ' kg' }));
+      grid.appendChild(group);
+    });
+    box.appendChild(grid);
+    box.appendChild(el('p', { class: 'note muted', 'data-sheet': 'note',
+      text: chosen.note + '. ' + chosen.parts.length + ' pieces on this sheet.' }));
     return box;
   }
 
@@ -489,20 +554,15 @@
       return el('section', { class: 'build-group' }, [
         el('h2', { class: 'build-heading', text: title })].concat(kids));
     }
-    var choose = group('Choose', [mouthDecisionCard(view, pane), mouthCheckCard(p)]);
-    // The skeleton horn is the build (HORN-222): its parts replace the portable L
-    // rows and the L cut sheets on the default view, and the L pieces stay in the
-    // state for a reader that asks for them.
+    // The skeleton horn is the build (HORN-222): it comes first, directly under the
+    // top line, and the portable L rows and L cut sheets leave the view entirely.
     var sk = ((view || {}).tables || {}).skeleton;
+    if (sk) { main.appendChild(skeletonCard(sk, p.build)); }
+    var choose = group('Choose', [mouthDecisionCard(view, pane), mouthCheckCard(p)]);
     var see = group('See', [p.build.side ? sideCard(p.build) : null,
-                            (!sk && p.build.cut_sheets) ? cutSheetsCard(p.build, main) : null]);
-    var make = group('Make', [sk ? skeletonCard(sk, p.build) : asideCard(p.build),
-                              sk ? null : notesCard(p)]);
-    if (sk && p.superseded_note) {
-      var retired = el('p', { class: 'note muted', 'data-skeleton': 'superseded',
-                              text: p.superseded_note });
-      if (make) { make.insertBefore(retired, make.firstChild); }
-    }
+                            sk ? skeletonSheetsCard(sk, main)
+                               : (p.build.cut_sheets ? cutSheetsCard(p.build, main) : null)]);
+    var make = group('Make', [sk ? null : asideCard(p.build), sk ? null : notesCard(p)]);
     if (choose) { main.appendChild(choose); }
     if (see) { main.appendChild(see); }
     if (make) { main.appendChild(make); }
