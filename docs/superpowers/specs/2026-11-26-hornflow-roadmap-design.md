@@ -241,7 +241,7 @@ Applied in: Phase 2 (HORN-107), and every later phase.
 
 ### D14. Portable horn (HORN-156 to HORN-161)
 
-1. The horn travels on a four-wheel platform pulled by the cargo bike. The platform is sized after the horn, so HornFlow reports packed sizes and does no fit check.
+1. The horn travels on a four-wheel platform pulled by the cargo bike. The platform is sized after the horn, so HornFlow reports packed sizes and does no fit check. A platform width the owner names is the exception: `packing.pack(..., max_width_mm=...)` wraps the rows at that width and reports the real length, width and height, and refuses a width narrower than the widest piece (HORN-219, 2026-12-10).
 2. Direction: the combined design. Throat printed and telescoping, following the master's shape. Mouth: flat-pack sheet panels on ribs outside the wall; the air side stays smooth.
 3. The buildable mouth: from the split point to the mouth, the cross-section is a sharp-cornered rectangle with the master's local area and local aspect (mesh.section_outline morph), so every wall is flat across its width and unrolls exactly. The area law is the master's, so the 1-D results are unchanged; only the corners differ from the master's soft superellipse. The last printed throat section blends from the master's shape to the build rectangle at the split.
 4. Mouth variants: `ls` (four quarters cut on the horizontal and vertical mid-planes, seams at mid-wall) and `flat-sheets` (the four walls travelling flat, bent onto rib frames on site, flanged corner seams). Both come from the same four developed walls. Which one is built is decided after a prototype piece.

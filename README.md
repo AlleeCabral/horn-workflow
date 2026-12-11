@@ -70,6 +70,8 @@ Where to read next:
 
 - the design and decisions: [`docs/superpowers/specs/2026-11-26-hornflow-roadmap-design.md`](docs/superpowers/specs/2026-11-26-hornflow-roadmap-design.md);
 - the roadmap and every phase plan: [`docs/superpowers/plans/`](docs/superpowers/plans/);
+- the run's state file and its migrations: [`docs/schema.md`](docs/schema.md);
+- the manual 3-D check, its AKABAK ground rules and the import: [`docs/akabak.md`](docs/akabak.md);
 - the UI mockups: [`docs/ui/mockups/`](docs/ui/mockups/);
 - what sets a bass horn's resonances and its level, in plain words:
   [`docs/theory/horn-resonance-and-level.md`](docs/theory/horn-resonance-and-level.md).
