@@ -2,8 +2,8 @@
 
 The diary is read-only over the run folders, with one exception: a note, which
 goes through the locked writer into `decision_log` and is never a decision.  Two
-real runs are produced here (the same design at two horn lengths) so the diff and
-the overlay compare something that actually ran.
+real runs are produced here (the same design at two horn lengths) so the diff, the
+overlay and the design comparison compare something that actually ran.
 
 Run standalone:   python3 tests/test_diary.py
 Run under pytest: python3 -m pytest tests/test_diary.py -q
@@ -354,6 +354,82 @@ def test_overlay_tolerates_float_noise_but_not_a_real_shift(diary_root, tmp_path
     assert ok["series"] and ok["refused"] is None
     bad = diary.overlay(root, [run_id, moved.name])
     assert bad["series"] == [] and "grid" in bad["refused"]
+
+
+def test_the_comparison_has_both_values_a_delta_and_a_better_side(diary_root):
+    """Two designs, one row per metric: the values, the difference, and who is ahead."""
+    short, long = _ids(diary_root)
+
+    out = diary.compare(diary_root, short, long)
+
+    assert out["reason"] is None
+    assert out["a"]["run_id"] == short and out["b"]["run_id"] == long
+    assert out["a"]["label"] and out["b"]["label"]
+    assert [row["key"] for row in out["rows"]] == [
+        "spl_mean_db", "spl_variation_db", "mass_kg", "panel_count", "outside_mm",
+        "area_law_percent", "mouth_area_m2", "path_length_m"]
+    for row in out["rows"]:
+        assert row["a"] is not None and row["b"] is not None
+        assert row["label"] and row["unit"]
+        assert row["delta"] == pytest.approx(row["b"] - row["a"])
+        assert row["better"] in ("a", "b", None)
+        assert row["badge"] in ("estimate", "1-D model")
+
+
+def test_the_better_side_follows_the_metric_and_a_choice_ranks_nothing(diary_root):
+    short, long = _ids(diary_root)
+
+    rows = {row["key"]: row for row in diary.compare(diary_root, short, long)["rows"]}
+
+    for key in ("mass_kg", "panel_count", "outside_mm"):
+        row = rows[key]
+        expected = (None if row["a"] == row["b"]
+                    else "a" if row["a"] < row["b"] else "b")
+        assert row["better"] == expected, key
+    assert rows["mass_kg"]["a"] != rows["mass_kg"]["b"]
+    level = rows["spl_mean_db"]
+    assert level["note"].startswith("at ") and level["note"].endswith(" m")
+    assert rows["mouth_area_m2"]["better"] is None
+    assert rows["path_length_m"]["better"] is None
+
+
+def test_a_metric_one_run_does_not_carry_is_left_out(diary_root, tmp_path):
+    short, long = _ids(diary_root)
+    root = tmp_path / "runs"
+    for run_id in (short, long):
+        shutil.copytree(Path(diary_root) / run_id, root / run_id)
+    target = root / long / "state.json"
+    raw = json.loads(target.read_text(encoding="utf-8"))
+    raw.pop("portable", None)
+    target.write_text(json.dumps(raw), encoding="utf-8")
+
+    out = diary.compare(root, short, long)
+
+    keys = [row["key"] for row in out["rows"]]
+    assert "mouth_area_m2" not in keys and "spl_mean_db" in keys
+    assert all(row["a"] is not None and row["b"] is not None for row in out["rows"])
+
+
+def test_a_comparison_without_a_readable_run_says_so(diary_root, tmp_path):
+    out = diary.compare(tmp_path, "run_nope", _ids(diary_root)[0])
+    assert out["rows"] is None
+    assert "no readable state" in out["reason"]
+
+
+def test_a_comparison_across_two_schemas_is_refused(diary_root, tmp_path):
+    short, long = _ids(diary_root)
+    root = tmp_path / "runs"
+    for run_id in (short, long):
+        shutil.copytree(Path(diary_root) / run_id, root / run_id)
+    target = root / long / "state.json"
+    raw = json.loads(target.read_text(encoding="utf-8"))
+    raw["schema_version"] = "1.1"
+    target.write_text(json.dumps(raw), encoding="utf-8")
+
+    out = diary.compare(root, short, long)
+
+    assert out["rows"] is None
+    assert "not comparable" in out["reason"]
 
 
 def test_created_utc_falls_back_to_the_run_id(diary_root, tmp_path):

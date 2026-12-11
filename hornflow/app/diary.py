@@ -357,6 +357,44 @@ def overlay(run_root, ids: list) -> dict:
             **AXIS_LABELS}
 
 
+def compare(run_root, a: str, b: str) -> dict:
+    """Two designs, one row per metric: both values, the signed difference, the better side.
+
+    Only numbers both runs store are compared, and two schema versions are refused for
+    the reason the overlay refuses them: their stored numbers are not required to mean
+    the same thing.  The better side is the metric's own direction, never the page's.
+    """
+    from .actions import safe_under
+    from .views.build import comparison
+
+    root = Path(run_root)
+
+    def head(run_id, state=None) -> dict:
+        return {"run_id": run_id, "label": _label(state) if state else None}
+
+    read = []
+    for run_id in (a, b):
+        run_dir = safe_under(root, run_id)
+        state = _state(run_dir)
+        if state is None:
+            return {"a": head(a), "b": head(b), "rows": None,
+                    "reason": f"run {run_id} has no readable state"}
+        read.append((run_dir, state))
+    (dir_a, state_a), (dir_b, state_b) = read
+    version_a, version_b = _raw_schema(dir_a), _raw_schema(dir_b)
+    if version_a != version_b:
+        return {"a": head(a, state_a), "b": head(b, state_b), "rows": None,
+                "reason": (f"run {a} uses schema {version_a or 'unknown'} and run {b} "
+                           f"uses {version_b or 'unknown'}; their numbers are not "
+                           "comparable")}
+    rows = comparison(state_a, state_b)
+    if not rows:
+        return {"a": head(a, state_a), "b": head(b, state_b), "rows": None,
+                "reason": "the two runs carry none of the numbers a design is "
+                          "compared on"}
+    return {"a": head(a, state_a), "b": head(b, state_b), "rows": rows, "reason": None}
+
+
 def current_card(run_root, only_run_id=None) -> dict:
     """The newest completed run, its open question and its next step.
 
