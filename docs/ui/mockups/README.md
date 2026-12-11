@@ -45,6 +45,10 @@ older screen beside its name.
 | Build: skeleton | `round3/09-build-skeleton.html` / `.png` | The skeleton horn first: side view, one row per section, the cut sheets | HORN-222 |
 | Test corner | `round3/10-test-corner.html` / `.png` | The corner to print and measure before the horn, with its load, parts and CSV | HORN-234 |
 | Viewer: colours | `round3/11-viewer-colours.html` / `.png` | The skeleton horn in 3-D, one part per section in its colour, the legend with part lengths, two toggles | HORN-221 |
+| Build: leftovers | `12-build-leftovers.png` (image only) | The four leftovers of HORN-234 and HORN-222: a legible Throat label, the test corner in the Make group, one latch pull, Mouth size and Cut sheets one card down | HORN-238 |
+
+Mockup 12 is the image alone: it revises screens 09 and 10 of this set, and its four red
+pins are the whole specification.
 
 Round 3's Viewer is the colour round only: Orbit, its drag and zoom, the Top and Side buttons
 and the Dimensions panel keep working, and Explode, Cutaway, the tile seams and the details
