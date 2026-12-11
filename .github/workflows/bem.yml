@@ -19,6 +19,7 @@ on:
           - walls-120
           - walls-160
           - ground-3.8
+          - signal-3.8
           - sphere
           - monopole
           - piston

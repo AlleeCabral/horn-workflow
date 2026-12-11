@@ -22,7 +22,8 @@ import numpy as np
 
 from .bem_oracles.common import (  # noqa: F401
     decibels, ratio, _straight_candidate, _reference, _mesh, _measure, _mic_point,
-    _measure_pair, finish_at, _finish, _one_dimensional, peak_frequency, EXAMPLE,
+    _measure_pair, finish_at, _finish, _one_dimensional, one_dimensional_pressure,
+    peak_frequency, EXAMPLE,
     REFERENCE_DIR, LIMITS, WALLS_MM, D1_LOW_DB, D1_HIGH_DB, D1_SOLVER_DB, C_AIR,
     RHO_AIR, REFERENCE, CONTROLS, CHANNEL_CURVE, CHANNELS, DESIGN_CURVES)
 
