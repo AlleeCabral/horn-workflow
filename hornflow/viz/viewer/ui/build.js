@@ -624,6 +624,52 @@
     return box;
   }
 
+  // The test corner (HORN-228's model, shown here since HORN-234): the joint printed
+  // and measured before the horn is made.  Every number is the model's.
+  function testCornerCard(corner) {
+    var box = card(corner.title || 'Test corner',
+                   'print it and measure it before the horn is made');
+    box.setAttribute('data-test-corner', 'card');
+    box.appendChild(el('p', { class: 'note', 'data-test-corner': 'badge',
+      text: (corner.badge || 'estimate') + ': ' + (corner.evidence_text || '') }));
+    function line(label, value) {
+      return el('div', { class: 'check' }, [el('span', { text: label }),
+                                            el('span', { text: value })]);
+    }
+    box.appendChild(el('div', { class: 'build-checks', 'data-test-corner': 'numbers' }, [
+      line('Leg', num(corner.leg_mm, 0) + ' mm'),
+      line('Rail', num(corner.rail_mm, 0) + ' mm'),
+      line('Segments', String(corner.segments)),
+      line('Latches', String(corner.latches)),
+      line('Load per latch', num(corner.load_per_latch_n, 1) + ' N'),
+      line('Cord', num(corner.cord_mm, 0) + ' mm EPDM'),
+      line('Groove', num(corner.groove_depth_mm, 2) + ' x ' +
+                     num(corner.groove_width_mm, 2) + ' mm'),
+      line('Gap it closes', num(corner.gap_mm, 2) + ' mm'),
+      line('Squeeze', num(corner.squeeze_mm, 2) + ' mm'),
+      line('Spare travel', num(corner.spare_mm, 2) + ' mm')]));
+    box.appendChild(dataTable((corner.parts || []).map(function (row) {
+      return [row.name, row.count, (row.size_mm || []).join(' x ') + ' mm',
+              row.fits ? 'fits' : 'does not fit'];
+    }), [{ label: 'Part' }, { label: 'Count', num: true }, { label: 'Size', num: true },
+         { label: 'Fits' }]));
+    (corner.notes || []).forEach(function (note) {
+      box.appendChild(el('p', { class: 'note muted', 'data-test-corner': 'note',
+                                text: note }));
+    });
+    if (corner.drive) {
+      box.appendChild(el('p', { class: 'note muted', 'data-test-corner': 'drive',
+        text: 'Load taken at ' + corner.drive + ' on the worst joint, ' +
+              num((corner.worst_joint || {}).peak_pa, 0) + ' Pa at ' +
+              num((corner.worst_joint || {}).x_m, 3) + ' m.' }));
+    }
+    if (corner.stl_note) {
+      box.appendChild(el('p', { class: 'note', 'data-test-corner': 'stl',
+                                text: corner.stl_note }));
+    }
+    return box;
+  }
+
   function render(pane, view) {
     if (!pane) { return; }
     while (pane.firstChild) { pane.removeChild(pane.firstChild); }
@@ -669,6 +715,9 @@
     if (choose) { main.appendChild(choose); }
     if (see) { main.appendChild(see); }
     if (make) { main.appendChild(make); }
+    var corner = ((view || {}).tables || {}).test_corner;
+    var measured = group('Test the joint', [corner ? testCornerCard(corner) : null]);
+    if (measured) { main.appendChild(measured); }
     pane.appendChild(el('div', { class: 'build-layout' }, [main]));
   }
 

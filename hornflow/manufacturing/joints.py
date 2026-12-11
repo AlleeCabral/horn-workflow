@@ -281,6 +281,73 @@ def test_corner(load_n: float, *, flatness_mm: float = 0.5,
                       parts=parts, notes=notes)
 
 
+CORNER_EVIDENCE = "ANALYTICAL_ESTIMATE"
+NO_STL_NOTE = ("There is no STL export yet: this card describes the corner's parts and "
+               "their sizes, and the export is tracked as HORN-235.")
+
+
+def test_corner_block(params, *, frames_m=None, leg_mm: float = TEST_CORNER_MM,
+                      flatness_mm: float = 0.5, printer: str = "common",
+                      result=None) -> dict:
+    """The corner to print and measure, with the load the worst joint asks of it.
+
+    The load is this module's own rule (HORN-163): the peak pressure at the joint
+    times the tile a latch holds, divided by the latches along that tile's edge.  The
+    tile is the first plywood section's widest wall, split by its braces the way
+    `tiles.plan_wall` splits it, because that is the joint closest to the throat and
+    the hardest to seal.  The corner itself then comes from `test_corner`, so the
+    corner printed to test it is the horn's corner.
+    """
+    from ..domain.evidence import known_label, short_label
+    from .. import response
+    from . import cutlist, tiles
+
+    result = result if result is not None else response.simulate(params)
+    design = result.design
+    frames = list(frames_m) if frames_m is not None else cutlist.skeleton_frames(design)
+    width, height = cutlist.section_size_m(design, frames[0] + 1e-3)
+    plan = tiles.plan_wall(max(width, height), frames[1] - frames[0],
+                           tiles.MATERIALS["birch-ply-9"], near_throat=True)
+    tile_area = max(width, height) * plan.tile_length_m
+    per_tile = max(1, int(round(plan.latches / max(1, plan.tiles))))
+    reports = []
+    for x_m in frames:
+        w, h = cutlist.section_size_m(design, x_m)
+        reports.append(joint_report(params, x_m, perimeter_m=2.0 * (w + h),
+                                    tile_area_m2=tile_area, latches_per_tile=per_tile,
+                                    result=result))
+    worst = max(reports, key=lambda report: report.latch_load_n or 0.0)
+    corner = test_corner(worst.latch_load_n or 0.0, flatness_mm=flatness_mm,
+                         leg_mm=leg_mm, printer=printer)
+    return {
+        "title": "Test corner",
+        "leg_mm": corner.leg_mm,
+        "rail_mm": corner.rail.length_mm,
+        "segments": corner.rail.segments,
+        "latches": corner.rail.latches,
+        "load_per_latch_n": corner.rail.latch_load_n,
+        "cord_mm": corner.rail.gasket.cord_mm,
+        "groove_depth_mm": corner.rail.gasket.groove_depth_mm,
+        "groove_width_mm": corner.rail.gasket.groove_width_mm,
+        "gap_mm": corner.gap_mm,
+        "squeeze_mm": corner.squeeze_mm,
+        "spare_mm": corner.spare_mm,
+        "parts": [{"name": row["name"], "count": row["count"],
+                   "size_mm": [float(size) for size in row["size_mm"]],
+                   "fits": bool(row["fits"])} for row in corner.parts],
+        "notes": list(corner.notes),
+        "worst_joint": {"x_m": worst.x_m, "peak_pa": worst.peak_pa,
+                        "level_db": worst.level_db},
+        "tile_area_m2": round(tile_area, 4),
+        "latches_per_tile": per_tile,
+        "drive": worst.drive,
+        "evidence": CORNER_EVIDENCE,
+        "badge": short_label(CORNER_EVIDENCE),
+        "evidence_text": known_label(CORNER_EVIDENCE),
+        "stl_note": NO_STL_NOTE,
+    }
+
+
 # --------------------------------------------------------------------------- #
 #  one joint
 # --------------------------------------------------------------------------- #

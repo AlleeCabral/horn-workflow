@@ -13,6 +13,7 @@ from ...domain.geometry import Centreline
 from ...physics.oracles import ONE_D_NOTE
 from .. import exporters, meshbuild
 from .. import skeleton as _skeleton
+from .. import joints as _joints
 from . import mouth_ground, mouth_size, pieces
 from .build_section import build_rect
 from .transformer import PANEL_DENSITY
@@ -21,6 +22,7 @@ CORNERS_NOTE = "corners sharp, area law identical to the master"
 PIECE_COLUMNS = ("name", "section", "ring", "label", "file", "variant", "area_m2",
                  "sheet_thickness_mm", "sheet_mass_kg", "bbox_width_mm",
                  "bbox_height_mm", "note")
+CORNER_COLUMNS = ("name", "count", "size_mm", "fits")
 MOUTH_COLUMNS = ("area_m2", "width_m", "height_m", "flare_fc_hz",
                  "spl_60_hz", "spl_65_hz", "spl_80_hz", "spl_100_hz",
                  "spl_150_hz", "mean_db_60_200", "mean_db_60_70",
@@ -90,6 +92,7 @@ def portable_block(params, master) -> dict:
         "corners_note": CORNERS_NOTE,
         "one_d_note": ONE_D_NOTE,
         "skeleton": _skeleton.block(params),
+        "test_corner": _joints.test_corner_block(params),
         "evidence": "ANALYTICAL_ESTIMATE",
         "mouth_evidence": "ONE_D_SIMULATION",
         "evidence_note": "sizes and masses: estimate; mouth SPL: 1-D model",
@@ -497,6 +500,11 @@ def write_run_folder(out_dir, params, master, wall_mm: float = 18.0) -> dict:
                                 layer=part.file)
         rows += piece_rows(master, split, variant, thickness, material)
     _write_csv(root / "pieces.csv", PIECE_COLUMNS, rows)
+    corner = _joints.test_corner_block(params)
+    _write_csv(root / "test_corner_parts.csv", CORNER_COLUMNS,
+               [{"name": part["name"], "count": part["count"],
+                 "size_mm": " x ".join(f"{size:g}" for size in part["size_mm"]),
+                 "fits": "yes" if part["fits"] else "no"} for part in corner["parts"]])
     _write_csv(root / "mouth_options.csv", MOUTH_COLUMNS,
                _mouth_rows(params, master))
 
