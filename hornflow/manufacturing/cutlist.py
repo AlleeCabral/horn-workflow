@@ -40,6 +40,17 @@ from . import tiles as _tiles
 BOARD_MM = (2500.0, 1250.0)      # birch plywood board, the common European size
 GAP_MM = 6.0                     # saw kerf plus a margin between parts
 FRAME_FACE_MM = 40.0             # the frame's width around the duct
+# The ring each wall has in every part's name, the same order the mouth pieces use
+# for their quarters: a builder places a tile by its section and this number
+# (HORN-222, after HORN-227).
+WALL_RINGS = {"top": 1, "bottom": 2, "left": 3, "right": 4}
+
+
+def _part_name(section: int, ring: int, label: str) -> str:
+    """A part's name, from the one function that owns the form (HORN-227)."""
+    from .portable.pieces import part_name
+
+    return part_name(section, ring, label)
 
 
 @dataclass
@@ -169,12 +180,15 @@ def wall_tiles(design, x0: float, x1: float, which: str, section: int, *,
         area = chord * (w0 + w1) / 2.0
         sag = _sag_mm(xs, ys, i0, i1)
         radius = chord ** 2 / (8.0 * sag * 1e-3) if sag > 1e-6 else math.inf
-        name = (f"S{section} {which} T{k + 1}/{len(spans)}" if split
-                else f"S{section} {which}")
+        ring = WALL_RINGS[which]
+        label = (f"{which} tile {k + 1}/{len(spans)}" if split
+                 else f"{which} tile")
+        name = _part_name(section, ring, label)
         parts.append(Part(
             name, "tile", _trapezoid(chord, w0, w1) * 1e3, mat.total_mm,
             round(area * mat.mass_kg_m2, 3),
-            {"section": section, "wall": which, "x_from_m": round(float(xs[i0]), 4),
+            {"section": section, "ring": ring, "wall": which,
+             "x_from_m": round(float(xs[i0]), 4),
              "x_to_m": round(float(xs[i1]), 4), "first_mode_hz": round(plan.first_mode_hz, 1),
              "sag_mm": round(sag, 2), "bend_radius_m": round(radius, 2),
              "verdict": plan.verdict, "ribs": plan.tiles - 1, "split_at_ribs": split}))
@@ -183,10 +197,10 @@ def wall_tiles(design, x0: float, x1: float, which: str, section: int, *,
         outline = np.array([[0.0, 0.0], [length, 0.0], [length, rib_mm], [0.0, rib_mm],
                             [0.0, 0.0]])
         parts.append(Part(
-            f"S{section} {which} R{r}", "rib", outline, rib_mat.total_mm,
-            round(length * rib_mm * 1e-6 * rib_mat.mass_kg_m2, 3),
-            {"section": section, "wall": which, "x_m": round(float(xs[i]), 4),
-             "seam": split}))
+            _part_name(section, WALL_RINGS[which], f"{which} rib {r}"), "rib", outline,
+            rib_mat.total_mm, round(length * rib_mm * 1e-6 * rib_mat.mass_kg_m2, 3),
+            {"section": section, "ring": WALL_RINGS[which], "wall": which,
+             "x_m": round(float(xs[i]), 4), "seam": split}))
     return parts
 
 
@@ -208,9 +222,11 @@ def frame_parts(design, x: float, index: int, *, material: str = "birch-ply-15",
     for side, length in bars:
         outline = np.array([[0.0, 0.0], [length, 0.0], [length, face_mm], [0.0, face_mm],
                             [0.0, 0.0]])
-        out.append(Part(f"F{index} {side}", "frame", outline, mat.total_mm,
+        out.append(Part(_part_name(index, WALL_RINGS[side], f"frame {side} bar"),
+                        "frame", outline, mat.total_mm,
                         round(length * face_mm * 1e-6 * mat.mass_kg_m2, 3),
-                        {"x_m": round(float(x), 4),
+                        {"section": index, "ring": WALL_RINGS[side],
+                         "x_m": round(float(x), 4),
                          "opening_mm": (round(iw, 1), round(ih, 1))}))
     return out
 

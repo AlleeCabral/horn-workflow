@@ -1220,3 +1220,12 @@ path that fails a check leaves the design straight, and the Viewer names the che
 - What it costs: a run whose best fold would look better shows straight until the owner saves it,
   so the fold decision is explicit and never inferred from a ranking.
 
+**Amendment, HORN-222 (2026-12-11): Build's parts are the skeleton horn's.** The owner's
+decision of 10 December replaced the straight portable horn's L pieces with a printed PETG
+throat to 0.29 m and five plywood sections to 1.499 m, a frame at every joint, and joint B
+between the tiles: a 40 mm lap over closed cell EPDM foam, ratchet straps over curved cauls,
+end bars and no screws. Build now renders that build as one block
+(`portable.skeleton`, written by `hornflow/manufacturing/skeleton.py`) with one row per part
+and its section and ring; the portable L pieces stay in the state and leave the default
+view. The decision above is unchanged: the app still shows the design the owner chose, and
+the skeleton is that design's build. A folded design's own cut list is still HORN-40.

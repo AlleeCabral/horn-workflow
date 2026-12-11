@@ -151,7 +151,13 @@ def test_run_folder_writes_both_variants_and_the_csv(tmp_path):
     assert (root / "mouth_options.csv").is_file()
 
 
-def test_build_tab_shows_the_portable_section(tmp_path):
+def test_build_tab_shows_the_skeleton_horn_by_section_and_ring(tmp_path):
+    """The default Build is the skeleton horn, one row per part (HORN-222).
+
+    Re-baselined from the portable section: the owner's 10 December decision made
+    the printed throat plus plywood tiles the build, so the L rows leave the
+    default view and the skeleton's own rows take their place.
+    """
     _skip_without_browser()
     block = report.portable_block(PARAMS, MASTER)
     state = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -161,18 +167,18 @@ def test_build_tab_shows_the_portable_section(tmp_path):
     dom = _dom(_render(view), tab="build")
 
     assert 'data-portable="section"' in dom
-    # one row per part, each named by its section and its ring (HORN-227)
-    assert 'data-parts="S01 R1 throat ring"' in dom
-    assert 'data-parts="S10 R1 ne"' in dom
-    assert "corners sharp, area law identical to the master" in dom
-    assert "sizes and masses: estimate; mouth SPL: 1-D model" in dom
-    # the nine-column cost table is gone: the decision card carries the sizes
-    assert "Against the brief (dB)" not in dom     # the nine-column table is gone
+    assert 'data-skeleton="card"' in dom
+    skeleton = block["skeleton"]
+    for row in skeleton["parts"][:8]:
+        assert 'data-part="%s"' % row["name"] in dom
+    # the portable L rows left the default view
+    assert 'data-parts="S10 R1 ne"' not in dom
+    assert "corners sharp, area law identical to the master" not in dom
     assert "3-D mouth check" in dom
     assert mouth_ground.LABEL in dom
     assert 'data-mouth-3d="label"' in dom
-    for row in block["pieces"]:
-        assert row["name"] in dom          # each piece names itself in the sheets
+    for row in skeleton["parts"]:
+        assert row["section"] is not None and row["ring"] is not None
 
 
 # ---------------------------------------------------------------------------
@@ -278,8 +284,14 @@ def test_each_dxf_outline_is_the_piece_the_csv_sells(tmp_path):
         assert round(max(ys) - min(ys)) == round(float(row["bbox_height_mm"])), row["name"]
 
 
-def test_build_shows_the_side_view_the_sheets_the_parts_the_checks_and_the_downloads(
+def test_build_shows_the_side_view_the_skeleton_its_joint_and_the_files(
         tmp_path):
+    """The default Build after the owner's 10 December decision (HORN-222).
+
+    Re-baselined from the portable card: the side view and the mouth decision stay,
+    the skeleton horn's parts, joint B and checks take the Make column, and the L
+    cut sheets card leaves the view.  The files this run wrote are still linked.
+    """
     _skip_without_browser()
     block = report.portable_block(PARAMS, MASTER)
     state = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -293,37 +305,36 @@ def test_build_shows_the_side_view_the_sheets_the_parts_the_checks_and_the_downl
     assert "9 printed rings" in dom
     assert "joint, rings to sheets: not designed" in dom
     assert "1599 x 1000 mm mouth" in dom
-    # the cut sheets, with the variant switch and the frames still disabled
-    assert 'data-cut-sheets="head"' in dom
-    assert "Ls, 4 pieces" in dom and "Flat sheets, 4 pieces" in dom
-    assert "Frames (later)" in dom and "disabled" in dom
-    assert 'data-part="S10 R1 ne"' in dom
-    # the parts, the checks and the downloads: one row per part, each with its
-    # section and its ring (HORN-227)
-    assert 'data-parts="S01 R1 throat ring"' in dom
-    assert 'data-parts="S10 R1 ne"' in dom
-    for column in ("Section", "Ring", "Part", "Size", "Mass"):
+    # the skeleton: its parts, its joint B and its own checks
+    assert 'data-skeleton="card"' in dom
+    for column in ("Section", "Ring", "Part", "Size (mm)", "Mass", "First mode"):
         assert ">%s<" % column in dom, column
-    for label, value in (("Area law same as the master", "ok"),
-                         ("Ribs and stiffening", "not included"),
-                         ("Joint, rings to sheets", "not designed"),
-                         ("Seam seal between the sheets", "not designed"),
-                         ("Fits the cargo box", "box size not set")):
+    assert 'data-joint-b="counts"' in dom
+    assert "Joint B" in dom and "no screws" in dom
+    for label in ("Area law same as the master", "Every tile rings above 200 Hz",
+                  "Every printed part fits the 256 mm bed",
+                  "Every plywood part fits a 2500 x 1250 board",
+                  "Joint B, pulled by straps alone"):
         assert label in dom, label
-        assert value in dom, (label, value)
-    assert 'data-downloads="ls"' in dom
+    # the portable L card left the view, and the files it wrote did not
+    assert 'data-cut-sheets="head"' not in dom
+    assert 'data-parts="S10 R1 ne"' not in dom
+    assert 'data-downloads="files"' in dom
     assert "/portable/ls/S10-R1-ne.dxf" in dom
     assert "Throat prints (9 STL)" in dom
-    # the flat-sheet claim went with the side-by-side note (T16 follow-up)
     assert "walls stay flat" not in dom
-    assert 'data-l-size="note"' in dom
 
 
 def _older_block():
-    """The 3 Dec shape: pieces, mouth sizes and the 3-D record, no 05b regions."""
+    """The 3 Dec shape: pieces, mouth sizes and the 3-D record, no 05b regions.
+
+    It has no skeleton block either: the skeleton horn is HORN-222's, and a run
+    written before it kept the portable L pieces on Build.
+    """
     block = report.portable_block(PARAMS, MASTER)
     block.pop("build", None)
     block.pop("mouth_decision", None)
+    block.pop("skeleton", None)
     return block
 
 

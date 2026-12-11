@@ -154,6 +154,10 @@ def _tables(state: dict) -> dict:
               "sensitivity": sensitivity}
     if state.get("portable"):
         tables["portable"] = _portable_for_view(state["portable"], state)
+        # The skeleton horn's parts are their own block: Build reads them as stored,
+        # with no number recomputed in the page (HORN-222).
+        if tables["portable"].get("skeleton"):
+            tables["skeleton"] = tables["portable"]["skeleton"]
     return tables
 
 
@@ -281,6 +285,13 @@ def _portable_for_view(portable, state) -> dict:
     from ...manufacturing.portable import report as _report
 
     filled = dict(portable)
+    if filled.get("skeleton"):
+        # The L pieces are the portable build.  The skeleton horn replaces them on the
+        # default view, and the data stays for a reader that asks for it (HORN-222).
+        filled["pieces"] = []
+        filled["superseded_note"] = (
+            "The portable L pieces are replaced by the skeleton horn: its parts are the "
+            "printed throat rings and the plywood tiles, listed by section and ring.")
     rows = portable.get("mouth_options") or []
     if "mouth_decision" not in filled and rows:
         filled["mouth_decision"] = _report.mouth_decision_from_rows(rows)
