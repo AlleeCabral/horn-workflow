@@ -57,27 +57,8 @@ runs/<run_id>/
 
 ## State schema
 
-`schema_version = "1.2"`. Top level (see `domain/state.py::STATE_FIELDS`):
-`run, project, requirements, driver, constraints, limit_impacts, feasibility,
-architecture_candidates, acoustic_candidates, reference_profiles, fold_candidates,
-simulation_runs, sensitivity_runs, manufacturing_variants,
-visualization_artifacts, validation, critic_findings, decision_log,
-final_recommendations, stages`.
-
-Loading a state file whose `schema_version` is not the current one and has no
-registered migration raises — the system never silently reinterprets old state.
-`domain/state.py::MIGRATIONS` holds the chain `1.0 -> 1.1 -> 1.2`, and each step
-is recorded in the state's own `migrations` list.
-
-What each step changed (all additive; no value is ever reinterpreted):
-
-| step | issue | change |
-|---|---|---|
-| 1.0 to 1.1 | HORN-25 | `simulation_runs[].excursion_m` held rms displacement under a name that implied peak. Renamed to `excursion_rms_m`, and `excursion_peak_m` is derived from it. The values are unchanged. |
-| 1.1 to 1.2 | HORN-22 | `run.inputs` (the definition and driver copy under `inputs/`, each with its SHA-256, plus the limits and the code version) and `run.status` (`running`, `completed`, `failed`, `interrupted`). A 1.1 run gets `inputs: null` and `status: completed`; a reader must say such a run is not reproducible rather than assume it is. |
-
-Schema 1.0 was the first schema and never shipped outside this repository, so
-there is no 0.x migration.
+Moved to [`docs/schema.md`](schema.md): the version, the top-level fields, the loading
+rule and the migration table.
 
 ## Evidence labels
 
@@ -105,92 +86,8 @@ Every number is labelled `USER_INPUT`, `MEASURED`, `ANALYTICAL_ESTIMATE`,
 
 ## Manual AKABAK solve: inputs, hand-over, validation (added this milestone)
 
-The AKABAK step stays **manual by design** - this is not an unimplemented
-feature. Verified environment (authoritative, do not re-litigate):
-
-| fact | value |
-|---|---|
-| solver | AKABAK **Free 3.3.2 build 144** (`AKABAK_Demo_64r.exe`) |
-| host | Linux, executed through the **Wine GUI** |
-| head-less solve | **none usable** in this setup - unattended solving is not implemented |
-| solved BEM state | the Free/demo build **does not write `.akpbe`**; it stays in RAM |
-| exportable artifact | `.vips` spectra, exported manually, imported + validated by HornFlow |
-
-### What HornFlow generates automatically
-
-`deliverables/bem/` (pipeline) or `results/<project>/bem/` (legacy) receives:
-
-* `bem.msh` - MSH 2.2 surface mesh (fold-aware cavity for the pipeline);
-* `driver_le.txt` - the lumped-element driver script;
-* `bem_manifest.json` - **run manifest**: run id, UTC timestamp, project, solver
-  and version, the expected `export_dir`, the expected export globs, and the
-  SHA-256 + size of every input handed over;
-* `akabak_recipe.md` - the **run-specific checklist** (run id, exact paths,
-  expected filenames, tick-as-you-go manual actions, troubleshooting, and the
-  import command printed at the end).
-
-### New modules
-
-| module | responsibility |
-|---|---|
-| `physics/solvers/manual.py` | `ManualSolveState` + legal transitions + `RunManifest` I/O + the checklist builder |
-| `physics/solvers/bem_manual.py` | the eight validation checks, the 1-D comparison, the import report |
-| `workflow/bem_import.py` | `--bem-import` resume: validate, compare, advance the state machine, rewrite `state.json` |
-| `bem.py` (extended) | real `.vips` parser, `parse_any` dispatch, shared folder/ranking/comparison helpers |
-
-### Manual-solve state machine
-
-```
-GUI_REQUIRED -> MANUAL_SOLVE_PENDING -> VIPS_IMPORTED -> BEM_COMPARISON_COMPLETED
-  -> BEM_VALIDATED | BEM_REJECTED
-```
-
-Two states were retired on 2026-12-02 (task 3.9): `INPUTS_GENERATED` and
-`MANUAL_SOLVE_COMPLETED`. The pipeline never entered either (the verification stage jumps
-straight to `GUI_REQUIRED`, and an import goes from the pending state to `VIPS_IMPORTED`),
-so they were bookkeeping a user never saw. A run written before that date still loads: the
-state is migrated in memory on read (`physics/solvers/manual.py::migrate`),
-`INPUTS_GENERATED` reading as `GUI_REQUIRED` and `MANUAL_SOLVE_COMPLETED` as
-`VIPS_IMPORTED`, and the state file is never rewritten.
-
-The two decided states may only return to `VIPS_IMPORTED` (an explicit
-**re-import** edge: a fresh export supersedes an earlier decision, and the old
-decision stays in `decision_log`). A candidate can **never** be
-`BEM_VALIDATED` before a `.vips` import *plus* comparison has run - the pipeline
-leaves stage 10 at `GUI_REQUIRED`.
-
-### The eight import checks
-
-`expected_file_exists`, `files_non_empty`, `frequency_grid_valid`,
-`required_spectrum_present`, `values_numeric_finite`,
-`export_timestamp_after_inputs` (hard) and `belongs_to_run`,
-`run_manifest_matches` (soft/provenance). A hard failure leaves the state at
-`MANUAL_SOLVE_PENDING` and says what to fix; only a full pass reaches
-`VIPS_IMPORTED`.
-
-### The `.vips` parser
-
-Real AKABAK 3.3.2 format: CRLF, `//` header, `Key=Value` metadata, a `Data` …
-`Data_End` block. Complex rows are `freq re im` (one pair per curve; polar
-observations carry one pair per angle from `Param_Coord_x2`). Pressure columns
-(`Data_BaseUnit=Pa`) are converted to **rms-referenced** dB SPL by removing the
-peak-rendering convention (3.0103 dB) - verified against the documented
-checkpoint `Rad1_23Sept26 Mic1 @60 Hz = 87.73 dB`.
-
-### Commands
-
-```bash
-# generate the inputs + the run checklist (also writes the manifest)
-python3 run_workflow.py params/horn_jbl_1200b.yaml --stage 2
-
-# after the manual GUI solve, validate + compare the exported .vips
-python3 run_workflow.py params/horn_jbl_1200b.yaml --bem-import <export-dir>
-python3 -m hornflow.cli params/horn_jbl_1200b.yaml --bem-import <export-dir> \
-        [--bem-tolerance-db 6]
-```
-
-The pipeline CLI detects an export folder that lives inside a run directory and
-**resumes that run** instead of starting a new one.
+Moved to [`docs/akabak.md`](akabak.md): the ground rules, what HornFlow generates, the
+manual-solve state machine, the eight import checks and the way back.
 
 ## Regression status at the end of this milestone
 
