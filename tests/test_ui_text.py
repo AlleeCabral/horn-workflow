@@ -89,10 +89,14 @@ def test_build_says_the_rings_mass_the_material_and_the_l_size(pipeline_run):
     view = _real_view(pipeline_run, "static")
     build = view["tables"]["portable"]["build"]
 
-    rings = build["parts"][0]
-    assert rings["mass"] == "not weighed yet"
-    l_part = build["parts"][1]
-    assert "polycarbonate" in l_part["note"] and "_" not in l_part["note"]
+    # one row per part now, so a row is found by what it is, not by where it sits
+    # (HORN-227)
+    rings = [row for row in build["parts"] if row["label"] == "throat ring"]
+    l_parts = [row for row in build["parts"] if row["label"] != "throat ring"]
+    assert rings and l_parts
+    assert all(row["mass"] == "not weighed yet" for row in rings)
+    for l_part in l_parts:
+        assert "polycarbonate" in l_part["note"] and "_" not in l_part["note"]
     assert "910 x 1299" in build["l_size_note"]
     assert "two flats" in build["l_size_note"]
 

@@ -300,14 +300,19 @@
 
   function asideCard(build) {
     var box = card('Parts and checks');
+    // A part is placed by its section and its ring, so each is its own column: a
+    // count alone left a builder guessing which ring went where (HORN-227).
     var table = el('table', { class: 'data' }, [
-      el('tr', {}, [el('th', { text: 'Part' }), el('th', { class: 'num', text: 'Count' }),
+      el('tr', {}, [el('th', { class: 'num', text: 'Section' }),
+                    el('th', { class: 'num', text: 'Ring' }),
+                    el('th', { text: 'Part' }),
                     el('th', { class: 'num', text: 'Size' }),
                     el('th', { class: 'num', text: 'Mass' })])]);
     build.parts.forEach(function (row) {
       table.appendChild(el('tr', { 'data-parts': row.name }, [
-        el('td', { text: row.name }),
-        el('td', { class: 'num', text: row.count === null ? 'n/a' : String(row.count) }),
+        el('td', { class: 'num', text: row.section == null ? 'n/a' : String(row.section) }),
+        el('td', { class: 'num', text: row.ring == null ? 'n/a' : String(row.ring) }),
+        el('td', { text: row.label || row.name }),
         el('td', { class: 'num', text: row.size }), el('td', { class: 'num', text: row.mass })]));
     });
     box.appendChild(table);

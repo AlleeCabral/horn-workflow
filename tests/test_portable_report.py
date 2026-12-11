@@ -76,12 +76,53 @@ def test_piece_list_has_every_piece_once():
     flat = report.portable_block(_variant(PARAMS, "flat-sheets"), MASTER)
     ls = report.portable_block(_variant(PARAMS, "ls"), MASTER)
 
-    assert sorted(row["name"] for row in flat["pieces"]) == \
-        ["bottom", "left", "right", "top"]
-    assert sorted(row["name"] for row in ls["pieces"]) == ["ne", "nw", "se", "sw"]
+    assert [row["label"] for row in flat["pieces"]] == \
+        ["top", "bottom", "left", "right"]
+    assert [row["label"] for row in ls["pieces"]] == ["ne", "nw", "sw", "se"]
     for block in (flat, ls):
         names = [row["name"] for row in block["pieces"]]
         assert len(names) == len(set(names)) == 4
+
+
+def test_every_part_carries_its_section_and_its_ring():
+    """A part on the bench is placed by its section and its ring, or it is a guess.
+
+    The cut pieces carried only a word ("ne", "top") and the printed rings only a
+    count, so a builder holding one could not say where it goes (HORN-227).
+    """
+    block = report.portable_block(PARAMS, MASTER)
+    build_block = block["build"]
+    # the build's own parts: the configured mouth pieces and the printed rings.
+    # cut_sheets carries both variants as alternatives, so it is not added here.
+    parts = list(block["pieces"]) + list(build_block["side"]["rings"])
+    assert len(parts) == 13
+
+    names = [part["name"] for part in parts]
+    assert len(names) == len(set(names)), sorted(names)
+    for part in parts:
+        assert isinstance(part["section"], int) and part["section"] >= 1, part
+        assert isinstance(part["ring"], int) and part["ring"] >= 1, part
+        assert part["name"].startswith("S%02d R%d " % (part["section"], part["ring"])), part
+        assert part["label"], part
+    for row in build_block["cut_sheets"]:
+        for part in row["parts"]:
+            assert part["name"].startswith(
+                "S%02d R%d " % (part["section"], part["ring"])), part
+
+
+def test_the_part_table_names_the_section_and_the_ring_of_every_row():
+    """The Build tab's table gives a builder the two numbers, not only a count."""
+    block = report.portable_block(PARAMS, MASTER)
+    rows = block["build"]["parts"]
+
+    assert rows, "the Build table has no part rows"
+    for row in rows:
+        assert row["section"] >= 1 and row["ring"] >= 1, row
+        assert row["name"].startswith("S%02d R%d " % (row["section"], row["ring"])), row
+    rings = [row for row in rows if row["section"] <= 9]
+    mouth = [row for row in rows if row["section"] == 10]
+    assert len(rings) == len(block["build"]["side"]["rings"]) == 9
+    assert len(mouth) == len(block["pieces"]) == 4
 
 
 def test_masses_say_ribs_not_included():
@@ -120,7 +161,9 @@ def test_build_tab_shows_the_portable_section(tmp_path):
     dom = _dom(_render(view), tab="build")
 
     assert 'data-portable="section"' in dom
-    assert 'data-parts="Throat rings"' in dom
+    # one row per part, each named by its section and its ring (HORN-227)
+    assert 'data-parts="S01 R1 throat ring"' in dom
+    assert 'data-parts="S10 R1 ne"' in dom
     assert "corners sharp, area law identical to the master" in dom
     assert "sizes and masses: estimate; mouth SPL: 1-D model" in dom
     # the nine-column cost table is gone: the decision card carries the sizes
@@ -221,15 +264,18 @@ def test_each_dxf_outline_is_the_piece_the_csv_sells(tmp_path):
     report.write_run_folder(out, PARAMS, MASTER)
 
     rows = [line.split(",") for line in
-            (out / "portable" / "pieces.csv").read_text(encoding="utf-8").splitlines()[1:]]
+            (out / "portable" / "pieces.csv").read_text(encoding="utf-8").splitlines()]
+    header, rows = rows[0], rows[1:]
     assert rows
-    for row in rows:
-        name, variant, _area, _thick, _mass, width, height = row[:7]
-        points = _dxf_points(out / "portable" / variant / f"{name}.dxf")
+    for row in (dict(zip(header, cells)) for cells in rows):
+        # the file carries the part's section and ring, so a cutter opens the piece
+        # the list names (HORN-227)
+        assert row["file"].startswith("S%s-R%s-" % (row["section"], row["ring"])), row
+        points = _dxf_points(out / "portable" / row["variant"] / f"{row['file']}.dxf")
         xs = [p[0] for p in points]
         ys = [p[1] for p in points]
-        assert round(max(xs) - min(xs)) == round(float(width)), (name, variant)
-        assert round(max(ys) - min(ys)) == round(float(height)), (name, variant)
+        assert round(max(xs) - min(xs)) == round(float(row["bbox_width_mm"])), row["name"]
+        assert round(max(ys) - min(ys)) == round(float(row["bbox_height_mm"])), row["name"]
 
 
 def test_build_shows_the_side_view_the_sheets_the_parts_the_checks_and_the_downloads(
@@ -251,9 +297,13 @@ def test_build_shows_the_side_view_the_sheets_the_parts_the_checks_and_the_downl
     assert 'data-cut-sheets="head"' in dom
     assert "Ls, 4 pieces" in dom and "Flat sheets, 4 pieces" in dom
     assert "Frames (later)" in dom and "disabled" in dom
-    assert 'data-part="ne"' in dom
-    # the parts, the checks and the downloads
-    assert 'data-parts="Throat rings"' in dom and 'data-parts="Ls"' in dom
+    assert 'data-part="S10 R1 ne"' in dom
+    # the parts, the checks and the downloads: one row per part, each with its
+    # section and its ring (HORN-227)
+    assert 'data-parts="S01 R1 throat ring"' in dom
+    assert 'data-parts="S10 R1 ne"' in dom
+    for column in ("Section", "Ring", "Part", "Size", "Mass"):
+        assert ">%s<" % column in dom, column
     for label, value in (("Area law same as the master", "ok"),
                          ("Ribs and stiffening", "not included"),
                          ("Joint, rings to sheets", "not designed"),
@@ -262,7 +312,7 @@ def test_build_shows_the_side_view_the_sheets_the_parts_the_checks_and_the_downl
         assert label in dom, label
         assert value in dom, (label, value)
     assert 'data-downloads="ls"' in dom
-    assert "/portable/ls/ne.dxf" in dom
+    assert "/portable/ls/S10-R1-ne.dxf" in dom
     assert "Throat prints (9 STL)" in dom
     # the flat-sheet claim went with the side-by-side note (T16 follow-up)
     assert "walls stay flat" not in dom
