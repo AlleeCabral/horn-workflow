@@ -198,6 +198,53 @@ def _chrome_dom(url, budget=4000, width=None) -> str:
     return res.stdout
 
 
+def clicks(ref, tab: str = "workflow", steps=(), width: int | None = None,
+           height: int | None = None, budget: int = 8000):
+    """Load the page, click each selector in turn, and read what the page shows.
+
+    ``ref`` is a page reference, or a URL (a live server's page, which already
+    carries its own view).  ``steps`` is a list of ``(selector, script)`` pairs with
+    an optional third item, a JS expression the click has to make true before the
+    probe runs (a fetch the click starts, for instance).  The selector is clicked in
+    the real page, then ``script`` runs and returns what the page shows.  Nothing is
+    stubbed, so a handler that throws is caught here.  Returns the probe values in
+    order and the console errors the page raised after it loaded.
+
+    The errors are read from the moment the page has settled: a file page logs its
+    own refused scene fetch while loading, and that is not what a click did.
+    """
+    page = _page()
+    if isinstance(ref, str):
+        url = ref
+    else:
+        _prepare(page, ref)
+        url = page_url(ref, tab)
+    errors: list = []
+    page.on("console", lambda message: errors.append(message.text)
+            if message.type == "error" else None)
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    if width:
+        page.set_viewport_size({"width": int(width), "height": int(height or 2000)})
+    page.goto(url, wait_until="domcontentloaded", timeout=60000)
+    try:
+        page.wait_for_function("document.readyState === 'complete'", timeout=1500)
+    except Exception:                              # noqa: BLE001 - a slow page is not a failure
+        pass
+    page.wait_for_timeout(900 if budget > 4000 else 250)
+    errors.clear()
+    values = []
+    for step in steps:
+        selector, script = step[0], step[1]
+        wait_for = step[2] if len(step) > 2 else None
+        page.click(selector)
+        if wait_for:
+            page.wait_for_function(wait_for, timeout=15000)
+        # the click's own render is the next frame's work, not the click's
+        page.wait_for_timeout(250)
+        values.append(page.evaluate(script))
+    return values, errors
+
+
 def hold(holder: dict):
     """Make ``holder`` the current test's page holder; returns the reset token."""
     return _CURRENT.set(holder)

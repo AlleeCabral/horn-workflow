@@ -411,6 +411,15 @@ details.tb summary { cursor: pointer; color: var(--muted); }
               padding: 6px; font: inherit; }
 .diary-note { margin-top: 14px; }
 .diary-refusal { font-weight: 600; }
+/* The two picks, named, and the clear button beside them (mockup 08, round 3). */
+.diary-picks { display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+               margin: 8px 0 10px; }
+.diary-picks .chip { font-size: 12px; }
+/* One sentence for two different mouths, read once above the tables. */
+.compare-note { margin: 10px 0 6px; padding: 10px 12px; border-radius: 8px;
+                background: var(--panel-2); border-left: 3px solid var(--accent);
+                font-size: 14px; line-height: 1.5; }
+.compare-model { color: var(--muted); }
 
 /* ---- mockup geometry: cards 12, controls 8, primary buttons 44 ---------- */
 .wf-band, .acc, .tile, .chart-box, .diary-card, .diary-row, .placeholder {

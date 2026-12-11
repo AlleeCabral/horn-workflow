@@ -172,6 +172,11 @@ COMPARISON_METRICS = (
     ("path_length_m", "Path length", "m", 2, None, "ANALYTICAL_ESTIMATE"),
 )
 
+# The two rows the 1-D model produces.  They are ranked only when the comparison can
+# bear it: one drive and one stored distance, and the same mouth on both designs
+# (HORN-233).
+LEVEL_METRICS = ("spl_mean_db", "spl_variation_db")
+
 
 def design_values(state: dict) -> dict:
     """The comparison's numbers from one run's state, as stored, never recomputed.
@@ -204,17 +209,130 @@ def design_values(state: dict) -> dict:
     }
 
 
+# Two mouths closer than this are the same mouth for a comparison: the difference is
+# inside the rounding of the stored area (HORN-233).
+MOUTH_EQUAL_M2 = 0.01
+
+
+def _db(value: float) -> str:
+    """A dB difference as a reader reads it: two decimals, no sign."""
+    return f"{abs(float(value)):.2f}"
+
+
+def _three_d_sentence(a_db, b_db, a_ripple, b_ripple) -> str:
+    """The 3-D difference as one plain sentence, or an empty string (round 3)."""
+    if None in (a_db, b_db, a_ripple, b_ripple):
+        return ""
+    louder = "B" if float(b_db) > float(a_db) else "A"
+    quieter = "A" if louder == "B" else "B"
+    ripple_up = "B" if float(b_ripple) > float(a_ripple) else "A"
+    return (f" In the 3-D check, {louder} is {_db(float(b_db) - float(a_db))} dB louder "
+            f"than {quieter}, and {ripple_up}'s ripple is "
+            f"{_db(float(b_ripple) - float(a_ripple))} dB larger.")
+
+
+def mouth_sentence(a_state: dict, b_state: dict) -> str | None:
+    """The one sentence for two horns whose mouths differ, or None (HORN-233).
+
+    It is shown once, above the table, and never on a row (round 3).  The 1-D
+    model cannot judge a mouth size, so the sentence names the 3-D difference the
+    record carries; with no 3-D record it says only that the mouths differ.
+    """
+    values_a, values_b = design_values(a_state), design_values(b_state)
+    mouth_a, mouth_b = values_a.get("mouth_area_m2"), values_b.get("mouth_area_m2")
+    if mouth_a is None or mouth_b is None:
+        return None
+    if abs(float(mouth_a) - float(mouth_b)) <= MOUTH_EQUAL_M2:
+        return None
+    small, large = min(float(mouth_a), float(mouth_b)), max(float(mouth_a), float(mouth_b))
+    text = (f"These two horns have different mouths, {small:.2f} and {large:.2f} m2, "
+            "so the quick 1-D model cannot compare them.")
+    three_a, three_b = _three_d(mouth_a), _three_d(mouth_b)
+    return text + _three_d_sentence(three_a["mean_db"], three_b["mean_db"],
+                                    three_a["ripple_db"], three_b["ripple_db"])
+
+
+def _three_d(area) -> dict:
+    """The recorded 3-D ground numbers for a mouth, or the words for not having any."""
+    from ...manufacturing.portable import mouth_ground
+
+    if area is None:
+        return {"mean_db": None, "ripple_db": None,
+                "text": "no 3-D result yet"}
+    key = next((k for k in mouth_ground.NUMBERS if abs(k - float(area)) < 0.005), None)
+    if key is None:
+        return {"mean_db": None, "ripple_db": None,
+                "text": "no 3-D result yet"}
+    summary = mouth_ground.curve_summary(mouth_ground.CURVES_HZ,
+                                         mouth_ground.CURVES.get(key, []))
+    return {"mean_db": summary["mean_db"], "ripple_db": summary["ripple_db"],
+            "text": None}
+
+
+# The three blocks a comparison of two different mouths is read in (round 3).
+GROUP_3D = "3-D check, this decides"
+GROUP_1D = "Quick 1-D model only"
+GROUP_DIFF = "What differs"
+
+
+def _three_d_rows(three_a: dict, three_b: dict, mouths_differ: bool) -> list:
+    """The two 3-D ground rows: the difference in dB and which side it favours."""
+    from ...domain.evidence import known_label, short_label
+
+    out = []
+    for key, label, direction in (("mean_3d_db", "3-D mean level", "higher"),
+                                  ("ripple_3d_db", "3-D ripple in the band", "lower")):
+        left = three_a["mean_db"] if key == "mean_3d_db" else three_a["ripple_db"]
+        right = three_b["mean_db"] if key == "mean_3d_db" else three_b["ripple_db"]
+        if left is None and right is None and not mouths_differ:
+            continue
+        if left is None or right is None:
+            delta, better, text = None, None, "run the 3-D check"
+        else:
+            delta = round(float(right) - float(left), 2)
+            better = _better(float(left), float(right), direction)
+            if better is None:
+                text = "even"
+            elif key == "mean_3d_db":
+                text = better.upper() + " is louder"
+            else:
+                text = better.upper() + " is smoother"
+        out.append({"key": key, "label": label, "unit": "dB", "digits": 2,
+                    "a": left, "b": right, "delta": delta, "better": better,
+                    "better_text": text, "a_text": three_a["text"],
+                    "b_text": three_b["text"],
+                    "note": "on the ground, from the 3-D mouth check",
+                    "evidence": known_label("BEM_SIMULATION"),
+                    "badge": short_label("BEM_SIMULATION")})
+    return out
+
+
 def comparison(a_state: dict, b_state: dict) -> list:
     """One row per metric both runs carry: both values, the signed delta, the better side.
 
-    A metric only one run carries is left out rather than filled with a zero, and the
-    level row prints the drive and the distance it was taken at: two levels at two
-    drives are shown, never ranked (the app's level rule).
+    A metric only one run carries is left out rather than filled with a zero.  The two
+    1-D level rows are ranked only when the comparison can bear it: the two levels were
+    taken at one drive and one stored distance, and the two designs have the same mouth.
+    Two mouths that differ are a question the 1-D model cannot answer, so the 3-D rows
+    come first, carry their own difference, and the 1-D rows say "model only" (HORN-233).
     """
     from ...domain.evidence import known_label, short_label
 
     values_a, values_b = design_values(a_state), design_values(b_state)
     level_a, level_b = _level_text(a_state), _level_text(b_state)
+    mouth_a, mouth_b = values_a.get("mouth_area_m2"), values_b.get("mouth_area_m2")
+    mouths_differ = (mouth_a is not None and mouth_b is not None
+                     and abs(float(mouth_a) - float(mouth_b)) > MOUTH_EQUAL_M2)
+    three_a, three_b = _three_d(mouth_a), _three_d(mouth_b)
+    reasons = []
+    missing = [side for side, head in (("A", level_a), ("B", level_b))
+               if head["distance_m"] is None]
+    if missing:
+        reasons.append(f"the distance a level was taken at is not stored in run "
+                       f"{' and '.join(missing)}: the levels are shown, not ranked")
+    elif level_a["text"] != level_b["text"]:
+        reasons.append(f"taken {level_a['text']} and {level_b['text']}: the levels are "
+                       "shown, not ranked")
     rows = []
     for key, label, unit, digits, direction, evidence in COMPARISON_METRICS:
         left, right = values_a.get(key), values_b.get(key)
@@ -223,12 +341,16 @@ def comparison(a_state: dict, b_state: dict) -> list:
         left, right = float(left), float(right)
         note = None
         ranked = True
-        if key == "spl_mean_db":
-            if level_a == level_b:
-                note = level_a
-            else:
-                note = f"taken {level_a} and {level_b}: the levels are shown, not ranked"
+        if key in LEVEL_METRICS:
+            if mouths_differ:
+                # The sentence for the two mouths is shown once above the table, and
+                # the 1-D rows carry no verdict at all (round 3).
                 ranked = False
+            elif reasons:
+                note = "; ".join(reasons)
+                ranked = False
+            else:
+                note = level_a["text"]
         better = _better(left, right, direction) if ranked else None
         # A difference the reader cannot see at the row's own precision is no
         # difference: naming a winner on it would be noise (HORN-231).
@@ -248,7 +370,22 @@ def comparison(a_state: dict, b_state: dict) -> list:
                      "better": better, "better_text": text, "note": note,
                      "evidence": known_label(evidence),
                      "badge": short_label(evidence)})
-    return rows
+    three_rows = _three_d_rows(three_a, three_b, mouths_differ)
+    if not mouths_differ:
+        # One table: the 1-D numbers first, the 3-D record after them as a reference.
+        return rows + three_rows
+    level_rows = [row for row in rows if row["key"] in LEVEL_METRICS]
+    other_rows = [row for row in rows if row["key"] not in LEVEL_METRICS]
+    for row in level_rows:
+        row["group"] = GROUP_1D
+        row["note"] = None
+        row["better"] = None
+        row["better_text"] = "model only, not compared"
+    for row in three_rows:
+        row["group"] = GROUP_3D
+    for row in other_rows:
+        row["group"] = GROUP_DIFF
+    return three_rows + level_rows + other_rows
 
 
 def _better(a: float, b: float, direction) -> str | None:
@@ -260,14 +397,24 @@ def _better(a: float, b: float, direction) -> str | None:
     return "a" if a > b else "b"
 
 
-def _level_text(state: dict) -> str:
-    """The drive and the distance a run's level was taken at, in words."""
+def _level_text(state: dict) -> dict:
+    """The drive and the distance a run's level was taken at, in words, or the lack.
+
+    A run written before the distance was stored is not assumed to be at 1 m: the
+    text says the distance is not stored and the caller ranks no level (HORN-233).
+    """
     runs = state.get("simulation_runs") or []
-    volts = (runs[0] or {}).get("drive_voltage_v") if runs else None
     analysis = (state.get("validation") or {}).get("excursion") or {}
-    distance = float(analysis.get("observation_distance_m") or 1.0)
-    level = "the simulation level" if volts is None else f"{float(volts):g} V"
-    return f"at {level}, {distance:g} m"
+    # The same drive the Diary's curve is drawn at, so the table and the chart of one
+    # run cannot name two different drives (round 2).
+    volts = analysis.get("drive_vrms")
+    if volts is None:
+        volts = (runs[0] or {}).get("drive_voltage_v") if runs else None
+    distance = analysis.get("observation_distance_m")
+    level = "the simulation level" if volts is None else f"{float(volts):g} V rms"
+    if distance is None:
+        return {"text": f"at {level}, the distance is not stored", "distance_m": None}
+    return {"text": f"at {level}, {float(distance):g} m", "distance_m": float(distance)}
 
 
 def _portable_for_view(portable, state) -> dict:
