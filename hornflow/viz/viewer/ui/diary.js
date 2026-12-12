@@ -138,7 +138,8 @@
 
   function overlayChart(overlay) {
     var box = el('div', { class: 'charts' }, [
-      el('div', { class: 'chart-title', text: (overlay && overlay.title) || 'Level' })
+      el('div', { class: 'chart-title', text: (overlay && overlay.title) || 'Level' }),
+      driveLine(state.view || {})
     ]);
     if (overlay && overlay.refused) {
       box.appendChild(el('div', { class: 'muted diary-refusal',
@@ -186,6 +187,15 @@
     return box;
   }
 
+
+  // The level curve's own conditions, the same words the Bench prints (HORN-224).
+  function driveLine(view) {
+    var drive = ((view || {}).diary || {}).drive ||
+                (((view || {}).tables || {}).diary || {}).drive || {};
+    if (!drive.conditions) { return null; }
+    return el('div', { class: 'muted', 'data-drive': 'level',
+                       text: 'The level curve is ' + drive.conditions + '.' });
+  }
 
   function noteBox(view) {
     var runId = (view.run || {}).run_id;
@@ -436,6 +446,9 @@
     side.appendChild(list);
     box.appendChild(side);
     if (top) { main.appendChild(top); }
+    // The level curve's own conditions, the same words the Bench prints (HORN-224).
+    var drive = driveLine(view);
+    if (drive) { main.appendChild(drive); }
     main.appendChild(architectureCard(view));
     main.appendChild(sensitivityCard(view));
     box.appendChild(main);
@@ -580,7 +593,10 @@
   }
 
   window.HornflowDiary = { render: render, load: load, pick: pick,
-                           saveNote: saveNote, clear: clearPicks, state: state };
+                           saveNote: saveNote, clear: clearPicks, state: state,
+                           // the two-run table: the Bench draws the same rows
+                           // with the same code, never a second comparison
+                           compareTable: compareTable };
 
   if (window.HornflowTabs) {
     window.HornflowTabs.register('diary', 'Diary', function () {

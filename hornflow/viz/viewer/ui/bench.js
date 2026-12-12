@@ -203,6 +203,35 @@
     };
   }
 
+  // The amplifier's own limit, as the run stores it: the voltage the level and the
+  // excursion gate are driven at (mockup 01, HORN-224).
+  function amplifierCard(view) {
+    var drive = ((view || {}).bench || {}).drive || {};
+    if (!drive.conditions) { return null; }
+    return el('section', { class: 'card', 'data-amplifier': 'card' }, [
+      el('h2', { class: 'card-title', text: 'Your amplifier' }),
+      el('p', { class: 'note', text: 'The output limit is ' + drive.text +
+                                      ', the drive the level and the cone gate use.' }),
+      el('p', { class: 'note muted', text: 'The level curve is ' + drive.conditions + '.' })]);
+  }
+
+  // What changed against the previous completed run of the same brief: the same
+  // table the Diary draws, from the same builder, or one sentence when there is no
+  // earlier run to compare with (mockup 01, HORN-224).
+  function whatChangedCard(view) {
+    var change = ((view || {}).bench || {}).what_changed;
+    if (!change) { return null; }
+    if (change.rows && change.rows.length && window.HornflowDiary &&
+        window.HornflowDiary.compareTable) {
+      var table = window.HornflowDiary.compareTable(change);
+      if (table) { table.setAttribute('data-what-changed', 'table'); }
+      return table;
+    }
+    return el('section', { class: 'card', 'data-what-changed': 'note' }, [
+      el('h2', { class: 'card-title', text: 'What changed' }),
+      el('p', { class: 'note muted', text: change.note || '' })]);
+  }
+
   function staticPane(pane, view) {
     while (pane.firstChild) { pane.removeChild(pane.firstChild); }
     var values = benchValues(view);
@@ -244,6 +273,16 @@
                              'aria-label': 'Cone travel' });
     main.appendChild(level);
     main.appendChild(travel);
+    // The level is at this run's own drive, and what changed is the Diary's own
+    // two-run table (mockup 01, HORN-224).
+    var drive = el('p', { class: 'note', 'data-drive': 'level',
+                          text: 'The level curve is ' +
+                                (((view || {}).bench || {}).drive || {}).conditions + '.' });
+    if ((((view || {}).bench || {}).drive || {}).conditions) { main.appendChild(drive); }
+    var changed = whatChangedCard(view);
+    if (changed) { main.appendChild(changed); }
+    var amp = amplifierCard(view);
+    if (amp) { main.appendChild(amp); }
     var note = oneDNote(view);
     if (note) { main.appendChild(note); }
     var measured = measurementCard(view);
@@ -723,6 +762,27 @@
     if (!Object.keys(state.overrides).length) { schedule(); }
   }
 
+  // The live pane's own copy of the two facts the static pane draws: the drive the
+  // level is at, and what changed since the last run (HORN-224).
+  function ensureRunFacts(pane, view) {
+    var old = pane.querySelector('[data-bench-facts]');
+    if (old && old.parentNode) { old.parentNode.removeChild(old); }
+    var bench = ((view || {}).tables || {}).bench || (view || {}).bench || {};
+    var kids = [];
+    if ((bench.drive || {}).conditions) {
+      kids.push(el('p', { class: 'note', 'data-drive': 'level',
+                          text: 'The level curve is ' + bench.drive.conditions + '.' }));
+    }
+    var changed = whatChangedCard({ bench: bench });
+    if (changed) { kids.push(changed); }
+    var amp = amplifierCard({ bench: bench });
+    if (amp) { kids.push(amp); }
+    if (!kids.length) { return; }
+    // At the end of the pane, never inside its chart row: a third item there
+    // squeezes the level chart's own width (HORN-224).
+    pane.appendChild(el('div', { 'data-bench-facts': 'true' }, kids));
+  }
+
   function render(pane, view) {
     if (!pane && view) { pane = paneNode(); }
     if (!pane) { return; }
@@ -735,6 +795,7 @@
     }
     if (!state.nodes || state.nodes.pane !== pane) { buildLive(pane, v); }
     paint();
+    ensureRunFacts(pane, v);
   }
 
   window.HornflowBench = { render: render, set: set, reset: reset, state: state };

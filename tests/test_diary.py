@@ -681,11 +681,14 @@ def test_created_utc_falls_back_to_the_run_id(diary_root, tmp_path):
 
 # The two picks and the clear button, clicked in the page the owner clicks (round 3).
 _DIARY_PICKS_PROBE = """(function () {
-  var pressedA = document.querySelector('[data-pick="a"][aria-pressed="true"]');
-  var pressedB = document.querySelector('[data-pick="b"][aria-pressed="true"]');
-  var note = document.querySelector('[data-compare="mouth-note"]');
-  var clear = document.querySelector('[data-clear="picks"]');
-  var rows = document.querySelectorAll('[data-compare="designs"] tr[data-metric]');
+  // Scoped to the Diary's own pane: the Bench draws the same comparison table
+  // through this renderer now, and its copy comes first in the document (HORN-224).
+  var pane = document.getElementById('pane-diary');
+  var pressedA = pane.querySelector('[data-pick="a"][aria-pressed="true"]');
+  var pressedB = pane.querySelector('[data-pick="b"][aria-pressed="true"]');
+  var note = pane.querySelector('[data-compare="mouth-note"]');
+  var clear = pane.querySelector('[data-clear="picks"]');
+  var rows = pane.querySelectorAll('[data-compare="designs"] tr[data-metric]');
   var keys = Array.prototype.map.call(rows, function (row) {
     return row.getAttribute('data-metric'); });
   return { a: pressedA ? pressedA.textContent : '',
@@ -716,7 +719,7 @@ def test_the_two_picks_and_the_clear_button_change_the_screen(
         (pick_a, _DIARY_PICKS_PROBE,
          '''!!document.querySelector('[data-picked="A"]')'''),
         (pick_b, _DIARY_PICKS_PROBE,
-         '''!!document.querySelector('[data-compare="mouth-note"]')'''),
+         '''!!((document.querySelector('#pane-diary [data-compare="mouth-note"]') || {}).textContent)'''),
         ('[data-clear="picks"]', _DIARY_PICKS_PROBE,
          '''!document.querySelector('[data-clear="picks"]')'''),
     ], width=1280)

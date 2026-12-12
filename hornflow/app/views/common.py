@@ -277,3 +277,27 @@ def fold_words(name) -> str:
 def plain_stage(name) -> str:
     """A pipeline stage id as words."""
     return str(name or "").replace("_", " ").strip().capitalize()
+
+
+# The drive and the distance a run's level was taken at, in the run's own words.
+# The drive is the one the joint check reads, `validation.excursion.drive_vrms`,
+# which the gate takes from the amplifier's maximum output; a run written before
+# that block fell back to the simulation's own voltage, and a run with neither
+# says so rather than borrowing this run's (HORN-224).
+DRIVE_KEY = "drive_vrms"
+
+
+def drive_conditions(state) -> dict:
+    """The level's own conditions: the drive, and the distance it was taken at."""
+    s = _as_dict(state) if not isinstance(state, dict) else (state or {})
+    analysis = (s.get("validation") or {}).get("excursion") or {}
+    runs = s.get("simulation_runs") or []
+    volts = analysis.get(DRIVE_KEY)
+    if volts is None and runs:
+        volts = (runs[0] or {}).get("drive_voltage_v")
+    distance = analysis.get("observation_distance_m")
+    text = "this run's voltage" if volts is None else f"{float(volts):.1f} V rms"
+    conditions = "at " + text + ("" if distance is None else f", {float(distance):g} m")
+    return {"v_rms": None if volts is None else float(volts), "text": text,
+            "distance_m": None if distance is None else float(distance),
+            "conditions": conditions}

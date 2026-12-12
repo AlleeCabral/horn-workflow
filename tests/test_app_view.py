@@ -858,7 +858,9 @@ def test_the_view_names_the_scene_and_its_run():
 def test_the_bench_offers_saving_a_variant():
     """Task 7 added POST /api/variant, so the model says the button works."""
     bench = _built()["bench"]
-    assert set(bench) == {"sliders", "values", "recommended", "can_save_variant"}
+    # the Bench also names its drive and what changed since the last run (HORN-224)
+    assert set(bench) == {"sliders", "values", "recommended", "can_save_variant",
+                          "drive", "what_changed"}
     assert bench["can_save_variant"] is True
     # the trimmed fixture carries no gate analysis, so nothing is recommended
     assert bench["recommended"] == []
@@ -922,7 +924,12 @@ def test_a_view_reads_the_run_on_screen_and_no_other(tmp_path, pipeline_run,
 
     assert [row["run_id"] for row in view["diary"]["timeline"]] == [newest.name]
     assert view["diary"]["current"]["run_id"] == newest.name
-    assert len(reads) <= 2, reads
+    # bounded, never one read per run: the run on screen, the newest for the card,
+    # and the one previous completed run of the brief the Bench compares with
+    # (HORN-224).  The diary's own card reads its run twice, so the count is five
+    # for three runs; what it must not do is grow with the folder.
+    assert len(reads) <= 5, reads
+    assert len(reads) < 2 * len(names), reads
 
 
 def test_a_view_without_a_run_has_no_diary_rows():
