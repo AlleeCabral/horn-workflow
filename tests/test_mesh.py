@@ -96,7 +96,34 @@ def test_report_names_the_groups():
     assert report["groups"]["source"]["triangles"] == m.count("source")
 
 
-def test_the_ground_image_is_the_body_mirrored_in_its_lowest_plane():
+def test_the_ground_image_of_the_chosen_fold_carries_no_coincident_faces():
+    """The run's chosen J fold rests on a flat face, and the mirror used to double it.
+
+    The double layer's kernel is 1/|r|, so a triangle whose mirror image lies on the
+    same three points is 1/0 in the assembly: the LU then refused the matrix with
+    "array must not contain infs or NaNs" at every frequency of the 3-D mouth check.
+    The face in the ground is not part of the air's boundary, so it is dropped from
+    both copies and the two share the nodes that are left on the plane.
+    """
+    sys.path.insert(0, str(ROOT / "tools" / "events"))
+    from bem_cases.common import _jbl_body
+
+    _params, body, _mic = _jbl_body()
+    ground = mesh.ground_image_mesh(body)
+    nodes = np.asarray(ground.nodes, dtype=float)
+
+    assert np.isfinite(nodes).all()
+    report = mesh.mesh_report(ground)
+    assert report["closed"] is True, report
+    assert report["outward"] is True, report
+    assert ground.meta["ground_contact_faces"] > 0
+    seen = set()
+    for n0, n1, n2, _tag in ground.tris:
+        key = tuple(sorted(tuple(float(v) for v in np.round(nodes[i], 9))
+                           for i in (n0, n1, n2)))
+        assert key not in seen, f"two triangles sit on the same points: {key}"
+        seen.add(key)
+
     """D7a: the reflecting ground is an image mesh, not a half-space Green's function.
 
     The mirror must stay a closed outward surface (a reflection reverses the

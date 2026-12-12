@@ -13,6 +13,11 @@ on:
       - "hornflow/bem_oracles/**"
       - "hornflow/bem_validate.py"
       - "hornflow/bem_probe.py"
+      # the probe builds the run's chosen design from these, not only the pipe
+      - "hornflow/mesh.py"
+      - "hornflow/manufacturing/meshbuild.py"
+      - "hornflow/fold/**"
+      - "hornflow/domain/orientation.py"
       - "tools/events/bem_cases/**"
       - "tools/events/bem_job.py"
       - ".github/workflows/bem-probe.yml"
