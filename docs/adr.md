@@ -1211,6 +1211,10 @@ merges the two band runs and writes `three_d.json` into `bem-stage-<run id>`, so
 the app's artifact and merge do not change. The duration the button prints is the
 plan's start to the collect's end. The Sound tab's map, key and polars take the five
 band and six curve tones from mockup 03; no band or curve differs by opacity.
+The split's separate jobs build the same body in either of two node orders and
+fingerprint it at the band's 200 Hz maximum (HORN-254): the collect identifies the
+geometry by the candidate id, the element count and the settings, and keeps the
+first point's mesh hash as evidence, not as a barrier.
 
 ## ADR-0019 - The app shows the design the owner chose: straight, or a saved fold
 

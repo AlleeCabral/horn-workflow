@@ -146,3 +146,30 @@ def test_the_polar_rows_are_band_rows_spread_across_the_band():
     assert rows[0] == 0 and rows[-1] == len(band) - 1
     assert rows == sorted(set(rows))
     assert field_map.polar_rows([100.0, 200.0]) == [0, 1]
+
+
+def test_a_split_stage_fingerprints_the_mesh_at_the_band_max(monkeypatch):
+    """One frequency per job still records the worst lambda ratio (HORN-254)."""
+    params, master, candidate = _candidate()
+    plan = field_map.stage_points(params, candidate)
+    seen = []
+
+    def fake(params, *, master=None, candidate=None, frequencies=None, ground=False,
+             observation_points=None, body=None, **kw):
+        if frequencies is None:
+            frequencies = field_map.band_frequencies(params, 24)
+        seen.append(kw.get("fingerprint_frequency"))
+        return _Run(frequencies, len(observation_points)), None
+
+    monkeypatch.setattr(registry, "solve", fake)
+    orch = object.__new__(Pipeline)
+    orch.params = params
+    orch.master = master
+    orch.chosen_fold = candidate
+    orch.state = SimpleNamespace(simulation_runs=[])
+    orch.limits = {"three_d_fingerprint_hz": 200.0}
+
+    cases, skipped, _plan = orch._solve_three_d(registry, plan)
+
+    assert skipped is None and set(cases) == {"ground", "free"}
+    assert seen == [200.0, 200.0]
