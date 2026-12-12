@@ -985,14 +985,20 @@
         href: files.stl[0] ? files.stl[0].href : files.csv.href,
         download: 'printed-stl.txt',
         text: 'Throat prints (' + files.printed + ' STL)' }));
-      var list = el('div', { class: 'aside-files', 'data-download': 'files' },
-                    [el('p', { class: 'note muted', text:
-                      files.dxf.length + ' DXF, ' + files.stl.length + ' STL and the CSV, ' +
-                      'written by this run.' })]);
+      // The file names sit behind a toggle: the counts and the two downloads are
+      // what a reader needs first (HORN-248).
+      var list = el('details', { class: 'aside-files', 'data-download': 'files' },
+                    [el('summary', { text: 'Show files (' +
+                      (files.dxf.length + files.stl.length + 1) + ')' })]);
+      list.appendChild(el('p', { class: 'note muted', text:
+        files.dxf.length + ' DXF, ' + files.stl.length + ' STL and the CSV, ' +
+        'written by this run.' }));
+      var names = el('div', { class: 'aside-file-list' });
       files.dxf.concat(files.stl).forEach(function (file) {
-        list.appendChild(el('a', { class: 'aside-file', href: file.href,
-                                   download: file.name, text: file.name }));
+        names.appendChild(el('a', { class: 'aside-file', href: file.href,
+                                    download: file.name, text: file.name }));
       });
+      list.appendChild(names);
       actions.appendChild(list);
     }
     box.appendChild(actions);

@@ -217,3 +217,35 @@ def test_builds_joint_button_opens_the_joint_and_build_stays_the_tab():
     assert seen["joint"] is True
     assert seen["tab"] == "build"
     assert seen["picker"] is True
+
+
+_PART_BOX_PROBE = """(function () {
+  var svg = document.querySelector('[data-joint="drawing"] svg');
+  var parts = svg ? svg.querySelectorAll('[data-joint-part]') : [];
+  var box = null;
+  Array.prototype.forEach.call(parts, function (part) {
+    var r = part.getBBox();
+    if (!box) { box = {l: r.x, t: r.y, r: r.x + r.width, b: r.y + r.height}; }
+    box.l = Math.min(box.l, r.x);
+    box.t = Math.min(box.t, r.y);
+    box.r = Math.max(box.r, r.x + r.width);
+    box.b = Math.max(box.b, r.y + r.height);
+  });
+  document.documentElement.setAttribute('data-parts',
+    box ? [Math.round(box.r - box.l), Math.round(box.b - box.t)].join(';') : 'none');
+}());"""
+
+
+def test_the_joint_drawing_fills_its_card():
+    """HORN-248: the parts are 700 by 190 units, not the 560 by 146 of old."""
+    from dom_support import render_with
+
+    dom = _dom(render_with(build_view(), _PART_BOX_PROBE, at_end=True), tab="joint",
+               width=1440)
+    found = re.search(r'data-parts="([^"]*)"', dom)
+    assert found is not None and found.group(1) != "none", "the drawing has no parts"
+    width, height = (int(value) for value in found.group(1).split(";"))
+
+    assert width >= 700, (width, height)
+    assert height >= 190, (width, height)
+

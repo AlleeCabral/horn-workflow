@@ -154,7 +154,9 @@ def _cauls(number: int, x_mm: float, half_height: float, half_width: float) -> l
             ("left", 0.0, half_width + CAUL_MM / 2.0, (CAUL_LEN_MM, CAUL_WIDE_MM, CAUL_MM)),
             ("right", 0.0, -half_width - CAUL_MM / 2.0, (CAUL_LEN_MM, CAUL_WIDE_MM, CAUL_MM))):
         name = CAUL % (number, side)
-        out.append(_box(x_mm, y_mm, z_mm, size, "mouth", name))
+        # A caul is part of the strap that presses the lap down, so it carries the
+        # strap's own tone and the legend's "Joint strap" row finds it (HORN-248).
+        out.append(_box(x_mm, y_mm, z_mm, size, "straps", name))
     return out
 
 

@@ -47,7 +47,15 @@
 
   // Drawing 14 B: the smaller tile end with its stiff bar, the foam, the bigger tile
   // lapping over it, the caul and the strap.  At the mouth the strap only holds the
-  // corners, so the lap, the foam and the caul are not drawn.
+  // corners, so the lap, the foam and the caul are not drawn.  The parts are drawn at
+  // 1.35 across and 1.5 up on the mockup's own coordinates, so the drawing fills its
+  // card while every name stays the mockup's 15 px (HORN-248).
+  var SX = 1.35, SY = 1.5, X0 = 60, Y0 = 124, LABEL_X = 840;
+
+  function px(x) { return (X0 + (Number(x) - X0) * SX).toFixed(1); }
+
+  function py(y) { return (Y0 + (Number(y) - Y0) * SY).toFixed(1); }
+
   function drawing(detail, row) {
     var caul = detail.drawing.caul_mm || [];
     var kids = [];
@@ -59,58 +67,67 @@
       'the smaller section, towards the throat. Purple: the next, bigger one.' }));
     // The parts on the left, their names stacked on the right with a leader each, as
     // drawing 14 B sets them out.
-    kids.push(shape('rect', { x: '60', y: '230', width: '340', height: '40', rx: '2',
+    kids.push(shape('rect', { x: px(60), y: py(230), width: (340 * SX).toFixed(1),
+                              height: (40 * SY).toFixed(1), rx: '2',
                               class: 'joint-tile joint-tile-a',
                               'data-joint-part': 'smaller tile' }));
     if (row.seal) {
-      kids.push(shape('rect', { x: '200', y: '208', width: '200', height: '22', rx: '2',
+      kids.push(shape('rect', { x: px(200), y: py(208), width: (200 * SX).toFixed(1),
+                                height: (22 * SY).toFixed(1), rx: '2',
                                 class: 'joint-stiff',
                                 'data-joint-part': 'stiff bar' }));
-      kids.push(shape('rect', { x: '300', y: '194', width: '170', height: '14', rx: '2',
+      kids.push(shape('rect', { x: px(300), y: py(194), width: (170 * SX).toFixed(1),
+                                height: (14 * SY).toFixed(1), rx: '2',
                                 class: 'joint-foam',
                                 'data-joint-part': 'foam strip' }));
-      kids.push(shape('rect', { x: '300', y: '154', width: '320', height: '40', rx: '2',
+      kids.push(shape('rect', { x: px(300), y: py(154), width: (320 * SX).toFixed(1),
+                                height: (40 * SY).toFixed(1), rx: '2',
                                 class: 'joint-tile joint-tile-b',
                                 'data-joint-part': 'bigger tile' }));
-      kids.push(shape('rect', { x: '280', y: '138', width: '220', height: '16', rx: '2',
+      kids.push(shape('rect', { x: px(280), y: py(138), width: (220 * SX).toFixed(1),
+                                height: (16 * SY).toFixed(1), rx: '2',
                                 class: 'joint-caul', 'data-joint-part': 'caul' }));
-      kids.push(shape('rect', { x: '260', y: '124', width: '260', height: '14', rx: '2',
+      kids.push(shape('rect', { x: px(260), y: py(124), width: (260 * SX).toFixed(1),
+                                height: (14 * SY).toFixed(1), rx: '2',
                                 class: 'joint-strap',
                                 'data-joint-part': 'strap' }));
-      kids.push(label(640, 124, 'strap, one round the joint', 'strap'));
-      kids.push(leader(520, 131, 636));
-      kids.push(label(640, 148, 'caul over the overlap, ' + num(caul[1], 0) + ' mm wide',
-                      'caul'));
-      kids.push(leader(500, 146, 636));
-      kids.push(label(640, 172, row.bigger || 'the bigger tile laps 40 mm', 'tile-b'));
-      kids.push(leader(620, 174, 636));
-      kids.push(label(640, 200, 'foam strip in the overlap', 'foam'));
-      kids.push(leader(470, 201, 636));
-      kids.push(label(640, 224, 'stiff bar on the ' + (row.smaller || 'tile end'),
+      kids.push(label(LABEL_X, py(124), 'strap, one round the joint', 'strap'));
+      kids.push(leader(px(520), py(131), LABEL_X - 4));
+      kids.push(label(LABEL_X, py(148), 'caul over the overlap, ' + num(caul[1], 0) +
+                      ' mm wide', 'caul'));
+      kids.push(leader(px(500), py(146), LABEL_X - 4));
+      kids.push(label(LABEL_X, py(172), row.bigger || 'the bigger tile laps 40 mm',
+                      'tile-b'));
+      kids.push(leader(px(620), py(174), LABEL_X - 4));
+      kids.push(label(LABEL_X, py(200), 'foam strip in the overlap', 'foam'));
+      kids.push(leader(px(470), py(201), LABEL_X - 4));
+      kids.push(label(LABEL_X, py(224), 'stiff bar on the ' + (row.smaller || 'tile end'),
                       'stiff'));
-      kids.push(leader(400, 219, 636));
-      kids.push(label(640, 250, row.smaller || 'the smaller tile end', 'tile-a'));
-      kids.push(leader(400, 250, 636));
-      kids.push(label(64, 320, 'Nothing sticks into the horn: the bore steps outward by ' +
-                      num(detail.drawing.step_mm, 1) + ' mm, the way the horn grows anyway.',
-                      'note'));
+      kids.push(leader(px(400), py(219), LABEL_X - 4));
+      kids.push(label(LABEL_X, py(250), row.smaller || 'the smaller tile end', 'tile-a'));
+      kids.push(leader(px(400), py(250), LABEL_X - 4));
+      kids.push(label(px(64), py(320), 'Nothing sticks into the horn: the bore steps ' +
+                      'outward by ' + num(detail.drawing.step_mm, 1) + ' mm, the way the ' +
+                      'horn grows anyway.', 'note'));
     } else {
-      kids.push(shape('rect', { x: '300', y: '154', width: '320', height: '40', rx: '2',
+      kids.push(shape('rect', { x: px(300), y: py(154), width: (320 * SX).toFixed(1),
+                                height: (40 * SY).toFixed(1), rx: '2',
                                 class: 'joint-tile joint-tile-b',
                                 'data-joint-part': 'mouth corner' }));
-      kids.push(shape('rect', { x: '260', y: '124', width: '260', height: '14', rx: '2',
+      kids.push(shape('rect', { x: px(260), y: py(124), width: (260 * SX).toFixed(1),
+                                height: (14 * SY).toFixed(1), rx: '2',
                                 class: 'joint-strap',
                                 'data-joint-part': 'strap' }));
-      kids.push(label(640, 124, 'strap, one at the mouth', 'strap'));
-      kids.push(leader(520, 131, 636));
-      kids.push(label(640, 176, 'the mouth: strap only, no seal', 'tile-b'));
-      kids.push(leader(620, 178, 636));
-      kids.push(label(640, 250, row.smaller || 'the smaller tile end', 'tile-a'));
-      kids.push(leader(400, 250, 636));
-      kids.push(label(64, 320, 'At the mouth the strap only holds the corners: no foam, ' +
-                      'no caul and no seal are needed there.', 'note'));
+      kids.push(label(LABEL_X, py(124), 'strap, one at the mouth', 'strap'));
+      kids.push(leader(px(520), py(131), LABEL_X - 4));
+      kids.push(label(LABEL_X, py(176), 'the mouth: strap only, no seal', 'tile-b'));
+      kids.push(leader(px(620), py(178), LABEL_X - 4));
+      kids.push(label(LABEL_X, py(250), row.smaller || 'the smaller tile end', 'tile-a'));
+      kids.push(leader(px(400), py(250), LABEL_X - 4));
+      kids.push(label(px(64), py(320), 'At the mouth the strap only holds the corners: ' +
+                      'no foam, no caul and no seal are needed there.', 'note'));
     }
-    var node = shape('svg', { viewBox: '0 0 960 360', class: 'joint-svg', role: 'img' },
+    var node = shape('svg', { viewBox: '0 0 1080 440', class: 'joint-svg', role: 'img' },
                      null);
     node.setAttribute('aria-label', 'The joint, cut along the horn: the smaller tile end ' +
       'with its stiff bar, the foam strip, the bigger tile lapping 40 mm over it, the ' +
