@@ -24,6 +24,12 @@ Fr: 31.70          # measured free-air resonance [Hz] - the model checks its own
                    # against this value and reports the difference
 Xmax: 11.35        # one-way linear excursion limit [mm] (data sheet); the report compares
                    # the predicted excursion against it and says at what power it is reached
+# Thermal rating: JBL's own spec sheet, page 1, "Power handling: 250Wrms, 1000W peak".
+# The voice coil's continuous (RMS) rating is the thermal limit (HORN-47).
+thermal_power: 250.0
+thermal_power_source: >
+  JBL Stage 1200B spec sheet SC00515, page 1, "Power handling: 250Wrms, 1000W peak":
+  https://www.jbl.com/on/demandware.static/-/Sites-masterCatalog_Harman/default/dw2a10b1b6/pdfs/SC00515_JBL_Stage_1200B_SpecSheet_EN_Final.pdf
 nominal_impedance: 4.0   # [ohm] data-sheet nominal load.  The JP150's bass channel is
                          # voltage limited, so the excursion gate runs at its maximum
                          # output voltage and this value only reports the power beside it
