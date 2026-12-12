@@ -636,9 +636,12 @@
         if (!follows || follows[side] === null || follows[side] === undefined) {
           return '';
         }
+        var factor = follows[side + '_factor'];
         return follows.label + ' ' +
                window.HornflowDom.fmt(follows[side], follows.digits) +
-               (follows.unit ? ' ' + follows.unit : '');
+               (follows.unit ? ' ' + follows.unit : '') +
+               (factor === null || factor === undefined ? ''
+                : ' (x' + window.HornflowDom.fmt(factor, 2) + ')');
       }
       function numberCell(value, extra) {
         var td = el('td', { class: 'num' }, [
