@@ -124,11 +124,11 @@ def test_it_starts_the_run_stage_with_the_owners_own_gh_login(tmp_path, monkeypa
     assert out["started"] is True
     assert out["state"] == "queued"
     assert out["run"]["url"].endswith("12345")
-    assert out["plan"]["points"] == 16 and out["plan"]["mouths"] == 1
+    assert out["plan"]["points"] == 32 and out["plan"]["mouths"] == 1
     used = (tmp_path / "calls.txt").read_text(encoding="utf-8")
     assert "workflow run bem.yml -f case=jbl-stage" in used
     assert "-f definition=params/horn_jbl_1200b.yaml" in used
-    assert "-f points=16 --ref main" in used
+    assert "-f points=32 --ref main" in used
     assert "auth status" in used
     # the dispatch is recorded in the run's own state, so a reload resumes it
     three_d = load_state_file(run / "state.json").validation["three_d"]
@@ -151,10 +151,11 @@ def test_the_mouth_button_starts_the_mouth_comparison(tmp_path, monkeypatch,
     assert ground["pending"]["run_id"] == 12345
 
 
-def test_a_default_check_plans_16_points_and_one_mouth():
+def test_a_default_check_plans_32_points_and_one_mouth():
     """A second mouth would double a CI job's work and is its own button."""
     plan = A.check3d_plan("stage")
-    assert plan["points"] <= 16
+    assert plan["points"] <= 32
+    assert plan["points"] == 32
     assert plan["mouths"] == 1
     assert plan["case"] == "jbl-stage"
     mouths = A.check3d_plan("mouths")
@@ -162,11 +163,18 @@ def test_a_default_check_plans_16_points_and_one_mouth():
     assert mouths["case"] == "mouth-ground"
 
 
-def test_the_stage_job_refuses_more_than_16_points(tmp_path):
+def test_the_app_and_the_job_agree_on_the_32_point_cap():
+    """The page cannot promise a run the workflow would refuse (HORN-253)."""
+    import bem_job
+
+    assert A.check3d_plan("stage")["points"] == bem_job.STAGE_POINTS_MAX == 32
+
+
+def test_the_stage_job_refuses_more_than_32_points(tmp_path):
     import bem_job
 
     with pytest.raises(bem_job.Refused):
-        bem_job.stage("params/horn_jbl_1200b.yaml", tmp_path, points=17)
+        bem_job.stage("params/horn_jbl_1200b.yaml", tmp_path, points=33)
 
 
 def _stage_dispatch(actions, definition="params/horn_jbl_1200b.yaml"):
@@ -196,12 +204,12 @@ def test_a_finished_stage_run_is_downloaded_and_merged(tmp_path, monkeypatch,
         "kind": "stage", "case": "jbl-stage",
         "definition": "params/horn_jbl_1200b.yaml",
         "design_sha256": state.run["inputs"]["definition_sha256"],
-        "points": 16, "github": {"run_id": 12345, "commit": "deadbeef" * 5,
+        "points": 32, "github": {"run_id": 12345, "commit": "deadbeef" * 5,
                                  "url": DONE["url"]},
         "finished_utc": "2026-12-12T22:00:00+00:00", "seconds": 640.0,
         "three_d": {"status": "passed", "state": "BEM_UNVALIDATED",
                     "badge": "3-D BEM, not validated", "cases": {"ground": {}},
-                    "band_points": 16, "drive_v": 2.83, "distance_m": 1.0,
+                    "band_points": 32, "drive_v": 2.83, "distance_m": 1.0,
                     "comparison": {"band_hz": [60.0, 200.0], "offset": {},
                                    "frequencies": [60.0, 200.0],
                                    "mean_spl_diff_db": -8.6,

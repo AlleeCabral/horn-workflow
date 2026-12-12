@@ -67,9 +67,9 @@ CHECK3D_MOUTHS = "mouths"
 CHECK3D_KINDS = (CHECK3D_STAGE, CHECK3D_MOUTHS)
 STAGE_CASE = "jbl-stage"
 MOUTH_CASE = "mouth-ground"
-# The stage's band cap: one CI job has to finish inside its timeout, and the job
-# refuses more.  The mouth comparison keeps the case's own 32 points and three mouths.
-CHECK3D_POINTS = 16
+# The stage's band: the mouth comparison's own 32-point grid, 50 to 200 Hz.  One
+# CI solve job per point, and the plan, the field map and the event all read it.
+CHECK3D_POINTS = 32
 MOUTH_POINTS = 32
 MOUTH_COUNT = 3
 

@@ -388,6 +388,9 @@ def test_the_plan_needs_no_third_party_import(monkeypatch):
     assert bem_job.case_frequencies("signal-3.8")[0] == 60.0
     assert bem_job.case_frequencies("mouth-ground")[0] == 50.0
     assert len(bem_job.case_frequencies("mouth-ground")) == 32
+    # The 3-D check is the mouth check's own grid: 32 points, 50 to 200 Hz.
+    assert bem_job.case_frequencies("jbl-stage") == \
+        bem_job.case_frequencies("mouth-ground")
 
 
 def test_the_pipe_cases_measure_the_oracle_mesh_levels():
@@ -411,7 +414,7 @@ def test_the_workflow_has_plan_solve_collect_and_a_350_minute_limit():
     assert inputs["diagnostic"]["type"] == "boolean"
     assert inputs["diagnostic"]["default"] is False
     jobs = wf["jobs"]
-    assert set(jobs) == {"plan", "solve", "collect", "stage"}
+    assert set(jobs) == {"plan", "solve", "collect"}
     strategy = jobs["solve"]["strategy"]
     assert strategy["matrix"] == "${{ fromJSON(needs.plan.outputs.matrix) }}"
     assert strategy["max-parallel"] == 20
@@ -419,31 +422,156 @@ def test_the_workflow_has_plan_solve_collect_and_a_350_minute_limit():
     assert jobs["solve"]["timeout-minutes"] == 350
     assert jobs["plan"]["outputs"]["matrix"] == "${{ steps.plan.outputs.matrix }}"
     assert jobs["collect"]["needs"] == ["plan", "solve"]
-    assert jobs["collect"]["if"] == "always() && inputs.case != 'jbl-stage'"
+    assert jobs["collect"]["if"] == "always()"
     text = json.dumps(jobs)
-    assert "bem_job.py point" in text
-    assert "bem_job.py collect" in text
-    assert "bem_job.py plan" in text
+    for command in ("bem_job.py point", "bem_job.py collect", "bem_job.py plan",
+                    "bem_job.py stage-point", "bem_job.py stage-collect"):
+        assert command in text
     assert "upload-artifact" in text and "download-artifact" in text
 
 
-def test_the_stage_case_is_one_job_and_the_matrix_jobs_stand_aside():
-    """`jbl-stage` runs the whole 3-D stage; it has no frequency matrix to fan out."""
+def test_the_stage_case_fans_out_one_job_per_point_like_the_others():
+    """`jbl-stage` plans the mouth check's 32 points and solves one job per point."""
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "bem.yml")
                         .read_text(encoding="utf-8"))
     jobs = wf["jobs"]
-    assert bem_job.case_frequencies(bem_job.STAGE_CASE) == []
-    assert jobs["stage"]["if"] == "inputs.case == 'jbl-stage'"
-    for name in ("plan", "solve"):
-        assert jobs[name]["if"] == "inputs.case != 'jbl-stage'"
-    stage = json.dumps(jobs["stage"])
-    assert "bem_job.py stage" in stage             # the run's own stage, one design
-    assert "inputs.definition" in stage and "inputs.points" in stage
-    assert "bem-out/" in stage                    # the state.json the app merges
-    # The badge asks git which commit each oracle was measured on, so the jobs that
-    # compute it read the whole history instead of a shallow clone.
-    assert jobs["stage"]["steps"][0]["with"]["fetch-depth"] == 0
+    frequencies = bem_job.case_frequencies(bem_job.STAGE_CASE)
+    assert frequencies == bem_job.case_frequencies(bem_job.MOUTH_CASE)
+    assert len(frequencies) == 32
+    assert frequencies[0] == 50.0 and frequencies[-1] == 200.0
+    assert "if" not in jobs["plan"] and "if" not in jobs["solve"]
+    assert jobs["collect"]["if"] == "always()"
+    plan = json.dumps(jobs["plan"])
+    assert "bem-plan-jbl-stage-${{ github.run_id }}" in plan
+    assert "plan.json" in plan
+    solve = json.dumps(jobs["solve"])
+    assert "bem_job.py stage-point" in solve
+    assert "${{ inputs.definition }}" in solve
+    assert "${{ matrix.frequency }}" in solve
+    collect = json.dumps(jobs["collect"])
+    assert "bem_job.py stage-collect" in collect
+    assert "${{ inputs.definition }}" in collect
+    # The host downloads bem-stage-<run id> and reads three_d.json wherever the
+    # archive puts it, so the split collect keeps that name and that file.
+    assert "bem-stage-${{ github.run_id }}" in collect
+    assert "three_d.json" in collect
+    # The badge asks git which commit each oracle was measured on, so collect
+    # reads the whole history instead of a shallow clone.
     assert jobs["collect"]["steps"][0]["with"]["fetch-depth"] == 0
+
+def _fake_run(frequency, *, points=5, ground=True):
+    """One measured frequency of the stage, small enough for a test."""
+    import numpy as np
+    from hornflow.physics.solvers.base import SimulationRun
+
+    return SimulationRun(
+        candidate_id="cand", architecture_id="arch", solver="bempp",
+        solver_version="0.4.2", fidelity="BEM_SIMULATION",
+        frequency_hz=np.array([float(frequency)]), drive_voltage_v=2.83,
+        spl_db=np.array([95.0]), impedance_real_ohm=np.array([10.0]),
+        impedance_imag_ohm=np.array([2.0]), excursion_rms_m=np.array([1e-4]),
+        phase_deg=np.array([3.0]), z_throat=np.array([complex(10.0, 2.0)]),
+        p_obs=np.full((1, points), complex(1.0, 0.5)),
+        mesh_sha256="m" * 64, n_elements=100, max_edge_over_lambda=0.2,
+        formulation="single layer",
+        radiation_condition=("ground, image mesh" if ground else "free-standing"),
+        observation_points=[[0.0, 0.0, 0.0]] * points, c=343.0, rho=1.2,
+        settings_hash="settings")
+
+
+class _StageDesign:
+    """The design the split jobs rebuild: plan, record and its two blocks."""
+
+    def __init__(self):
+        self.state = type("State", (), {"validation": {}})()
+
+    def three_d_plan(self, frequencies):
+        return {"field": {}, "event": {}, "points": []}, list(frequencies)
+
+    def three_d_record(self, cases, plan):
+        ground = cases["ground"]
+        self.state.validation["field"] = {"available": True, "label": "field"}
+        self.state.validation["event"] = {"available": True, "label": "event"}
+        return {"status": "passed", "band_points": int(len(ground.frequency_hz)),
+                "state": "BEM_UNVALIDATED", "badge": "3-D BEM, not validated",
+                "cases": {name: {} for name in cases},
+                "comparison": {"band_hz": [50.0, 200.0]}}
+
+
+def _stage_solve():
+    def solve(design, plan, frequency):
+        return ({"ground": _fake_run(frequency, ground=True),
+                 "free": _fake_run(frequency, ground=False)}, None)
+    return solve
+
+
+def test_a_stage_point_writes_the_two_cases_for_one_frequency(tmp_path):
+    """One solve job's file: both placements at its own frequency, and its design."""
+    design = _StageDesign()
+    code, payload = bem_job.stage_point(
+        "params/horn_jbl_1200b.yaml", 80.0, tmp_path, design=design,
+        solve=_stage_solve())
+    assert code == 0
+    assert payload["frequency"] == 80.0
+    assert payload["definition"] == "params/horn_jbl_1200b.yaml"
+    assert payload["ground"]["frequency_hz"] == [80.0]
+    assert payload["free"]["p_obs_shape"] == [1, 5]
+    assert payload["design_sha256"] == bem_job._file_sha256(
+        ROOT / "params" / "horn_jbl_1200b.yaml")
+    written = json.loads((tmp_path / "jbl-stage" / "80.000.json")
+                         .read_text(encoding="utf-8"))
+    assert written["ground"]["solver"] == "bempp"
+
+
+def test_a_stage_collect_merges_the_32_points_and_writes_three_d(tmp_path):
+    """Collect reconstructs the two runs in band order and writes the artifact."""
+    design = _StageDesign()
+    for frequency in bem_job.case_frequencies(bem_job.STAGE_CASE):
+        bem_job.stage_point("params/horn_jbl_1200b.yaml", frequency, tmp_path,
+                            design=design, solve=_stage_solve())
+    code, payload = bem_job.stage_collect(
+        "params/horn_jbl_1200b.yaml", tmp_path, design=design,
+        env={"GITHUB_RUN_ID": "9", "GITHUB_SHA": "abc"},
+        now="2026-12-13T10:10:00+00:00")
+    assert code == 0
+    assert payload["points"] == 32
+    assert payload["three_d"]["status"] == "passed"
+    assert payload["three_d"]["band_points"] == 32
+    assert payload["field"]["available"] is True
+    assert payload["event"]["available"] is True
+    written = json.loads((tmp_path / "three_d.json").read_text(encoding="utf-8"))
+    assert written["points"] == 32
+    assert written["design_sha256"] == bem_job._file_sha256(
+        ROOT / "params" / "horn_jbl_1200b.yaml")
+
+
+def test_a_stage_collect_refuses_a_gap_in_the_grid(tmp_path):
+    design = _StageDesign()
+    for frequency in bem_job.case_frequencies(bem_job.STAGE_CASE)[:-1]:
+        bem_job.stage_point("params/horn_jbl_1200b.yaml", frequency, tmp_path,
+                            design=design, solve=_stage_solve())
+    with pytest.raises(bem_job.Refused) as caught:
+        bem_job.stage_collect("params/horn_jbl_1200b.yaml", tmp_path, design=design)
+    assert "missing 1 of 32 points" in str(caught.value)
+
+
+def test_a_stage_collect_times_the_fan_out_from_the_plans_start(tmp_path):
+    """The duration the button prints is plan start to collect end, not a promise."""
+    design = _StageDesign()
+    plan_dir = tmp_path / "bem-plan-jbl-stage-9"
+    plan_dir.mkdir()
+    (plan_dir / "plan.json").write_text(json.dumps({
+        "case": "jbl-stage", "started_utc": "2026-12-13T10:00:00+00:00",
+        "points": 32}), encoding="utf-8")
+    for frequency in bem_job.case_frequencies(bem_job.STAGE_CASE):
+        bem_job.stage_point("params/horn_jbl_1200b.yaml", frequency, tmp_path,
+                            design=design, solve=_stage_solve())
+    _code, payload = bem_job.stage_collect(
+        "params/horn_jbl_1200b.yaml", tmp_path, design=design,
+        now="2026-12-13T10:10:00+00:00")
+    assert payload["seconds"] == 600.0
+
+
 
 
 def test_the_exact_oracles_are_their_own_cases_with_their_own_bands():

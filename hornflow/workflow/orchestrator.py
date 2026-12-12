@@ -477,6 +477,25 @@ class Pipeline:
         return "passed"
 
     # ------------------------------------------------------------------ 10
+    def prepare_design(self) -> "Pipeline":
+        """Run the stages that choose the design, and stop before the 3-D solve.
+
+        The split 3-D stage runs this in the plan, the solve and the collect job:
+        the stages are deterministic from the definition alone, so every job
+        rebuilds the same fold, the same body mesh and the same points (HORN-253).
+        """
+        from ..domain.failures import StageFailure
+
+        steps = (self.stage_input_audit, self.stage_limit_impact,
+                 self.stage_feasibility, self.stage_architecture, self.stage_ideal,
+                 self.stage_fold_topology, self.stage_fold_validation,
+                 self.stage_1d, self.stage_fold_aware)
+        for step in steps:
+            result = step()
+            if isinstance(result, StageFailure):
+                raise result
+        return self
+
     def stage_3d(self):
         from ..physics.solvers import registry
 
@@ -487,52 +506,76 @@ class Pipeline:
         requested = bool(self.limits.get("run_3d"))
         record = {"status": "skipped", "reason": "not requested",
                   "install": registry.INSTALL_HINT}
-        # The app's check asks for a short band so one CI job finishes in its
-        # budget; a run that does not ask keeps the reference 24-point grid.
-        points = int(self.limits.get("three_d_points") or 0)
+        # The app's check asks for the mouth check's 32-point grid; a run that
+        # does not ask keeps the reference 24-point band.
         frequencies = None
-        if requested and points:
-            from ..physics.solvers import bempp as _adapter
-
-            frequencies = _adapter.band_frequencies(self.params, points)
         if requested:
-            from ..physics import field_map
-            from ..physics import oracles
+            explicit = self.limits.get("three_d_frequencies")
+            points = int(self.limits.get("three_d_points") or 0)
+            if explicit:
+                frequencies = [float(f) for f in explicit]
+            elif points:
+                from ..physics.solvers import bempp as _adapter
 
-            plan = field_map.stage_points(self.params, self.chosen_fold)
+                frequencies = _adapter.band_frequencies(self.params, points)
+            plan, frequencies = self.three_d_plan(frequencies)
             cases, skipped, plan = self._solve_three_d(registry, plan, frequencies)
             if not cases:
                 record = skipped
             else:
-                ground = cases["ground"]
-                validation = oracles.record()
-                record = {"status": "passed", "solver": ground.solver,
-                          "solver_version": ground.solver_version,
-                          "fidelity": ground.fidelity,
-                          "formulation": ground.formulation,
-                          "radiation_condition": ground.radiation_condition,
-                          "drive_v": float(self.params.simulation.voltage),
-                          "distance_m": float(self.params.simulation.observation_distance),
-                          "mesh_sha256": ground.mesh_sha256,
-                          "n_elements": ground.n_elements,
-                          "max_edge_over_lambda": ground.max_edge_over_lambda,
-                          "band_points": int(len(ground.frequency_hz)),
-                          "badge": oracles.badge(),
-                          "state": validation["state"],
-                          "validation": validation,
-                          "cases": {name: self._run_summary(run)
-                                    for name, run in cases.items()},
-                          "comparison": self._ground_comparison(
-                              cases["free"], ground)}
-                self.state.validation["field"] = self._field_block(ground, plan)
-                self.state.validation["event"] = self._event_block(
-                    cases["ground"], cases["free"], plan)
+                record = self.three_d_record(cases, plan)
         self.state.validation["three_d"] = record
         self.log.log(Stage.THREE_DIMENSIONAL_VERIFICATION.value, record["status"],
                      severity="warning" if record["status"] == "skipped" else "info",
                      detail=record.get("reason") or record.get("solver", ""),
                      artifacts=[])
         return "passed" if record["status"] == "passed" else "skipped"
+
+    def three_d_plan(self, frequencies=None) -> tuple:
+        """The design's one body mesh, the field and event points, and the band."""
+        from ..physics import field_map
+
+        plan = field_map.stage_points(self.params, self.chosen_fold)
+        return plan, (None if frequencies is None
+                      else [float(f) for f in frequencies])
+
+    def solve_three_d_point(self, plan, frequency) -> tuple:
+        """Both placements at one band point: the split stage's own solve job."""
+        from ..physics.solvers import registry
+
+        cases, skipped, _plan = self._solve_three_d(registry, plan,
+                                                    [float(frequency)])
+        return cases, skipped
+
+    def three_d_record(self, cases, plan) -> dict:
+        """The 3-D record, the comparison, the field and the event from the runs."""
+        from ..physics import oracles
+
+        ground = cases["ground"]
+        validation = oracles.record()
+        record = {
+            "status": "passed", "solver": ground.solver,
+            "solver_version": ground.solver_version,
+            "fidelity": ground.fidelity,
+            "formulation": ground.formulation,
+            "radiation_condition": ground.radiation_condition,
+            "drive_v": float(self.params.simulation.voltage),
+            "distance_m": float(self.params.simulation.observation_distance),
+            "mesh_sha256": ground.mesh_sha256,
+            "n_elements": ground.n_elements,
+            "max_edge_over_lambda": ground.max_edge_over_lambda,
+            "band_points": int(len(ground.frequency_hz)),
+            "badge": oracles.badge(),
+            "state": validation["state"],
+            "validation": validation,
+            "cases": {name: self._run_summary(run)
+                      for name, run in cases.items()},
+            "comparison": self._ground_comparison(cases["free"], ground),
+        }
+        self.state.validation["field"] = self._field_block(ground, plan)
+        self.state.validation["event"] = self._event_block(
+            cases["ground"], cases["free"], plan)
+        return record
 
     def _solve_three_d(self, registry, plan, frequencies=None) -> tuple:
         """The two 3.8 cases on one body mesh: ground (the reference) and free.
