@@ -101,7 +101,7 @@ def test_the_bench_prints_its_drive_and_the_changed_sentence():
     dom = _dom(_render(_view("bench", state)), tab="bench", width=1440)
 
     assert 'data-drive="level"' in dom
-    pane = dom.split('id="pane-bench"')[1].split("</section>")[0]
+    pane = dom.split('id="pane-bench"')[1].split('id="pane-')[0]
     assert "The level curve is at 24.0 V rms, 1 m." in pane
     assert 'data-what-changed="note"' in pane
     assert "No earlier run of this brief to compare yet." in pane
@@ -116,7 +116,7 @@ def test_the_diary_prints_the_drive_beside_its_level_curve():
     dom = _dom(_render(_view("diary", state, diary_drive=drive)), tab="diary",
                width=1440)
 
-    pane = dom.split('id="pane-diary"')[1].split("</section>")[0]
+    pane = dom.split('id="pane-diary"')[1].split('id="pane-')[0]
     assert 'data-drive="level"' in pane
     assert "at 24.0 V rms, 1 m" in pane
     assert "AKABAK" not in pane

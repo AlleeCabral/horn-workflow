@@ -167,7 +167,7 @@ def test_the_diary_keeps_the_newest_answer_and_never_prints_null():
     assert "seq !== state.seq" in text
     assert "show(row.a)" in text and "String(row.a)" not in text
     assert "state.note = ''" in text
-    assert "view.diary" in text
+    assert "(view || {}).diary" in text
 
 
 def test_the_page_loads_the_scripts_after_app():

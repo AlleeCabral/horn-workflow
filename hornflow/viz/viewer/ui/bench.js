@@ -39,6 +39,33 @@
     return (typeof v === 'number') ? fmt(v, 2) : String(v);
   }
 
+  // The four cards' own headings are the model's (mockup 01, HORN-247): the
+  // distance the level was taken at and the power the cone gate reads.  The page
+  // places them and never composes a number.
+  function heading(part, fallback) {
+    var block = ((state.view || {}).bench || {})[part] || {};
+    return block.title || fallback;
+  }
+
+  function changesHeading() {
+    var label = ((state.view || {}).run || {}).label || 'the saved run';
+    return 'What changed: against ' + label;
+  }
+
+  // One card: a title in sentence case and its content, never a bare chart box
+  // (the layout check reads the card each h3 sits in).
+  function card(title, kids, attrs) {
+    var section = el('section', { class: 'card bench-card' });
+    Object.keys(attrs || {}).forEach(function (key) {
+      section.setAttribute(key, attrs[key]);
+    });
+    if (title) {
+      section.appendChild(el('h3', { class: 'card-title', text: title }));
+    }
+    (kids || []).forEach(function (kid) { if (kid) { section.appendChild(kid); } });
+    return section;
+  }
+
   function paneNode() { return document.getElementById('pane-bench'); }
 
   function benchValues(view) { return ((view || {}).bench || {}).values || {}; }
@@ -203,37 +230,38 @@
     };
   }
 
-  // The amplifier's own limit, as the run stores it: the voltage the level and the
-  // excursion gate are driven at (mockup 01, HORN-224).
-  function amplifierCard(view) {
-    var drive = ((view || {}).bench || {}).drive || {};
-    if (!drive.conditions) { return null; }
-    return el('section', { class: 'card', 'data-amplifier': 'card' }, [
-      el('h2', { class: 'card-title', text: 'Your amplifier' }),
-      el('p', { class: 'note', text: 'The output limit is ' + drive.text +
-                                      ', the drive the level and the cone gate use.' }),
-      el('p', { class: 'note muted', text: 'The level curve is ' + drive.conditions + '.' })]);
-  }
-
-  // What changed against the previous completed run of the same brief: the same
-  // table the Diary draws, from the same builder, or one sentence when there is no
-  // earlier run to compare with (mockup 01, HORN-224).
-  function whatChangedCard(view) {
+  // The previous completed run of the same brief, as the Diary's own table: the
+  // same rows, so the two tabs cannot describe one pair of runs differently
+  // (HORN-224).  It sits inside the What changed card, under the tweak's bullets.
+  function whatChangedBody(view) {
     var change = ((view || {}).bench || {}).what_changed;
     if (!change) { return null; }
-    if (change.rows && change.rows.length && window.HornflowDiary &&
-        window.HornflowDiary.compareTable) {
-      var table = window.HornflowDiary.compareTable(change);
-      if (table) { table.setAttribute('data-what-changed', 'table'); }
-      return table;
+    if (change.rows && change.rows.length) {
+      var box = el('div', { 'data-what-changed': 'table' });
+      box.appendChild(el('div', { class: 'chart-title',
+                                  text: 'Against the previous run of this brief' }));
+      var table = el('table', { class: 'data' }, [
+        el('tr', {}, [el('th', { text: 'Metric' }),
+                      el('th', { class: 'num', text: 'This run' }),
+                      el('th', { class: 'num', text: 'Previous run' })])]);
+      change.rows.forEach(function (row) {
+        var digits = (row.digits === undefined) ? 1 : row.digits;
+        var unit = row.unit ? ' ' + row.unit : '';
+        table.appendChild(el('tr', {}, [
+          el('td', { text: row.label || row.key }),
+          el('td', { class: 'num',
+                     text: fmt(row.b, digits) + unit }),
+          el('td', { class: 'num',
+                     text: fmt(row.a, digits) + unit })]));
+      });
+      box.appendChild(table);
+      return box;
     }
-    return el('section', { class: 'card', 'data-what-changed': 'note' }, [
-      el('h2', { class: 'card-title', text: 'What changed' }),
-      el('p', { class: 'note muted', text: change.note || '' })]);
+    return el('p', { class: 'muted', 'data-what-changed': 'note',
+                     text: change.note || '' });
   }
 
-  function staticPane(pane, view) {
-    while (pane.firstChild) { pane.removeChild(pane.firstChild); }
+  function staticDl(view) {
     var values = benchValues(view);
     var sliders = (view.bench || {}).sliders || {};
     var list = el('dl', { class: 'kv' });
@@ -256,43 +284,76 @@
       }
       list.appendChild(dd);
     });
+    return list;
+  }
+
+  // The screen's own skeleton, shared by the live and the static page (mockup 01,
+  // HORN-247): Tune on the left, then the four tiles, the level card, and the row
+  // of the cone travel and what changed cards.  Only the controls (sliders or a
+  // table) and the actions differ between the two hosts.
+  function paneSkeleton(pane, view, live, controls, actions) {
+    var bench = view.bench || {};
+    var levelBox = el('div', { class: 'chart-box', role: 'group', 'aria-label': 'Level' });
+    var travelBox = el('div', { class: 'chart-box', role: 'group',
+                                'aria-label': 'Cone travel' });
+    var changesBox = el('div', { class: 'bench-changes-body' });
+    var previous = whatChangedBody(view);
+    if (previous) { changesBox.appendChild(previous); }
+    var drive = bench.drive || {};
+    var driveLine = drive.conditions
+      ? el('p', { class: 'note muted', 'data-drive': 'level',
+                  text: 'The level curve is ' + drive.conditions + '.' })
+      : null;
     var tune = el('aside', { class: 'bench-tune', 'aria-label': 'Tune' }, [
       el('div', { class: 'bench-tune-head' }, [
         el('h2', { class: 'bench-title', text: 'Tune' }),
-        el('span', { class: 'chip optional', text: 'the run as saved' })]),
+        el('span', { class: 'chip optional',
+                     text: live ? 'live 1-D preview' : 'the run as saved' })]),
+      controls,
+      amplifierCard(view),
+      actions]);
+    var tiles = el('div', { class: 'bench-tiles' });
+    var status = el('div', { class: 'muted bench-status', id: 'bench-status' });
+    var readout = el('div', { class: 'muted bench-readout', hidden: 'hidden' });
+    var level = card(heading('level', "Level at this run's distance"),
+                     [driveLine, levelBox], { 'data-chart': 'level' });
+    var travel = card(heading('travel', 'Cone travel'), [travelBox],
+                      { 'data-chart': 'travel' });
+    var changed = card(changesHeading(), [changesBox], { 'data-chart': 'changes' });
+    var row = el('div', { class: 'bench-cards' }, [travel, changed]);
+    var main = el('div', { class: 'bench-main' }, [tiles, status, readout, level]);
+    // The 1-D preview understates the mouth-size effect: the 3-D record is
+    // what the mouth decision rests on (HORN-180).
+    main.appendChild(el('p', { class: 'muted bench-mouth-note',
+      text: 'The 1-D preview underestimates how much the mouth size changes the ' +
+            'level. The 3-D run is what the mouth decision rests on.' }));
+    main.appendChild(row);
+    var oneD = el('div', { class: 'bench-one-d' });
+    main.appendChild(oneD);
+    var measured = el('div', { class: 'bench-measured' });
+    main.appendChild(measured);
+    pane.appendChild(el('div', { class: 'bench-shell', 'data-bench': 'shell' },
+                        [tune, main]));
+    return { pane: pane, status: status, readout: readout, tiles: tiles,
+             level: levelBox, travel: travelBox, changes: changesBox,
+             oneD: oneD, measured: measured, cardsView: null };
+  }
+
+  function staticPane(pane, view) {
+    while (pane.firstChild) { pane.removeChild(pane.firstChild); }
+    var controls = el('div', { class: 'bench-controls' }, [
       el('div', { class: 'placeholder',
         text: 'Live tuning needs the local host: open this run with ' +
               'python3 -m hornflow.app and the sliders work.' }),
-      list]);
-
-    var main = el('div', { class: 'bench-main' }, [window.HornflowDom.tiles(view)]);
-    // The saved run's own curves, drawn by the same code as the live pane: the
-    // static page showed no curve at all until T1 put them back here.
-    var level = el('div', { class: 'chart-box', 'role': 'group', 'aria-label': 'Level' });
-    var travel = el('div', { class: 'chart-box', 'role': 'group',
-                             'aria-label': 'Cone travel' });
-    main.appendChild(level);
-    main.appendChild(travel);
-    // The level is at this run's own drive, and what changed is the Diary's own
-    // two-run table (mockup 01, HORN-224).
-    var drive = el('p', { class: 'note', 'data-drive': 'level',
-                          text: 'The level curve is ' +
-                                (((view || {}).bench || {}).drive || {}).conditions + '.' });
-    if ((((view || {}).bench || {}).drive || {}).conditions) { main.appendChild(drive); }
-    var changed = whatChangedCard(view);
-    if (changed) { main.appendChild(changed); }
-    var amp = amplifierCard(view);
-    if (amp) { main.appendChild(amp); }
-    var note = oneDNote(view);
-    if (note) { main.appendChild(note); }
-    var measured = measurementCard(view);
-    if (measured) { main.appendChild(measured); }
-
-    pane.appendChild(el('div', { class: 'bench' }, [tune, main]));
+      staticDl(view)]);
+    state.nodes = paneSkeleton(pane, view, false, controls, el('div'));
     state.view = view;
     state.result = null;
-    paintChart(level);
-    paintTravel(travel);
+    paintTiles(state.nodes.tiles);
+    paintChart(state.nodes.level);
+    paintTravel(state.nodes.travel);
+    paintChanges(state.nodes.changes);
+    paintCards();
   }
 
   function paintStatus(node) {
@@ -348,7 +409,6 @@
     var live = state.result && state.result.curves;
     var source = live || ghost;
     if (!source) {
-      box.appendChild(el('div', { class: 'chart-title', text: 'On-axis level (dB)' }));
       box.appendChild(el('div', { class: 'muted',
         text: 'Move a slider to see the preview curve.' }));
       return;
@@ -369,7 +429,6 @@
                     tone: 'measured' });
     }
     var band = source.band_hz;
-    box.appendChild(el('div', { class: 'chart-title', text: 'On-axis level (dB)' }));
     if (window.HornflowCharts) {
       var chart = window.HornflowCharts.line(box, {
         x: source.f_hz, xLog: true,
@@ -402,8 +461,6 @@
     var ghost = (state.view || {}).curves;
     var live = state.result && state.result.curves;
     var source = live || ghost;
-    box.appendChild(el('div', { class: 'chart-title',
-                                text: 'Cone travel (one-way peak, mm)' }));
     if (!source) {
       box.appendChild(el('div', { class: 'muted', text: 'No travel curve in this run.' }));
       return;
@@ -433,32 +490,32 @@
   }
 
   // What this tweak changed, in the sliders' own words: the labels and the run's
-  // values come from the model, the comparison is formatting.
+  // values come from the model, the comparison is formatting.  The previous run's
+  // own table stays under the bullets (HORN-224, HORN-247).
   function paintChanges(node) {
     while (node.firstChild) { node.removeChild(node.firstChild); }
     var view = state.view || {};
-    var run = view.run || {};
-    node.appendChild(el('div', { class: 'chart-title',
-      text: 'What changed against ' + (run.label || 'the run as saved') }));
     var applied = (state.result && state.result.overrides) || {};
     var keys = Object.keys(applied).sort();
     if (!keys.length) {
-      node.appendChild(el('div', { class: 'muted',
+      node.appendChild(el('p', { class: 'muted',
         text: state.result ? 'Nothing: every slider is where the run left it.'
-                           : 'No preview yet.' }));
-      return;
+                           : 'No preview yet: move a slider to see what it changes.' }));
+    } else {
+      var sliders = (view.bench || {}).sliders || {};
+      var values = benchValues(view);
+      var list = el('ul', { class: 'bench-changes-list' });
+      keys.forEach(function (key) {
+        var spec = sliders[key] || {};
+        var unit = spec.unit ? ' ' + spec.unit : '';
+        list.appendChild(el('li', { text: (spec.label || key) + ': ' +
+                                          show(values[key]) + unit + ' -> ' +
+                                          show(applied[key]) + unit }));
+      });
+      node.appendChild(list);
     }
-    var sliders = (view.bench || {}).sliders || {};
-    var values = benchValues(view);
-    var list = el('ul', { class: 'bench-changes-list' });
-    keys.forEach(function (key) {
-      var spec = sliders[key] || {};
-      var unit = spec.unit ? ' ' + spec.unit : '';
-      list.appendChild(el('li', { text: (spec.label || key) + ': ' +
-                                        show(values[key]) + unit + ' -> ' +
-                                        show(applied[key]) + unit }));
-    });
-    node.appendChild(list);
+    var previous = whatChangedBody(view);
+    if (previous) { node.appendChild(previous); }
   }
 
   function paintTiles(node) {
@@ -610,30 +667,49 @@
   }
 
   // The amplifier and the high-pass the run was solved with: the model's values,
-  // printed beside the sliders they belong to (mockup 01-bench).
+  // printed beside the sliders they belong to (mockup 01, HORN-247).  The sliders
+  // still edit the same numbers; this block is the aside's readout of them, with
+  // the mark that says the high-pass is the gate's recommendation.
   function amplifierCard(view) {
-    var sliders = ((view || {}).bench || {}).sliders || {};
+    var bench = view.bench || {};
     var values = benchValues(view);
-    var head = el('div', { class: 'bench-tune-head' }, [
-      el('h3', { class: 'bench-subtitle', text: 'Your amplifier' })]);
-    var list = el('div', { class: 'bench-amplifier', 'data-amplifier': 'values' }, []);
-    function line(key) {
-      var spec = sliders[key] || {};
-      // A value that has a slider is edited there, not printed again here: the
-      // amplifier card repeated the amplifier slider (T16).
-      if (!spec.label || spec.kind) { return; }
-      var value = values[key];
-      list.appendChild(el('div', { class: 'bench-amp-row', 'data-amp': key }, [
-        el('span', { text: spec.label }),
-        el('span', { class: 'bench-amp-value',
-                     text: show(value) + (spec.unit ? ' ' + spec.unit : '') })]));
+    var recommended = bench.recommended || [];
+    var power = (bench.travel || {}).power_w;
+    var volts = values['simulation.amp_max_vrms'];
+    var fc = values['simulation.highpass.fc_hz'];
+    var order = values['simulation.highpass.order'];
+    function part(number, unit, digits) {
+      return (number === null || number === undefined)
+        ? 'not set' : fmt(number, digits) + ' ' + unit;
     }
-    line('simulation.amp_max_vrms');
-    line('simulation.highpass.fc_hz');
-    line('simulation.highpass.order');
-    if (!list.firstChild) { return null; }
-    var box = el('div', { class: 'bench-amp' }, [head, list]);
-    return box;
+    var list = el('div', { class: 'bench-amplifier', 'data-amplifier': 'values' });
+    var rows = 0;
+    if (power !== null && power !== undefined || volts !== null && volts !== undefined) {
+      list.appendChild(el('div', { class: 'bench-amp-row' }, [
+        el('span', { text: 'Full power' }),
+        el('span', { class: 'bench-amp-value', 'data-amp': 'power',
+                     text: (power === null || power === undefined
+                            ? '' : fmt(power, 0) + ' W, ') +
+                           part(volts, 'V rms', 1) })]));
+      rows += 1;
+    }
+    if (fc !== null && fc !== undefined || order !== null && order !== undefined) {
+      var corner = el('div', { class: 'bench-amp-row' }, [
+        el('span', { text: (recommended.indexOf('simulation.highpass.fc_hz') !== -1
+                            ? 'Recommended DSP high-pass' : 'DSP high-pass') }),
+        el('span', { class: 'bench-amp-value', 'data-amp': 'highpass',
+                     text: part(fc, 'Hz', 0) +
+                           (order === null || order === undefined
+                            ? '' : ' · ' + String(order) + 'th order') })]);
+      if (recommended.indexOf('simulation.highpass.fc_hz') !== -1) {
+        corner.setAttribute('data-recommended', 'highpass');
+      }
+      list.appendChild(corner);
+      rows += 1;
+    }
+    if (!rows) { return null; }
+    return el('div', { class: 'bench-amp' }, [
+      el('h3', { class: 'bench-subtitle', text: 'Your amplifier' }), list]);
   }
 
   // The measured card, the import form and the 1-D note belong to the view, not
@@ -668,7 +744,6 @@
   function buildLive(pane, view) {
     while (pane.firstChild) { pane.removeChild(pane.firstChild); }
     var bench = view.bench || {};
-    var box = el('div', { class: 'bench' }, []);
     var controls = el('div', { class: 'bench-controls' });
     var rows = {};
     // A slider whose value the run does not carry is still a control: it says
@@ -677,9 +752,10 @@
       rows[key] = row(key, bench.sliders[key]);
       controls.appendChild(rows[key].node);
     });
-    var resetBtn = el('button', { class: 'btn', type: 'button', text: 'Reset' });
+    var resetBtn = el('button', { class: 'btn btn-secondary', type: 'button',
+                                  text: 'Reset' });
     resetBtn.addEventListener('click', function () { reset(); });
-    var save = el('button', { class: 'btn', type: 'button',
+    var save = el('button', { class: 'btn btn-primary bench-save', type: 'button',
                               text: 'Save as new run' });
     if (bench.can_save_variant) {
       save.addEventListener('click', function () {
@@ -702,85 +778,23 @@
         'Saving a variant as a new run arrives next (HORN-56).');
     }
     // Two columns, as the mockup: the Tune panel on the left, and on the right the
-    // tiles, the level chart, the cone travel and what this tweak changed.  Every
-    // number is the model's; this file only places them.
-    save.className = 'btn-primary bench-save';
-    resetBtn.className = 'btn-secondary';
+    // tiles, the level chart, then the cone travel and what this tweak changed.
+    // Every number is the model's; this file only places them.
     var dialog = importDialog(view);
     var actions = [save, resetBtn];
     if (dialog) {
-      var add = el('button', { class: 'btn-secondary', type: 'button',
+      var add = el('button', { class: 'btn btn-secondary', type: 'button',
                                text: 'Add a measurement' });
       add.addEventListener('click', function () { dialog.showModal(); });
       actions.push(add);
     }
-    var tune = el('aside', { class: 'bench-tune', 'aria-label': 'Tune' }, [
-      el('div', { class: 'bench-tune-head' }, [
-        el('h2', { class: 'bench-title', text: 'Tune' }),
-        el('span', { class: 'chip optional', text: 'live 1-D preview' })
-      ]),
-      controls,
-      amplifierCard(view),
-      el('div', { class: 'bench-actions' }, actions),
-      dialog
-    ]);
-
-    var status = el('div', { class: 'muted bench-status', id: 'bench-status' });
-    var readout = el('div', { class: 'muted bench-readout', hidden: 'hidden' });
-    var level = el('div', { class: 'chart-box', 'role': 'group',
-                           'aria-label': 'Level' });
-    var travel = el('div', { class: 'chart-box', 'role': 'group',
-                            'aria-label': 'Cone travel' });
-    var changes = el('div', { class: 'chart-box bench-changes',
-                              'role': 'group', 'aria-label': 'What changed' });
-    var measured = el('div', { class: 'bench-measured' });
-    var oneD = el('div', { class: 'bench-one-d' });
-    var main = el('div', { class: 'bench-main' }, []);
-    var tiles = el('div', { class: 'bench-tiles' });
-    main.appendChild(tiles);
-    main.appendChild(status);
-    main.appendChild(readout);
-    // The 1-D preview understates the mouth-size effect: the 3-D record is
-    // what the mouth decision rests on (HORN-180).
-    main.appendChild(el('p', { class: 'muted bench-mouth-note',
-      text: 'The 1-D preview underestimates how much the mouth size changes the ' +
-            'level. The 3-D run is what the mouth decision rests on.' }));
-    main.appendChild(level);
-    main.appendChild(oneD);
-    main.appendChild(travel);
-    main.appendChild(changes);
-    main.appendChild(measured);
-
-    box.appendChild(tune);
-    box.appendChild(main);
-    pane.appendChild(box);
-    state.nodes = { pane: pane, rows: rows, status: status, readout: readout,
-                    tiles: tiles, level: level, travel: travel,
-                    changes: changes, measured: measured,
-                    oneD: oneD, cardsView: null };
+    var buttons = el('div', { class: 'bench-actions' }, actions);
+    if (dialog) { buttons.appendChild(dialog); }
+    state.nodes = paneSkeleton(pane, view, true, controls, buttons);
+    state.nodes.rows = rows;
+    paint();
     // The mockup's bench opens with a curve on it, so one preview runs on load.
     if (!Object.keys(state.overrides).length) { schedule(); }
-  }
-
-  // The live pane's own copy of the two facts the static pane draws: the drive the
-  // level is at, and what changed since the last run (HORN-224).
-  function ensureRunFacts(pane, view) {
-    var old = pane.querySelector('[data-bench-facts]');
-    if (old && old.parentNode) { old.parentNode.removeChild(old); }
-    var bench = ((view || {}).tables || {}).bench || (view || {}).bench || {};
-    var kids = [];
-    if ((bench.drive || {}).conditions) {
-      kids.push(el('p', { class: 'note', 'data-drive': 'level',
-                          text: 'The level curve is ' + bench.drive.conditions + '.' }));
-    }
-    var changed = whatChangedCard({ bench: bench });
-    if (changed) { kids.push(changed); }
-    var amp = amplifierCard({ bench: bench });
-    if (amp) { kids.push(amp); }
-    if (!kids.length) { return; }
-    // At the end of the pane, never inside its chart row: a third item there
-    // squeezes the level chart's own width (HORN-224).
-    pane.appendChild(el('div', { 'data-bench-facts': 'true' }, kids));
   }
 
   function render(pane, view) {
@@ -795,7 +809,6 @@
     }
     if (!state.nodes || state.nodes.pane !== pane) { buildLive(pane, v); }
     paint();
-    ensureRunFacts(pane, v);
   }
 
   window.HornflowBench = { render: render, set: set, reset: reset, state: state };

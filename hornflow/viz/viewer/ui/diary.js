@@ -96,22 +96,9 @@
     return line;
   }
 
-  function currentCard(current) {
-    if (!current || !current.run_id) { return null; }
-    return el('div', { class: 'diary-card' }, [
-      el('div', { class: 'chart-title', text: 'Current design' }),
-      el('div', { text: current.label || current.run_id }),
-      el('div', { class: 'muted',
-                  text: 'open question: ' + (current.open_question || 'none') }),
-      el('div', { class: 'muted', text: 'next: ' + (current.next_step || 'n/a') })
-    ]);
-  }
-
   function diffTable(diff) {
     if (!diff) { return null; }
-    var box = el('div', { class: 'table-box' }, [
-      el('div', { class: 'chart-title', text: 'What differs' })
-    ]);
+    var box = el('div', { class: 'table-box' });
     if (!diff.rows) {
       box.appendChild(el('div', { class: 'muted', text: diff.reason || 'no snapshot' }));
       return box;
@@ -121,8 +108,8 @@
         text: 'The two runs have identical inputs.' }));
       return box;
     }
-    var table = el('table', { class: 'tbl' }, [
-      el('tr', {}, [el('th', { text: 'input' }), el('th', { text: 'A' }),
+    var table = el('table', { class: 'data' }, [
+      el('tr', {}, [el('th', { text: 'Input' }), el('th', { text: 'A' }),
                     el('th', { text: 'B' })])
     ]);
     diff.rows.forEach(function (row) {
@@ -136,11 +123,39 @@
     return box;
   }
 
+  // The previous run's input diff, as mockup 04 draws it: what changed, with the
+  // two runs' labels over their own columns.  The rows and the labels are the
+  // model's (views/diary.py, HORN-247).
+  function previousDiff(change) {
+    if (!change) { return null; }
+    if (!change.rows) {
+      return el('p', { class: 'muted', text: change.reason || 'no snapshot' });
+    }
+    if (!change.rows.length) {
+      return el('p', { class: 'muted', text: 'The two runs have identical inputs.' });
+    }
+    var table = el('table', { class: 'data' }, [
+      el('tr', {}, [el('th', { text: 'Input' }),
+                    el('th', { text: change.label_a || 'before' }),
+                    el('th', { text: change.label_b || 'this run' })])]);
+    change.rows.forEach(function (row) {
+      table.appendChild(el('tr', {}, [
+        el('td', { text: row.label || row.key }),
+        el('td', { text: show(row.a) }),
+        el('td', { text: show(row.b) })]));
+    });
+    return table;
+  }
+
   function overlayChart(overlay) {
-    var box = el('div', { class: 'charts' }, [
-      el('div', { class: 'chart-title', text: (overlay && overlay.title) || 'Level' }),
-      driveLine(state.view || {})
-    ]);
+    var box = el('div', { class: 'charts' });
+    if (overlay && overlay.title) {
+      box.appendChild(el('div', { class: 'muted', 'data-drive': 'level',
+                                  text: overlay.title + '.' }));
+    } else {
+      var drive = driveLine(state.view || {});
+      if (drive) { box.appendChild(drive); }
+    }
     if (overlay && overlay.refused) {
       box.appendChild(el('div', { class: 'muted diary-refusal',
                                   text: overlay.refused }));
@@ -200,7 +215,7 @@
   function noteBox(view) {
     var runId = (view.run || {}).run_id;
     var box = el('div', { class: 'diary-note' }, [
-      el('div', { class: 'chart-title', text: 'Add a note' })
+      el('label', { class: 'sub muted', text: 'Your note, kept with the run' })
     ]);
     var area = el('textarea', { class: 'diary-text', rows: '3',
       placeholder: 'What did you try, and what did it show?' });
@@ -209,7 +224,11 @@
     var save = el('button', { class: 'btn primary', type: 'button', text: 'Save note' });
     save.addEventListener('click', function () { saveNote(view); });
     box.appendChild(area);
-    box.appendChild(el('div', { class: 'diary-actions' }, [save]));
+    box.appendChild(el('div', { class: 'diary-actions' }, [
+      save,
+      el('span', { class: 'sub muted',
+                   text: 'Inputs of every run are kept with it, so any run can ' +
+                         'be rerun exactly.' })]));
     if (!runId) {
       save.setAttribute('disabled', 'disabled');
       save.setAttribute('title', 'A note belongs to a run; open one first.');
@@ -422,38 +441,145 @@
   function staticPane(view) {
     // A file:// page has no host to list the other runs, but the model still
     // knows the one it was written for: show it, and say what needs the host.
-    // Same two columns as the live page, so the layout is the mockup's either way.
-    var diary = view.diary || {};
-    var box = el('div', { class: 'diary' }, []);
-    var side = el('div', { class: 'diary-side', 'aria-label': 'Timeline' }, []);
-    var main = el('div', { class: 'diary-main', 'aria-label': 'Comparison' }, [
-      el('div', { class: 'placeholder',
-        text: 'Comparing runs and adding a note need the local host: open this '
-              + 'run with python3 -m hornflow.app.' })
-    ]);
-    var top = diaryTop(view);
-    var card = top ? null : currentCard(diary.current);
-    if (card) { side.appendChild(card); }
-    side.appendChild(el('div', { class: 'chart-title', text: 'Timeline' }));
-    var list = el('div', { class: 'diary-list' });
-    (diary.timeline || []).forEach(function (row) {
-      list.appendChild(timelineRow(row, false));
-    });
-    if (!(diary.timeline || []).length) {
-      list.appendChild(el('div', { class: 'muted',
-        text: 'This page carries no run of its own.' }));
-    }
-    side.appendChild(list);
-    box.appendChild(side);
+    // Same two columns and cards as the live page (mockup 04, HORN-247).
+    var shell = el('div', { class: 'diary-shell', 'data-diary': 'shell' });
+    shell.appendChild(timelineSide(view));
+    var main = el('div', { class: 'diary-main' });
+    var top = topCard(view);
     if (top) { main.appendChild(top); }
-    // The level curve's own conditions, the same words the Bench prints (HORN-224).
-    var drive = driveLine(view);
-    if (drive) { main.appendChild(drive); }
+    main.appendChild(el('p', { class: 'placeholder',
+      text: 'Comparing runs and adding a note need the local host: open this '
+            + 'run with python3 -m hornflow.app.' }));
+    main.appendChild(whatChangedCard(view));
+    main.appendChild(overlayCard(view));
+    main.appendChild(sectionCard('Why this run was chosen', [
+      el('p', { class: 'muted',
+                text: 'The note belongs to the run and needs the local host.' })]));
     main.appendChild(architectureCard(view));
     main.appendChild(sensitivityCard(view));
-    box.appendChild(main);
-    return box;
+    shell.appendChild(main);
+    return shell;
   }
+
+  // One card: a title in sentence case and its content (the layout check reads the
+  // card each h3 sits in, mockup 04).
+  function sectionCard(title, kids, attrs) {
+    var section = el('section', { class: 'card diary-card' });
+    Object.keys(attrs || {}).forEach(function (key) {
+      section.setAttribute(key, attrs[key]);
+    });
+    if (title) {
+      section.appendChild(el('h3', { class: 'card-title', text: title }));
+    }
+    (kids || []).forEach(function (kid) { if (kid) { section.appendChild(kid); } });
+    return section;
+  }
+
+  function timelineSide(view) {
+    var side = el('aside', { class: 'diary-side', 'aria-label': 'Timeline' });
+    side.appendChild(el('h2', { class: 'card-title', text: 'Timeline' }));
+    var list = el('div', { class: 'diary-list' });
+    // The host's list when it has arrived; until then the view's own run, so the
+    // screen never says it carries no run while the run is on it (HORN-249).
+    var loaded = (state.data && (state.data.timeline || []).length)
+      ? state.data.timeline : null;
+    var rows = loaded || ((view || {}).diary || {}).timeline || [];
+    rows.forEach(function (row) {
+      list.appendChild(timelineRow(row, (view || {}).host === 'local'));
+    });
+    if (!rows.length) {
+      list.appendChild(el('div', { class: 'muted', text: 'This page carries no run of its own.' }));
+    }
+    side.appendChild(list);
+    return side;
+  }
+
+  // The three lines the mockup puts on top, in their own card: the design, the
+  // open question and the next step, all worded by the model (T5, HORN-186).
+  function topCard(view) {
+    var top = ((view || {}).diary || {}).top;
+    if (!top) { return null; }
+    var box = el('div', { class: 'diary-top', 'data-diary': 'top' }, []);
+    [["Current design", top.current_design],
+     ["Open question", top.open_question],
+     ["Next step", top.next_step]].forEach(function (row) {
+      box.appendChild(el('div', { class: 'diary-top-item' }, [
+        el('span', { class: 'sub muted', text: row[0] }),
+        el('span', { class: 'diary-top-value', text: row[1] })]));
+    });
+    return el('section', { class: 'card diary-stand' }, [box]);
+  }
+
+  function whatChangedCard(view) {
+    var previous = ((view || {}).diary || {}).what_changed;
+    var title = (previous && previous.heading) || 'What changed';
+    var body;
+    if (state.diff) { body = diffTable(state.diff); }
+    else if (previous) { body = previousDiff(previous); }
+    else {
+      body = el('p', { class: 'muted',
+        text: 'No earlier run of this brief to compare yet.' });
+    }
+    return sectionCard(title, [body], { 'data-diary': 'changed' });
+  }
+
+  function overlayCard(view) {
+    var overlay = state.overlay || ((view || {}).diary || {}).overlay;
+    return sectionCard('Level, overlaid', [overlayChart(overlay)],
+                       { 'data-diary': 'overlay' });
+  }
+
+  function whyCard(view) {
+    return sectionCard('Why this run was chosen', [noteBox(view)],
+                       { 'data-diary': 'why' });
+  }
+
+  // Two runs picked: the one full-width comparison card mockup 08 draws, with
+  // the picks and the one control that empties them (round 3).
+  function comparisonScreen(view) {
+    var card = compareTable(state.compare);
+    if (!card) { return null; }
+    var picks = picksBar();
+    if (picks) { card.insertBefore(picks, card.children[1] || null); }
+    return el('div', { class: 'diary-compare', 'data-diary': 'compare' }, [card]);
+  }
+
+  function twoColumnScreen(view) {
+    var shell = el('div', { class: 'diary-shell', 'data-diary': 'shell' });
+    shell.appendChild(timelineSide(view));
+    var main = el('div', { class: 'diary-main' });
+    if (state.error) {
+      main.appendChild(el('div', { class: 'bench-status bad', text: state.error }));
+    }
+    var top = topCard(view);
+    if (top) { main.appendChild(top); }
+    var picks = picksBar();
+    if (picks) { main.appendChild(picks); }
+    var row = el('div', { class: 'diary-cards' },
+                 [whatChangedCard(view), overlayCard(view)]);
+    main.appendChild(row);
+    main.appendChild(whyCard(view));
+    main.appendChild(architectureCard(view));
+    main.appendChild(sensitivityCard(view));
+    shell.appendChild(main);
+    return shell;
+  }
+
+  function render(view) {
+    var host = pane();
+    if (!host) { return; }
+    if (view) { state.view = view; }
+    view = state.view || window.HornflowView || {};
+    while (host.firstChild) { host.removeChild(host.firstChild); }
+    if (view.host !== 'local') { host.appendChild(staticPane(view)); return; }
+    // Two runs picked and their comparison answered: the full-width screen of
+    // mockup 08.  A compare that has no rows (a refusal) keeps the two columns,
+    // where the diff and the overlay still say what they know (mockup 04).
+    var answered = state.a && state.b && state.compare && state.compare.rows;
+    var compare = answered ? comparisonScreen(view) : null;
+    host.appendChild(compare || twoColumnScreen(view));
+  }
+
 
   // The architecture and sensitivity tables moved here from Results (T1): they
   // describe the run on screen, so they sit under its card.  Every sentence and
@@ -535,63 +661,6 @@
 
   // The three lines the mockup puts on top: the design, the open question and the
   // next step, all worded by the model (T5, HORN-186).
-  function diaryTop(view) {
-    var top = ((view || {}).diary || {}).top;
-    if (!top) { return null; }
-    var box = el('div', { class: 'diary-top', 'data-diary': 'top' }, []);
-    [["Current design", top.current_design],
-     ["Open question", top.open_question],
-     ["Next step", top.next_step]].forEach(function (row) {
-      box.appendChild(el('div', { class: 'diary-top-item' }, [
-        el('span', { class: 'sub muted', text: row[0] }),
-        el('span', { class: 'diary-top-value', text: row[1] })]));
-    });
-    return box;
-  }
-
-  function render(view) {
-    var host = pane();
-    if (!host) { return; }
-    if (view) { state.view = view; }
-    view = state.view || window.HornflowView || {};
-    while (host.firstChild) { host.removeChild(host.firstChild); }
-    if (view.host !== 'local') { host.appendChild(staticPane(view)); return; }
-    // Two columns, as mockup 04-diary: the timeline on the left, the comparison
-    // (what changed, the overlay, the note) on the right.
-    var box = el('div', { class: 'diary' }, []);
-    var side = el('div', { class: 'diary-side', 'aria-label': 'Timeline' }, []);
-    var main = el('div', { class: 'diary-main', 'aria-label': 'Comparison' }, []);
-    if (state.error) {
-      main.appendChild(el('div', { class: 'bench-status bad', text: state.error }));
-    }
-    var data = state.data || {};
-    // The three lines on top already carry the current design, so the side card
-    // that repeated it is shown only where those lines are absent (T16).
-    var top = diaryTop(view);
-    var card = top ? null : currentCard(data.current);
-    if (card) { side.appendChild(card); }
-    side.appendChild(el('div', { class: 'chart-title', text: 'Timeline' }));
-    var list = el('div', { class: 'diary-list' });
-    (data.timeline || []).forEach(function (row) {
-      list.appendChild(timelineRow(row));
-    });
-    side.appendChild(list);
-    if (top) { main.appendChild(top); }
-    var picks = picksBar();
-    if (picks) { main.appendChild(picks); }
-    var diff = diffTable(state.diff);
-    if (diff) { main.appendChild(diff); }
-    main.appendChild(overlayChart(state.overlay));
-    var compare = compareTable(state.compare);
-    if (compare) { main.appendChild(compare); }
-    main.appendChild(noteBox(view));
-    main.appendChild(architectureCard(view));
-    main.appendChild(sensitivityCard(view));
-    box.appendChild(side);
-    box.appendChild(main);
-    host.appendChild(box);
-  }
-
   window.HornflowDiary = { render: render, load: load, pick: pick,
                            saveNote: saveNote, clear: clearPicks, state: state,
                            // the two-run table: the Bench draws the same rows

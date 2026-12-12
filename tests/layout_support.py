@@ -48,8 +48,10 @@ _CURRENT = contextvars.ContextVar("hornflow_layout_module", default=None)
 
 # Every visible heading, its key, and the box of the card around it.  The card is the
 # nearest ancestor with a border of its own, or a background its parent does not share.
+# ``root`` narrows the read to one element of a mockup (a page's ``main``, so its
+# builder notes are not cards of the screen).
 _SCRIPT = r"""
-([width]) => {
+([width, rootSelector]) => {
   const out = [];
   const transparent = (value) => !value || value === 'rgba(0, 0, 0, 0)'
                                    || value === 'transparent';
@@ -71,7 +73,10 @@ _SCRIPT = r"""
   }
   // The screen is the tab that is showing: a strip above the tabs (the app's own
   // summary line) is not a card of the screen being compared (HORN-221).
-  const scope = document.querySelector('.pane:not(.inactive)') || document.body;
+  const scope = rootSelector ? document.querySelector(rootSelector)
+                             : (document.querySelector('.pane:not(.inactive)')
+                                || document.body);
+  if (!scope) { return out; }
   Array.prototype.forEach.call(scope.querySelectorAll('h2, h3'), function (head) {
     const own = head.getBoundingClientRect();
     if (own.width <= 0 || own.height <= 0) { return; }
@@ -160,12 +165,18 @@ def page_url(path, tab: str | None = None) -> str:
 
 
 def outline(url: str, width: int, height: int = 900, *, view=None,
-            wait_for: str | None = None, settle_ms: int = SETTLE_MS) -> list:
+            wait_for: str | None = None, settle_ms: int = SETTLE_MS,
+            root: str | None = None, after: str | None = None) -> list:
     """Every visible ``h2`` and ``h3`` and the box of the card it sits in.
 
     ``view`` is applied the way the rendered-DOM tests apply one: as
     ``window.HORNFLOW_VIEW`` plus the small shim ``app.js`` reads it through, so the
     page draws the test's own run and not the fixture's.
+
+    ``root`` reads only that element (a mockup's ``main``).  ``after`` runs once the
+    page has settled, for a screen a reader has to act on first (two runs picked);
+    ``wait_for`` is then retried, because the action's own render is the next frame's
+    work.
     """
     from dom_support import _APPLY
 
@@ -179,21 +190,28 @@ def outline(url: str, width: int, height: int = 900, *, view=None,
             context.add_init_script(_APPLY)
         page = context.new_page()
         page.goto(url, wait_until="domcontentloaded", timeout=60000)
-        if wait_for:
+        if wait_for and after is None:
             with contextlib.suppress(Exception):     # the read says what it saw
                 page.wait_for_function(wait_for, timeout=15000)
         page.wait_for_timeout(settle_ms)
-        rows = page.evaluate(_SCRIPT, [int(width)])
+        if after:
+            page.evaluate(after)
+            page.wait_for_timeout(250)
+            if wait_for:
+                with contextlib.suppress(Exception):
+                    page.wait_for_function(wait_for, timeout=15000)
+        rows = page.evaluate(_SCRIPT, [int(width), root])
     finally:
         context.close()
     return [Box(row["key"], float(row["x"]), float(row["y"]), float(row["w"]),
                 float(row["h"])) for row in rows]
 
 
-def mockup_outline(name: str, width: int, height: int = 900) -> list:
+def mockup_outline(name: str, width: int, height: int = 900, *,
+                   root: str | None = None) -> list:
     """A mockup under ``docs/ui/mockups/`` read at ``width``."""
-    root = Path(__file__).resolve().parents[1] / "docs" / "ui" / "mockups"
-    return outline(page_url(root / name), width, height)
+    root_path = Path(__file__).resolve().parents[1] / "docs" / "ui" / "mockups"
+    return outline(page_url(root_path / name), width, height, root=root)
 
 
 

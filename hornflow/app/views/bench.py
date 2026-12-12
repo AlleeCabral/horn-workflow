@@ -29,14 +29,43 @@ def bench_view(state, run_dir, first_run: bool) -> dict:
     recommended = [key for key in _HIGH_PASS_KEYS
                    if bench_values.get(key) is None and key in gate]
     bench_values.update({key: gate[key] for key in recommended})
+    drive = drive_conditions(state)
+    power_w = _power_w(state)
     return {"sliders": _SLIDERS,
             "values": bench_values,
             "recommended": recommended,
-            "drive": drive_conditions(state),
+            "drive": drive,
+            # The two chart cards' own headings: the distance the level was taken
+            # at, and the power the cone gate reads (mockup 01, HORN-247).  A run
+            # that stores no power says so in words and prints no watt figure.
+            "level": {"title": "Level at " + _metres(drive.get("distance_m")),
+                      "conditions": drive["conditions"]},
+            "travel": {"title": ("Cone travel at %g W" % power_w
+                                 if power_w is not None else "Cone travel"),
+                       "power_w": power_w,
+                       "conditions": drive["conditions"]},
             "what_changed": what_changed(state, run_dir),
             # POST /api/variant exists from Task 7 (HORN-56) on, so the page can
             # offer saving a variant as a new run (HORN-55, HORN-56).
             "can_save_variant": True}
+
+
+def _metres(distance) -> str:
+    """A distance as the heading reads it: ``1 m``, ``2.5 m``, or ``this run's distance``."""
+    if distance is None:
+        return "this run's distance"
+    return "%g m" % float(distance)
+
+
+def _power_w(state) -> float | None:
+    """The power the cone gate is run at, as the run stored it [W], or None."""
+    from .common import _as_dict
+
+    s = state if isinstance(state, dict) else _as_dict(state)
+    analysis = ((s.get("validation") or {}).get("excursion") or {})
+    power = analysis.get("power_w")
+    return None if power is None else float(power)
+
 
 
 def what_changed(state, run_dir, previous=None) -> dict:
@@ -53,7 +82,8 @@ def what_changed(state, run_dir, previous=None) -> dict:
     if previous is None:
         previous = previous_run(state, run_dir)
     early = {"rows": [], "reason": None,
-             "note": "No earlier run of this brief to compare yet."}
+             "note": "No earlier run of this brief to compare yet.",
+             "label": None, "heading": "What changed"}
     if previous is None:
         return early
     prev_state, label = previous
@@ -62,7 +92,8 @@ def what_changed(state, run_dir, previous=None) -> dict:
     from .build import comparison
 
     return {"rows": comparison(prev_state, state), "reason": None,
-            "note": f"Against the previous run of this brief, {label}."}
+            "note": f"Against the previous run of this brief, {label}.",
+            "label": label, "heading": f"What changed: against {label}"}
 
 
 def previous_run(state, run_dir):
