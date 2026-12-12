@@ -689,13 +689,20 @@ _DIARY_PICKS_PROBE = """(function () {
   var pane = document.getElementById('pane-diary');
   var pressedA = pane.querySelector('[data-pick="a"][aria-pressed="true"]');
   var pressedB = pane.querySelector('[data-pick="b"][aria-pressed="true"]');
+  var chipA = pane.querySelector('[data-picked="A"]');
+  var chipB = pane.querySelector('[data-picked="B"]');
+  var table = pane.querySelector('[data-compare="designs"]');
   var note = pane.querySelector('[data-compare="mouth-note"]');
   var clear = pane.querySelector('[data-clear="picks"]');
   var rows = pane.querySelectorAll('[data-compare="designs"] tr[data-metric]');
   var keys = Array.prototype.map.call(rows, function (row) {
     return row.getAttribute('data-metric'); });
-  return { a: pressedA ? pressedA.textContent : '',
-           b: pressedB ? pressedB.textContent : '',
+  // On the comparison screen the timeline is gone, so the picks bar is the
+  // record of what is picked; on the two-column screen the timeline says it.
+  return { a: pressedA ? pressedA.textContent
+                       : (table && chipA ? chipA.textContent : ''),
+           b: pressedB ? pressedB.textContent
+                       : (table && chipB ? chipB.textContent : ''),
            clear: !!clear,
            note: note ? note.textContent : '',
            first: keys.length ? keys[0] : null,
@@ -731,8 +738,10 @@ def test_the_two_picks_and_the_clear_button_change_the_screen(
     assert "Chosen as A" in picked_a["a"], picked_a
     assert picked_a["b"] == "", picked_a
     assert picked_a["clear"] is True
-    assert "Chosen as A" in picked_both["a"], picked_both
-    assert "Chosen as B" in picked_both["b"], picked_both
+    # The comparison screen has no timeline: the picks bar names both runs, and
+    # the row above the table carries the mouth sentence (mockup 08, HORN-247).
+    assert picked_both["a"].startswith("A:"), picked_both
+    assert picked_both["b"].startswith("B:"), picked_both
     assert "different mouths" in picked_both["note"], picked_both
     assert picked_both["first"] == "mean_3d_db", picked_both
     assert picked_both["count"] >= 4, picked_both

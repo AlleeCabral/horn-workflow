@@ -340,31 +340,39 @@ details.tb summary { cursor: pointer; color: var(--muted); }
 .no-winner { font-weight: 600; }
 .dsp-note { margin-top: 12px; }
 
-/* ---- bench tab (Phase 1 Task 6) ----------------------------------------- */
-/* ---- the bench and the diary: two columns, as mockups 01 and 04 ---------- */
-.bench, .diary {
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px;
-  padding: 4px 2px 18px; align-items: start;
-}
-@media (min-width: 1000px) {
-  .bench { grid-template-columns: 320px minmax(0, 1fr); }
-  .diary { grid-template-columns: 360px minmax(0, 1fr); }
+/* ---- the bench and the diary: two columns, as mockups 01 and 04 ----------
+ * Both mockups draw a 1440 px screen: the Bench's Tune is 340 wide and the
+ * Diary's Timeline 400 wide, flush to the left edge.  Each tab keeps that
+ * working width at every window, so a card is where the mockup puts it and a
+ * narrower window scrolls inside the tab (Build does the same, HORN-242). */
+#pane-bench, #pane-diary { padding: 0; }
+.bench-shell, .diary-shell {
+  display: flex; align-items: flex-start;
+  width: var(--shell-width); min-width: var(--shell-width);
 }
 .bench-tune {
-  border: 1px solid var(--border); border-radius: 12px; padding: 14px;
-  display: flex; flex-direction: column; gap: 12px; min-width: 0;
+  flex: 0 0 340px; width: 340px; box-sizing: border-box;
+  background: var(--panel-2); border-right: 1px solid var(--border);
+  padding: 24px; display: flex; flex-direction: column; gap: 18px; min-width: 0;
 }
+.bench-main {
+  flex: 1 1 auto; min-width: 0; padding: 24px 28px;
+  display: flex; flex-direction: column; gap: 18px;
+}
+.bench-main .tiles {
+  display: grid; gap: 14px; grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.bench-main .tile {
+  border-radius: var(--radius-card); padding: 14px 16px;
+}
+.bench-cards { display: grid; gap: 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.bench-card { min-width: 0; }
 .bench-tune-head { display: flex; align-items: center; justify-content: space-between;
                    gap: 8px; flex-wrap: wrap; }
 .bench-title { margin: 0; font-family: "Space Grotesk", "Inter", sans-serif;
-               font-size: 16px; }
+               font-size: 18px; }
 .bench-main, .diary-side, .diary-main {
   min-width: 0; display: flex; flex-direction: column; gap: 12px;
-}
-.bench-main .tiles { display: grid; gap: 10px;
-                     grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (min-width: 1400px) {
-  .bench-main .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted);
                 font-size: 12px; }
@@ -410,14 +418,30 @@ details.tb summary { cursor: pointer; color: var(--muted); }
 .bench-status.bad { color: var(--bad); }
 .badge.stale { background: var(--bad-soft); color: var(--bad-text); }
 
-/* ---- diary tab (Phase 1 Task 8) ----------------------------------------- */
-.diary-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px;
-              margin-bottom: 12px; background: var(--panel); }
-.diary-list { display: grid; gap: 8px; margin: 6px 0 14px; }
+/* ---- diary tab (Phase 1 Task 8, mockup 04/08 from HORN-247) --------------- */
+.diary-side {
+  flex: 0 0 400px; width: 400px; box-sizing: border-box;
+  background: var(--panel-2); border-right: 1px solid var(--border);
+  padding: 22px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+}
+.diary-main {
+  flex: 1 1 auto; min-width: 0; padding: 22px 26px;
+  display: flex; flex-direction: column; gap: 16px;
+}
+.diary-stand { padding: 16px 18px; }
+.diary-cards { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.diary-card { min-width: 0; }
+/* The two-run screen: one full-width card, as mockup 08 draws it. */
+.diary-compare {
+  width: var(--shell-width); min-width: var(--shell-width);
+  padding: 18px 22px;
+}
+.diary-list { display: grid; gap: 8px; margin: 6px 0 0; }
 .diary-row { border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
 .diary-head { margin-bottom: 2px; }
 .diary-badges { margin: 4px 0; display: flex; gap: 6px; flex-wrap: wrap; }
-.diary-actions { margin-top: 6px; }
+.diary-actions { margin-top: 6px; display: flex; gap: 10px; align-items: center;
+                 flex-wrap: wrap; }
 .diary-text { width: 100%; box-sizing: border-box; background: var(--bg);
               color: var(--text); border: 1px solid var(--border); border-radius: 6px;
               padding: 6px; font: inherit; }
@@ -829,9 +853,10 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 /* A copy fallback's textarea: focusable by the copy call, never on screen. */
 .offscreen { position: fixed; top: -1000px; }
 
-/* the Diary's three lines on top: a label and its value, apart (T16) */
-.diary-top { display: grid; gap: 6px; margin-bottom: 10px; }
-.diary-top-item { display: flex; gap: 10px; align-items: baseline; }
+/* the Diary's three lines on top: three columns in their own card (mockup 04) */
+.diary-top { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+             gap: 18px; }
+.diary-top-item { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .diary-top-value { color: var(--text); }
 
 /* Build's three groups: Choose, See, Make (T16) */

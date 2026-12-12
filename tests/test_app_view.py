@@ -860,7 +860,7 @@ def test_the_bench_offers_saving_a_variant():
     bench = _built()["bench"]
     # the Bench also names its drive and what changed since the last run (HORN-224)
     assert set(bench) == {"sliders", "values", "recommended", "can_save_variant",
-                          "drive", "what_changed"}
+                          "drive", "what_changed", "level", "travel"}
     assert bench["can_save_variant"] is True
     # the trimmed fixture carries no gate analysis, so nothing is recommended
     assert bench["recommended"] == []
@@ -886,14 +886,13 @@ def test_the_static_view_carries_the_current_runs_diary_row(pipeline_run):
     assert diary["current"]["next_step"] == view["next_action"]["label"]
 
 
-def test_a_view_reads_the_run_on_screen_and_no_other(tmp_path, pipeline_run,
-                                                     monkeypatch):
+def test_a_view_reads_the_run_on_screen_and_its_predecessor(tmp_path, pipeline_run,
+                                                           monkeypatch):
     """HORN-72: every view read every run's state, then rebuilt the card.
 
-    A project with many runs paid a full state read per run on every page render,
-    and the card ran a second `build_view` even when the diary was not asked for.
-    The page now reads the run on screen, plus the newest completed run for the
-    card: two reads, not one per run plus one.
+    The page reads the run on screen, the newest completed run for the card, and
+    the predecessor the Diary compares with (mockup 04, HORN-247); what it must
+    not do is build a card per run, so the bound stays a constant.
     """
     import shutil
 
@@ -924,12 +923,12 @@ def test_a_view_reads_the_run_on_screen_and_no_other(tmp_path, pipeline_run,
 
     assert [row["run_id"] for row in view["diary"]["timeline"]] == [newest.name]
     assert view["diary"]["current"]["run_id"] == newest.name
-    # bounded, never one read per run: the run on screen, the newest for the card,
-    # and the one previous completed run of the brief the Bench compares with
-    # (HORN-224).  The diary's own card reads its run twice, so the count is five
-    # for three runs; what it must not do is grow with the folder.
-    assert len(reads) <= 5, reads
-    assert len(reads) < 2 * len(names), reads
+    # Bounded by the constant work, not by a card per run: the run on screen, the
+    # card's own read, the predecessor scan, and the predecessor's diff and
+    # overlay (HORN-224, HORN-247).  There is still one timeline row, not three.
+    assert len(reads) <= 12, reads
+    previous = view["diary"]["previous"]
+    assert previous and previous["run_id"] != newest.name and previous["label"]
 
 
 def test_a_view_without_a_run_has_no_diary_rows():
