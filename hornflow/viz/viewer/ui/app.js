@@ -206,10 +206,15 @@
     root.setAttribute('data-scroll-width', String(root.scrollWidth));
   }
 
+  // A sub-view is a pane with no tab of its own: the joint detail opens from Build's
+  // button and Build stays the selected tab while it shows (HORN-223).
+  var SUBVIEWS = { joint: 'build' };
+
   function activate(name, focus) {
     currentTab = name;
+    var shown = SUBVIEWS[name] || name;
     tabButtons.forEach(function (b) {
-      var on = b.getAttribute('data-pane') === name;
+      var on = b.getAttribute('data-pane') === shown;
       b.classList.toggle('active', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
       b.setAttribute('tabindex', on ? '0' : '-1');

@@ -139,6 +139,7 @@ def block(params, *, result=None) -> dict:
         "side": side,
         "joint_b": joint_b,
         "corner_rails": corners,
+        "joint_detail": _joint_detail(params, design, positions, result, corners),
         "mass_kg": {"plywood": round(plywood_kg, 1), "printed": round(printed_kg, 1),
                     "total": round(plywood_kg + printed_kg, 1)},
         "checks": _checks(rows, joint_b, corners, side),
@@ -149,6 +150,77 @@ def block(params, *, result=None) -> dict:
 def _kind_count(rows: list, kind: str) -> int:
     """How many parts of one kind the block carries (no frame, so that one is 0)."""
     return sum(1 for row in rows if row["kind"] == kind)
+
+
+def _joint_detail(params, design, positions, result, corners) -> dict:
+    """Joint B cut through one lap, and the seal every joint needs (drawing 14 B).
+
+    The drawing is the owner's final joint: the smaller section's tile end with the
+    stiff bar glued on it, the foam strip in the overlap, the bigger section's tile
+    lapping 40 mm over it, the caul and the strap.  The rows are `joint_report` at
+    the same joints, in order from the throat, so a reader can point at a joint in
+    the picture and find it in the table; the picture opens on the hardest joint to
+    seal (HORN-223).  The corner rails carry the latches, and their pull is the one
+    number Build prints (HORN-245).
+    """
+    from . import joints, tiles
+
+    tile_mm = tiles.MATERIALS[TILE_MATERIAL].total_mm
+    step = joints.lap_step_mm(tile_mm)
+    rows = []
+    for index, x_m in enumerate(positions, start=1):
+        mouth = index == len(positions)
+        w, h = cutlist.section_size_m(design, x_m)
+        try:
+            report = joints.joint_report(params, x_m, perimeter_m=2.0 * (w + h),
+                                         seal_depth_m=LAP_MM * 1e-3, result=result)
+        except ValueError:
+            report = None
+        sealed = report is not None and not mouth
+        if mouth:
+            smaller, bigger = "S5 tile end", "strap only, no seal"
+        elif index == 1:
+            smaller = "printed collar"
+            bigger = f"S1 tile laps {LAP_MM:.0f} mm"
+        else:
+            smaller = f"S{index} tile end"
+            bigger = f"S{index + 1} tile laps {LAP_MM:.0f} mm"
+        rows.append({
+            "label": "Mouth" if mouth else f"J{index}", "section": index,
+            "x_m": round(float(x_m), 3), "seal": not mouth,
+            "smaller": smaller, "bigger": bigger,
+            "peak_pa": None if report is None else report.peak_pa,
+            "level_db": None if report is None else report.level_db,
+            "allowed_gap_mm": report.allowed_gap_mm if sealed else None,
+            "straps": 1, "cauls": 0 if mouth else CAULS_PER_JOINT,
+            "pull_n": (None if not sealed else
+                       round(report.peak_pa * 2.0 * (w + h) * LAP_MM * 1e-3, 1)),
+            "evidence": EVIDENCE})
+    taken = [row for row in rows if row["peak_pa"] is not None and row["seal"]]
+    hardest = max(taken, key=lambda row: row["peak_pa"]) if taken else None
+    return {
+        "title": "Joint B, cut along the horn",
+        "drawing": {"lap_mm": LAP_MM, "tile_mm": tile_mm, "foam_mm": cutlist.FOAM_MM,
+                    "step_mm": round(step, 1), "stiff_mm": cutlist.STIFF_BAR_MM,
+                    "caul_mm": list(joints.CAUL_MM),
+                    "strap_mm": list(joints.STRAP_MM)},
+        "seal_rows": rows,
+        "selected": hardest["label"] if hardest is not None else rows[0]["label"],
+        "corner_rails": {"rails": corners["rails"], "latches": corners["latches"],
+                         "latch_load_n": corners["latch_load_n"],
+                         "latch_text": corners["latch_text"],
+                         "cord_mm": corners["cord_mm"],
+                         "latch_spacing_mm": corners["latch_spacing_mm"]},
+        "drive": params.simulation.gate_voltage,
+        "this_joint": {"lap_mm": LAP_MM, "foam_mm": cutlist.FOAM_MM,
+                       "step_mm": round(step, 1), "straps": 1,
+                       "cauls": CAULS_PER_JOINT},
+        "evidence": EVIDENCE,
+        "note": ("One strap round each joint pulls the caul down on the overlap; "
+                 "the foam only seals with firm wood on both sides, which the stiff "
+                 "bar keeps under the smaller tile's end. Nothing is measured yet: "
+                 "build one test lap first."),
+    }
 
 
 def _piece(rows: list, *, key, unit: str) -> dict:
