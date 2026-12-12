@@ -184,6 +184,31 @@ def fold_design_state(run_dir) -> dict:
     return state
 
 
+def pinch_sections_at(monkeypatch, station: float, factor: float,
+                      half_width: float) -> None:
+    """Squeeze the duct near one station, as a test-only hook.
+
+    ``build_fold_candidate`` used to take ``contraction=`` to do this: the hook
+    lived in production code only so a test could reach the geometry failure it
+    names, so it lives here now (plan task 0.2).  The measurement under test is
+    still the production one; only its input is pinched.
+    """
+    from hornflow.domain.geometry import rect_dims
+    from hornflow.fold import evaluate as E
+
+    original = E.sections_along
+
+    def pinched(cl, m, aspect=None):
+        s, S, sections = original(cl, m, aspect)
+        for sec, si in zip(sections, s):
+            if abs(float(si) - float(station)) <= float(half_width):
+                sec.area *= float(factor)
+                sec.width, sec.height = rect_dims(sec.area, sec.aspect)
+        return s, S, sections
+
+    monkeypatch.setattr(E, "sections_along", pinched)
+
+
 @pytest.fixture
 def pinch_sections(monkeypatch):
     """The pinch hook as a fixture; see :func:`pinch_sections_at`."""
