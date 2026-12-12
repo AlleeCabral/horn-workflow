@@ -33,7 +33,12 @@ def _metrics(params) -> dict:
         # rms is the solver convention; peak is the one that compares with Xmax
         "excursion_rms_mm": round(float(np.max(run.excursion_rms_m)) * 1e3, 4),
         "excursion_peak_mm": round(float(np.max(run.peak_excursion_m)) * 1e3, 4),
+        # The real mouth, width by height, beside the equal-area figure: the two
+        # agree for a rectangular mouth by construction, and HORN-208's test holds
+        # the stored area to them (the area the sensitivity stores is the mouth's).
         "mouth_area_cm2": round(float(design.Sm) * 1e4, 1),
+        "mouth_width_mm": round(float(design.mouth_width) * 1e3, 1),
+        "mouth_height_mm": round(float(design.mouth_height) * 1e3, 1),
         "throat_area_cm2": round(float(design.St) * 1e4, 1),
         "depth_mm": round(float(design.length) * 1e3, 1),
         "envelope_m3": round(float(design.build_volume_l()) * 1e-3, 4),
@@ -99,8 +104,19 @@ def run_sensitivity(param_path, levers=LEVERS, *, snapshot: bool = False) -> lis
                             "geometry_changed": _geometry_changed(metrics, base),
                             "no_effect": _no_effect(metrics, base)}
         rel_delta = _delta(cases["relaxed"]["metrics"], base)
+        # What the factor multiplies, and for the mouth lever the area factor the
+        # geometry actually produced: the fc factor is not an area factor, and a
+        # record that let a reader believe it was is the defect HORN-208 fixed.
+        for case in cases.values():
+            case["factor_of"] = key
+        if name == "mouth_area":
+            base_area = base.get("mouth_area_cm2")
+            for label, case in cases.items():
+                area = (case.get("metrics") or {}).get("mouth_area_cm2")
+                case["area_factor"] = (None if not base_area or area is None
+                                       else round(float(area) / float(base_area), 4))
         rec = {
-            "limit": name, "override": key, "unit": unit,
+            "limit": name, "override": key, "unit": unit, "factor_of": key,
             "stricter": cases["stricter"], "relaxed": cases["relaxed"],
             "delta_relaxed": rel_delta,
             "evidence": "ONE_DIMENSIONAL_SIMULATION",
