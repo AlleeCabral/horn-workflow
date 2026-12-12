@@ -1156,8 +1156,14 @@ _BEND_JS = """(function () {
 def test_the_viewer_offers_the_bend_editor_and_draws_the_live_checks(
         tmp_path, pipeline_run):
     _skip_without_browser()
-    action = "window.HornflowBend.render(window.HornflowView);"
-    view = _local_view(pipeline_run)
+    action = ("window.HornflowBend.render(window.HornflowView); "
+              "window.HornflowBend.ask(true);")
+    # The bend controls belong to a folded design (HORN-244): a straight horn shows
+    # none, so this test asks for the editor with the run's ranked fold as the design.
+    view = _bent_view(pipeline_run)
+    # No skeleton colours: a run that carries them opens on the 3-D picture, and
+    # this test is the side drawing and its panel.
+    (view.get("viewer") or {}).pop("colours", None)
     # The note's wording is the model's (view.acoustics); the editor prints it.
     view["acoustics"] = {"bent": True,
                          "label": "unchanged by bending (1-D model)",
@@ -1165,8 +1171,13 @@ def test_the_viewer_offers_the_bend_editor_and_draws_the_live_checks(
                          "reason": ("bend 1 is medium risk; only a 3-D check "
                                     "can say what it costs"),
                          "evidence": "ANALYTICAL_ESTIMATE"}
+    from dom_support import dump as _dump, page_url as _page_url
     html = _render_with(view, _bend_script(action), at_end=True)
-    pane = _rendered_pane(_dom(html, tab="viewer", budget=15000), "pane-viewer")
+    # The live checks arrive from the preview call, so the page is read once that
+    # call has answered (its row is on screen) rather than on a guess about timing.
+    dom = _dump(_page_url(html, "viewer"), budget=15000, page_ref=html,
+                wait_for="document.body.innerText.indexOf('Area law along path') >= 0")
+    pane = _rendered_pane(dom, "pane-viewer")
 
     assert 'class="bend-toolbar"' in pane
     bar = pane.split('class="bend-toolbar"', 1)[1].split("</div>", 1)[0]
@@ -1175,7 +1186,12 @@ def test_the_viewer_offers_the_bend_editor_and_draws_the_live_checks(
     for label in ("Orbit", "Dimensions", "Edit bends", "Start from", "Straight",
                   ">J<", ">U<", ">S<", "Position along path"):
         assert label in (pane if label == "Position along path" else bar), label
-    assert "Cutaway" not in pane
+    # The bend editor offers no Cutaway.  The Viewer's own toolbar is the one place a
+    # view control lives, and its Cutaway is drawn disabled until it is built
+    # (HORN-221).
+    start = pane.find('class="bend-toolbar"')
+    assert start >= 0, "the bend editor drew no toolbar"
+    assert "Cutaway" not in pane[start:pane.find('</div>', start)]
     assert 'id="bend-orbit"' in bar and 'aria-pressed="true"' in bar
     assert 'id="bend-dims"' in bar
     assert 'class="bend-panel"' in pane
@@ -1647,7 +1663,8 @@ def test_the_caption_over_the_drawing_is_written_with_the_picture(tmp_path,
     answer = _preview_answer(pipeline_run)
     action = "window.HornflowBend.render(window.HornflowView);"
     script = _bend_script(action, body=answer) + chr(10) + _CAPTION_PROBE
-    dom = _dom(_render_with(_local_view(pipeline_run), script, at_end=True),
+    # The caption is the fold's outside size, so this is a folded design (HORN-244).
+    dom = _dom(_render_with(_bent_view(pipeline_run), script, at_end=True),
                tab="viewer", budget=15000)
     found = re.search(r'data-caption-probe="([^"]*)"', dom)
     assert found is not None, "the caption probe did not run"

@@ -26,11 +26,29 @@
 <div id="panes">
 <section class="pane inactive" id="pane-bench" role="tabpanel" aria-labelledby="tab-bench" aria-hidden="true"></section>
 <section class="pane" id="pane-viewer" role="tabpanel" aria-labelledby="tab-viewer" aria-hidden="false">
+<div class="viewer-shell">
+<div class="viewer-toolbar" role="toolbar" aria-label="View tools">
+  <button type="button" class="btn" data-view="assembled" aria-pressed="true">Assembled</button>
+  <button type="button" class="btn" data-view="exploded" aria-pressed="false"
+          title="Spread the sections along the axis">Exploded</button>
+  <label class="toolbar-spread" data-spread="wrap">Gap
+    <input type="range" min="0" max="300" step="10" value="0"
+           data-spread="gap" aria-label="Gap between the sections, mm">
+  </label>
+  <span class="toolbar-gap"></span>
+  <button type="button" class="btn" data-camera="orbit" aria-pressed="false">Orbit</button>
+  <button type="button" class="btn" data-camera="cutaway" aria-pressed="false"
+          title="Take the near side wall away">Cutaway</button>
+  <button type="button" class="btn" data-camera="top" aria-pressed="false">Top</button>
+  <button type="button" class="btn" data-camera="side" aria-pressed="false">Side</button>
+  <span class="toolbar-hint">drag to orbit, scroll to zoom</span>
+</div>
 <div id="wrap">
   <div id="view"><div id="info"></div></div>
   <div id="panel">
     <h1>__TITLE__</h1>
     <div class="dim" id="meta"></div>
+    <div id="skeleton-panel"></div>
     <details id="layers">
       <summary>Layers</summary>
       <div id="legend"></div>
@@ -48,6 +66,7 @@
       before that block existed.
     </div>
   </div>
+</div>
 </div>
 </section>
 <section class="pane inactive" id="pane-workflow" role="tabpanel" aria-labelledby="tab-workflow" aria-hidden="true"></section>
@@ -76,6 +95,14 @@ container.appendChild(renderer.domElement);
 const scene = new THREE.Scene(); scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
 const camera = new THREE.PerspectiveCamera(45, container.clientWidth/container.clientHeight, 0.01, 1000);
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
+// The toolbar's Top and Side buttons move this camera; app.js reads it here rather
+// than holding a second one (HORN-221).
+window.HORNFLOW_CAMERA = camera;
+window.HORNFLOW_CONTROLS = controls;
+// The exploded view and the cutaway move and clip these parts, so the page
+// hands its scene and its THREE to app.js rather than a second copy (HORN-221).
+window.HORNFLOW_THREE = THREE;
+window.HORNFLOW_SCENE = scene;
 scene.add(new THREE.HemisphereLight(0xffffff, 0x333333, 1.1));
 const d1 = new THREE.DirectionalLight(0xffffff, 0.9); d1.position.set(3,5,4); scene.add(d1);
 const d2 = new THREE.DirectionalLight(0xffffff, 0.5); d2.position.set(-4,-2,-3); scene.add(d2);
@@ -88,6 +115,7 @@ function clearLegend() {
 function mountRoot(root) {
   if (sceneRoot) { scene.remove(sceneRoot); }
   sceneRoot = root;
+  window.HORNFLOW_ROOT = root;
   // The skeleton horn's parts are drawn flat, in the colour the legend names:
   // mockup 11's picture is a drawing, and a lit surface shifts every colour it
   // shows (HORN-221).  The scene's other parts keep the lit material the GLB

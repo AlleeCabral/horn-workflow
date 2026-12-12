@@ -207,7 +207,9 @@ def test_builds_joint_button_opens_the_joint_and_build_stays_the_tab():
     skip_unless_available()
     page = _render(build_view())
 
-    values, errors = _clicks(page, "build", [('[data-open="joint"]', _CLICK_PROBE)],
+    # The Viewer's aside draws its own "Open joint" button on an earlier pane, so the
+    # click names Build's (it landed after the Viewer's on main, HORN-221).
+    values, errors = _clicks(page, "build", [('#pane-build [data-open="joint"]', _CLICK_PROBE)],
                              width=1440)
 
     assert errors == [], errors

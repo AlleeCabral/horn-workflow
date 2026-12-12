@@ -1419,6 +1419,7 @@
     showStateError();
     paintDesign();
     syncScene();
+    if (window.HornflowSkeleton) { window.HornflowSkeleton.render(view); }
     if (tab) { activate(tab); }
   }
 
@@ -1482,4 +1483,274 @@
   bootLive();
 })();
 
+/* The Viewer's skeleton panel: the selected section's own numbers (mockup 06b).
+ *
+ * Every number is `view.viewer.skeleton`, built by `views/viewer.py` from the run's
+ * skeleton block; this file places it.  The panel is the aside the mockup draws: one
+ * heading for the selected section, its rows, then the toggles the scene has.
+ */
+(function () {
+  'use strict';
 
+  var el = window.HornflowDom.el;
+  var picked = null;
+
+  function num(value, digits) {
+    if (value === null || value === undefined || value !== value) { return 'n/a'; }
+    return Number(value).toFixed(digits === undefined ? 1 : digits);
+  }
+
+  function row(label, value, cls) {
+    return el('div', { class: 'row', 'data-viewer-row': label }, [
+      el('span', { text: label }),
+      el('span', { class: 'v ' + (cls || ''), text: value })]);
+  }
+
+  function jointText(joint) {
+    if (!joint || !joint.label) { return 'none'; }
+    if (joint.lap_mm === null || joint.lap_mm === undefined) {
+      return joint.label + ': ' + joint.strap + ' strap, no lap and no seal';
+    }
+    return joint.label + ': ' + num(joint.lap_mm, 0) + ' mm lap, ' + joint.strap +
+           ' strap';
+  }
+
+  function sectionOf(block) {
+    var found = (block.sections || []).filter(function (section) {
+      return section.id === picked;
+    })[0];
+    return found || block.sections[block.sections.length - 1];
+  }
+
+  function paint(box, block) {
+    while (box.firstChild) { box.removeChild(box.firstChild); }
+    var section = sectionOf(block);
+    box.appendChild(el('h2', { class: 'aside-title', 'data-selected': section.id,
+                               text: 'Selected: ' + section.label }));
+    var rows = el('div', { class: 'aside-rows', 'data-viewer': 'selected' }, [
+      row('Along the horn', num(section.x0_m, 2) + ' to ' + num(section.x1_m, 2) + ' m'),
+      row('Opening in / out',
+          num(section.opening_in_mm[0] / 1000, 2) + ' x ' +
+          num(section.opening_in_mm[1] / 1000, 2) + ' / ' +
+          num(section.opening_out_mm[0] / 1000, 2) + ' x ' +
+          num(section.opening_out_mm[1] / 1000, 2) + ' m'),
+      row('Walls', section.walls),
+      row('Joint', jointText(section.joint)),
+      row('Mass', num(section.mass_kg, 1) + ' kg'),
+      row('Lowest tile resonance',
+          section.lowest_mode_hz === null || section.lowest_mode_hz === undefined
+            ? 'printed' : num(section.lowest_mode_hz, 0) + ' Hz',
+          section.lowest_mode_hz === null || section.lowest_mode_hz === undefined ? '' : 'ok'),
+      row('Largest sag onto the braces',
+          section.sag_mm === null || section.sag_mm === undefined
+            ? 'n/a' : num(section.sag_mm, 1) + ' mm')]);
+    box.appendChild(rows);
+    // The sections, so a reader can pick one without finding it in the picture.
+    var picker = el('div', { class: 'seg section-pick', role: 'group',
+                             'aria-label': 'Section' });
+    (block.sections || []).forEach(function (item) {
+      var button = el('button', { type: 'button', 'data-section-pick': item.id,
+                                  'aria-pressed': item.id === section.id ? 'true' : 'false',
+                                  text: item.id === 'throat' ? 'Throat' : item.id });
+      button.addEventListener('click', function () {
+        picked = item.id;
+        paint(box, block);
+      });
+      picker.appendChild(button);
+    });
+    box.appendChild(picker);
+    box.appendChild(el('h3', { class: 'k', text: 'Show' }));
+    [['colours', 'Section colours'], ['straps', 'Straps and cauls']].forEach(function (pair) {
+      var input = el('input', { type: 'checkbox', 'data-viewer-toggle': pair[0] });
+      input.checked = true;
+      input.addEventListener('change', function () {
+        if (window.HornflowColours) { window.HornflowColours.apply(pair[0], input.checked); }
+      });
+      box.appendChild(el('label', { class: 'colours-toggle', 'data-toggle': pair[0] },
+                              [input, el('span', { text: pair[1] })]));
+    });
+    var summary = block.summary || {};
+    var mouth = summary.mouth_m || [0, 0];
+    box.appendChild(el('p', { class: 'note muted', 'data-viewer': 'summary', text:
+      'The whole horn: ' + num(summary.mass_kg, 1) + ' kg, ' +
+      num(summary.length_m, 2) + ' m long, ' + num(mouth[0], 2) + ' x ' +
+      num(mouth[1], 2) + ' m at the mouth, ' + (summary.tiles || 0) + ' tiles. ' +
+      'The same numbers Build shows.' }));
+    // The right column ends with the joint the selected section closes at and the
+    // scene a builder can take away (mockup 06b).
+    var joint = (sectionOf(block) || {}).joint || {};
+    var actions = el('div', { class: 'aside-actions' }, [
+      (function () {
+        var b = el('button', { class: 'btn-secondary', type: 'button',
+                               'data-open': 'joint',
+                               text: 'Open joint ' + (joint.label || '') });
+        b.addEventListener('click', function () {
+          window.HORNFLOW_JOINT_PICK = joint.label || null;
+          var names = window.HornflowTabs ? window.HornflowTabs.names() : [];
+          window.HornflowTabs.activate(names.indexOf('joint') >= 0 ? 'joint' : 'build');
+        });
+        return b;
+      }()),
+      (function () {
+        var scene = ((window.HornflowView || {}).viewer || {}).scene || 'viewer/scene.glb';
+        return el('a', { class: 'btn-primary', 'data-export': 'glb', href: '/' + scene,
+                         download: 'scene.glb', text: 'Export scene (GLB)' });
+      }())]);
+    box.appendChild(actions);
+  }
+
+  function render(view) {
+    var box = document.getElementById('skeleton-panel');
+    if (!box) { return; }
+    // A straight design carries no fold caption: the tab's numbers are the block's,
+    // the same ones Build prints (HORN-244).
+    var design = (((view || {}).design) || {});
+    if (design.kind !== 'fold') {
+      var caption = document.getElementById('info');
+      if (caption) { caption.textContent = ''; }
+    }
+    while (box.firstChild) { box.removeChild(box.firstChild); }
+    var block = (((view || {}).viewer || {}).skeleton) || null;
+    if (!block || !block.sections || !block.sections.length) {
+      box.appendChild(el('p', { class: 'note muted', 'data-viewer': 'no-skeleton', text:
+        'This run has no skeleton horn block, so there is no section to select: the ' +
+        'picture is the duct the run itself drew.' }));
+      box.appendChild(el('h3', { class: 'k', text: 'Show' }));
+      [['colours', 'Section colours'], ['straps', 'Straps and cauls']].forEach(
+        function (pair) {
+          var input = el('input', { type: 'checkbox', 'data-viewer-toggle': pair[0] });
+          input.checked = true;
+          input.addEventListener('change', function () {
+            if (window.HornflowColours) {
+              window.HornflowColours.apply(pair[0], input.checked);
+            }
+          });
+          box.appendChild(el('label', { class: 'colours-toggle', 'data-toggle': pair[0] },
+                              [input, el('span', { text: pair[1] })]));
+        });
+      return;
+    }
+    picked = picked || block.selected;
+    paint(box, block);
+  }
+  window.HornflowSkeleton = { render: render };
+
+  // ---------------------------------------------------------------- the toolbar
+  // One view button pressed at a time: Assembled is the scene as it is drawn, and
+  // the camera buttons move the camera this page already has (HORN-221).  Exploded
+  // and Cutaway are drawn disabled: they are not built, and a dead button that
+  // looks alive is worse than one that says so.
+  function press(button) {
+    var toolbar = document.querySelector('.viewer-toolbar');
+    if (!toolbar) { return; }
+    Array.prototype.forEach.call(toolbar.querySelectorAll('[data-view], [data-camera]'),
+      function (node) { node.setAttribute('aria-pressed', node === button ? 'true' : 'false'); });
+  }
+
+  function frame(name) {
+    var camera = window.HORNFLOW_CAMERA;
+    var controls = window.HORNFLOW_CONTROLS;
+    if (!camera) { return; }
+    var distance = camera.position.length() || 3;
+    if (name === 'top') { camera.position.set(0, distance, 0.001); }
+    else if (name === 'side') { camera.position.set(0, 0, distance); }
+    else { camera.position.set(distance * 0.8, distance * 0.6, distance * 0.8); }
+    if (controls) { controls.target.set(0, 0, 0); controls.update(); }
+    else { camera.lookAt(0, 0, 0); }
+  }
+
+  function wireToolbar() {
+    var toolbar = document.querySelector('.viewer-toolbar');
+    if (!toolbar) { return; }
+    Array.prototype.forEach.call(toolbar.querySelectorAll('[data-camera]'), function (button) {
+      // Cutaway is a view, not a camera move: its own handler owns its state.
+      if (button.disabled || button.getAttribute('data-camera') === 'cutaway') { return; }
+      button.addEventListener('click', function () {
+        press(button);
+        frame(button.getAttribute('data-camera'));
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- exploded view
+  // Exploded spreads the sections along the axis by the gap the slider names, and
+  // Cutaway takes the near side wall away with a clipping plane, so both buttons
+  // the mockup draws do what they say (HORN-221).
+  function root() { return window.HORNFLOW_ROOT || null; }
+
+  function meshesOf(node) {
+    var found = [];
+    node.traverse(function (child) { if (child.isMesh) { found.push(child); } });
+    return found;
+  }
+
+  function explode(gap_mm) {
+    var node = root();
+    if (!node) { return; }
+    var gap = Number(gap_mm || 0) / 1000;
+    meshesOf(node).forEach(function (mesh) {
+      var name = mesh.name || '';
+      var part = /^skeleton-part-(\d+)$/.exec(name);
+      var joint = /^skeleton-(?:strap|caul)-(\d+)/.exec(name);
+      if (part) { mesh.position.x = -Number(part[1]) * gap; }
+      else if (joint) { mesh.position.x = -(Number(joint[1]) - 1) * gap; }
+      else if (name === 'skeleton-mouth-strap') { mesh.position.x = -5 * gap; }
+    });
+  }
+
+  var clipPlane = null;
+
+  function cutaway(on) {
+    var node = root();
+    var three = window.HORNFLOW_THREE;
+    if (!node || !three) { return; }
+    if (!clipPlane) { clipPlane = new three.Plane(new three.Vector3(0, 0, -1), 0); }
+    meshesOf(node).forEach(function (mesh) {
+      var material = mesh.material;
+      if (!material) { return; }
+      material.clippingPlanes = on ? [clipPlane] : null;
+      material.side = on ? three.DoubleSide : three.FrontSide;
+      material.needsUpdate = true;
+    });
+  }
+
+  function wireView() {
+    var toolbar = document.querySelector('.viewer-toolbar');
+    if (!toolbar) { return; }
+    var slider = toolbar.querySelector('[data-spread="gap"]');
+    var wrap = toolbar.querySelector('[data-spread="wrap"]');
+    function showSpread(on) { if (wrap) { wrap.hidden = !on; } }
+    Array.prototype.forEach.call(toolbar.querySelectorAll('[data-view]'), function (button) {
+      button.addEventListener('click', function () {
+        var name = button.getAttribute('data-view');
+        press(button);
+        var on = name === 'exploded';
+        showSpread(on);
+        explode(on && slider ? slider.value : 0);
+      });
+    });
+    if (slider) {
+      slider.addEventListener('input', function () { explode(slider.value); });
+    }
+    Array.prototype.forEach.call(toolbar.querySelectorAll('[data-camera="cutaway"]'),
+      function (button) {
+        button.addEventListener('click', function () {
+          var on = button.getAttribute('aria-pressed') !== 'true';
+          button.setAttribute('aria-pressed', on ? 'true' : 'false');
+          button.classList.toggle('active', on);
+          cutaway(on);
+        });
+      });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () {
+      wireToolbar();
+      wireView();
+      render(window.HornflowView || {});
+    });
+  } else {
+    wireToolbar();
+    render(window.HornflowView || {});
+  }
+}());

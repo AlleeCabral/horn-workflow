@@ -69,7 +69,10 @@ _SCRIPT = r"""
     }
     return null;
   }
-  Array.prototype.forEach.call(document.querySelectorAll('h2, h3'), function (head) {
+  // The screen is the tab that is showing: a strip above the tabs (the app's own
+  // summary line) is not a card of the screen being compared (HORN-221).
+  const scope = document.querySelector('.pane:not(.inactive)') || document.body;
+  Array.prototype.forEach.call(scope.querySelectorAll('h2, h3'), function (head) {
     const own = head.getBoundingClientRect();
     if (own.width <= 0 || own.height <= 0) { return; }
     // A tab that is not showing is still laid out: its headings would read as cards
