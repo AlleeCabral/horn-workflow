@@ -411,7 +411,10 @@ def test_a_run_still_being_written_is_a_row_and_not_a_crash(diary_root, tmp_path
     short, _long = _ids(diary_root)
     root = tmp_path / "runs"
     shutil.copytree(Path(diary_root) / short, root / short)
-    fresh = root / "run_20261212T010101+0000_abcdef"
+    # Dated after every run the fixture makes, so the timeline's order never depends
+    # on the hour the suite runs: a run written "today at 01:01" loses to one the
+    # fixture made minutes ago, and the assertion below would flip.
+    fresh = root / "run_29991231T235959+0000_abcdef"
     fresh.mkdir()
     raw = json.loads((root / short / "state.json").read_text(encoding="utf-8"))
     raw["run"]["run_id"] = fresh.name
