@@ -46,9 +46,8 @@ from session_run import prepared_run                                    # noqa: 
 
 BASE_DEFINITION = "params/horn_jbl_1200b.yaml"
 BEM_FIXTURES = ROOT / "tests" / "fixtures" / "bem_export"
-BEM_MANIFEST = Path("deliverables") / "bem" / "bem_manifest.json"
 
-__all__ = ["ApiError", "AppActions", "copy_exports", "live_server_factory",
+__all__ = ["ApiError", "AppActions", "live_server_factory",
            "load_state_file", "project", "pipeline_run", "run_copy", "update_state",
            "fold_design_state"]
 
@@ -183,62 +182,6 @@ def fold_design_state(run_dir) -> dict:
         "kind": "fold", "fold_id": chosen.get("fold_id"),
         "family": chosen.get("family"), "saved_utc": None}
     return state
-
-
-def copy_exports(run_dir, pattern: str = "Akabak-Rad1_23Sept26-*") -> Path:
-    """Copy the fixture ``.vips`` exports into a run and age its manifest.
-
-    The fixture exports carry September 2026 timestamps in their headers, so the
-    run manifest's ``generated_utc`` is moved back to 2026-09-01.  Without that,
-    the import validation in Phase 0 Task 6 would reject every fixture as older
-    than the generated inputs.
-    """
-    run_dir = Path(run_dir)
-    dest = run_dir / "deliverables" / "bem" / "export"
-    dest.mkdir(parents=True, exist_ok=True)
-    copied = []
-    for src in sorted(BEM_FIXTURES.glob(pattern)):
-        shutil.copy2(src, dest / src.name)
-        copied.append(src.name)
-    if not copied:
-        raise FileNotFoundError(f"no fixture export matches {pattern} in {BEM_FIXTURES}")
-    _set_manifest_generated(run_dir, "2026-09-01T00:00:00Z")
-    return dest
-
-
-def _set_manifest_generated(run_dir: Path, stamp: str) -> None:
-    man = run_dir / BEM_MANIFEST
-    if not man.is_file():
-        raise FileNotFoundError(f"the run has no BEM manifest at {man}")
-    raw = json.loads(man.read_text(encoding="utf-8"))
-    raw["generated_utc"] = stamp
-    atomic_write(man, (json.dumps(raw, indent=2, sort_keys=True) + "\n")
-                 .encode("utf-8"))
-
-
-def pinch_sections_at(monkeypatch, station: float, factor: float,
-                      half_width: float) -> None:
-    """Squeeze the duct near one station, as a test-only hook.
-
-    ``build_fold_candidate`` used to take ``contraction=`` to do this: the hook
-    lived in production code only so a test could reach the geometry failure it
-    names, so it lives here now (plan task 0.2).  The measurement under test is
-    still the production one; only its input is pinched.
-    """
-    from hornflow.domain.geometry import rect_dims
-    from hornflow.fold import evaluate as E
-
-    original = E.sections_along
-
-    def pinched(cl, m, aspect=None):
-        s, S, sections = original(cl, m, aspect)
-        for sec, si in zip(sections, s):
-            if abs(float(si) - float(station)) <= float(half_width):
-                sec.area *= float(factor)
-                sec.width, sec.height = rect_dims(sec.area, sec.aspect)
-        return s, S, sections
-
-    monkeypatch.setattr(E, "sections_along", pinched)
 
 
 @pytest.fixture

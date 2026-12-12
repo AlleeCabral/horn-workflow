@@ -888,6 +888,20 @@
       kv.appendChild(h('dd', { text: String(r[1]) }));
     });
     b.body.appendChild(kv);
+    // The critic's findings are the model's own and stay on the tab.
+    var oc = view.outcome || {};
+    if ((oc.critic || []).length) {
+      var cr = h('div', { class: 'spaced' });
+      cr.appendChild(h('div', { class: 'muted', text: 'critic' }));
+      oc.critic.forEach(function (c) {
+        cr.appendChild(h('div', { class: 'check' }, [
+          h('span', { class: 'chip ' + (c.passed ? 'passed' : 'failed'),
+                      text: c.passed ? 'pass' : (c.severity || 'reject') }),
+          h('span', { text: c.check + (c.detail ? ': ' + c.detail : '') })
+        ]));
+      });
+      b.body.appendChild(cr);
+    }
     b.body.appendChild(h('div', { class: 'muted spaced',
       text: t.ran
         ? 'These numbers are the solve’s own; the field map and the event '

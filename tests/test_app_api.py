@@ -44,7 +44,7 @@ ANSWERS = {
 }
 
 
-from conftest import (BEM_MANIFEST, _actions, load_state_file,
+from conftest import (_actions, load_state_file,
                       update_state)  # noqa: E402
 
 
@@ -956,25 +956,6 @@ def test_a_loopback_bind_is_quiet(project, monkeypatch, capsys):
     assert capsys.readouterr().err == ""
 
 
-# --------------------------------------------------------------------------- #
-#  6b. the tolerance the request names is the tolerance that is used (B1)
-#
-#  The server passed `body.get("tolerance_db") or 6.0`, so over HTTP a zero
-#  became 6 dB and a null never reached the manifest: the UI could express
-#  neither "use the tolerance this run was set up with" nor "reject
-#  everything" (review of HORN-20, audit B1).
-# --------------------------------------------------------------------------- #
-def _set_manifest_tolerance(run_dir, value, *, present=True):
-    """Rewrite the run manifest's tolerance, or remove the field entirely."""
-    man = Path(run_dir) / BEM_MANIFEST
-    raw = json.loads(man.read_text(encoding="utf-8"))
-    if present:
-        raw["tolerance_db"] = value
-    else:
-        raw.pop("tolerance_db", None)
-    man.write_text(json.dumps(raw, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-
-
 def test_freeze_uses_the_selected_runs_definition(project):
     """The brief starts from the run on screen, not the first file (U1)."""
     proj, run_id = project
@@ -1174,6 +1155,9 @@ def test_a_run_decided_under_main_still_reads_as_decided(project):
     v = a.view()
     assert v["mode"] == "decided"
     assert v["outcome"]["decided"] is True
+    # The app offers no decision any more (HORN-217): the new view has no
+    # allowed set to render, which the old one did.
+    assert "allowed_decisions" not in v["outcome"]
 
 
 def test_the_report_reads_the_same_decision_reader():

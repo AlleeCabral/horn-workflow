@@ -111,17 +111,3 @@ def test_theory_check_still_prints_when_not_strict():
     tt.FAILURES.remove("deliberate, not strict")
 
 
-def test_copy_exports_ages_the_run_manifest(pipeline_run, tmp_path):
-    """Fixture exports dated September 2026 must look newer than the inputs."""
-    from conftest import copy_exports
-
-    run = tmp_path / "copy"
-    shutil.copytree(pipeline_run, run)
-    dest = copy_exports(run)
-    names = sorted(p.name for p in dest.glob("*.vips"))
-    assert names, "no fixture exports were copied"
-    assert all(n.startswith("Akabak-Rad1_23Sept26-") for n in names)
-
-    man = json.loads((run / "deliverables" / "bem" / "bem_manifest.json")
-                     .read_text(encoding="utf-8"))
-    assert man["generated_utc"] == "2026-09-01T00:00:00Z"
