@@ -939,4 +939,5 @@ def test_the_sound_empty_states_name_the_3d_check_in_plain_words():
     words = " ".join(region["produces"] for region in view["regions"])
 
     assert "headless" not in words
-    assert "Run the 3-D check (about 2 minutes)." in words
+    assert "Run the 3-D check." in words
+    assert "about 2 minutes" not in words

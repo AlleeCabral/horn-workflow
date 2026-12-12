@@ -13,11 +13,14 @@ def _mouth_3d(tables: dict) -> bool:
                 .get("has_three_d"))
 
 
-def sound_view(acoustics, ground, field, event, mouth_3d: bool = False) -> dict:
+def sound_view(acoustics, ground, field, event, mouth_3d: bool = False,
+               check: dict | None = None) -> dict:
     """The Sound tab's cards, in the mockup's order, with the empty sentences (T6).
 
     A region the run does not carry is not a blank: it says what it is and what
-    produces it, in the model's words, so the page never invents a number.
+    produces it, in the model's words, so the page never invents a number.  The
+    two 3-D buttons arrive as ``check``: their plans, and the time each one really
+    took the last time it was measured, never a promise of how long it will take.
     """
     def region(key, title, available, empty, what):
         return {"key": key, "title": title, "available": bool(available),
@@ -32,11 +35,11 @@ def sound_view(acoustics, ground, field, event, mouth_3d: bool = False) -> dict:
                 "this run has no ground case of its own."
                 if mouth_3d else
                 "Not run yet: the 3-D ground comparison is written by the 3-D check."),
-               "Run the 3-D check (about 2 minutes)."),
+               "Run the 3-D check."),
         region("field", "The field from above", (field or {}).get("available"),
                "Not run yet: the field map is written by the 3-D check.",
                "Run the 3-D check."),
         region("event", "At the event", (event or {}).get("available"),
                "Not run yet: the event figures read the 3-D field map.",
                "Run the 3-D check."),
-    ]}
+    ], "check": dict(check or {})}

@@ -61,7 +61,7 @@ CASES = ("pipe-20x32", "pipe-32x64", "pipe-closed", "model-check", "walls-120",
          # event figures with the badge of the day (the workflow's `stage` job).
          STAGE_CASE)
 LEGACY = ("pipe", "irregular", "convergence", "jbl-default")
-COMMANDS = ("plan", "point", "collect", *LEGACY)
+COMMANDS = ("plan", "point", "collect", "stage", *LEGACY)
 
 
 
@@ -247,10 +247,37 @@ def collect(case: str, out_dir, *, env=None, diagnostic: bool = False,
     out.mkdir(parents=True, exist_ok=True)
     (out / "summary.json").write_text(json.dumps(summary, indent=2, default=str),
                                       encoding="utf-8")
+    if case == MOUTH_CASE:
+        # The Build card draws one curve per mouth and reads the low limit and the
+        # depth of the dips from it, so the levels travel beside the table.
+        curves = _mouth_curves(points)
+        (out / "mouths.json").write_text(json.dumps(
+            {"github": _github(env), "measured_sha": summary["measured_sha"],
+             "band_hz": list(MOUTH_BAND_HZ), **curves}, indent=2, default=str),
+            encoding="utf-8")
     markdown = _summary_markdown(summary)
     (out / "summary.md").write_text(markdown, encoding="utf-8")
     _step_summary(summary, env)
     return 0, markdown
+
+
+def _mouth_curves(points: list) -> dict:
+    """The 3-D ground level per mouth at every point, in frequency order."""
+    levels: dict = {}
+    for point in points:
+        for key, value in (point.get("spl") or {}).items():
+            levels.setdefault(f"{float(key):.2f}", []).append(float(value))
+    return {"f_hz": [float(p["frequency"]) for p in points], **levels}
+
+
+def _github(env) -> dict:
+    """The run that measured this, as the app records it in its own run."""
+    run = str(env.get("GITHUB_RUN_ID") or "")
+    repo = str(env.get("GITHUB_REPOSITORY") or "")
+    server = str(env.get("GITHUB_SERVER_URL") or "https://github.com").rstrip("/")
+    return {"run_id": int(run) if run.isdigit() else None,
+            "commit": str(env.get("GITHUB_SHA") or "") or _measured_sha(),
+            "url": f"{server}/{repo}/actions/runs/{run}" if run and repo else None}
 
 
 
@@ -355,6 +382,73 @@ def _jbl_default() -> dict:
                        "offset": comparison.get("offset")}}
 
 
+# One design at 16 band points at most: a CI job has to finish inside its timeout,
+# and the field map, the polars and the event all read the same band.
+STAGE_POINTS_MAX = 16
+
+
+def stage(definition, out_dir, *, points: int = STAGE_POINTS_MAX, env=None,
+          runner=None) -> tuple[int, dict]:
+    """The run's own 3-D stage for one design, and the artifact the app merges.
+
+    The whole pipeline runs with ``limits.run_3d``: that is the one path that writes
+    ``validation.three_d``, ``field`` and ``event``, because the stage needs the
+    architecture and fold stages that choose the design.  Only those three blocks,
+    with the design's own sha and this run's commit, go into ``three_d.json``, so the
+    app merges a block and never another run's state.
+    """
+    import tempfile
+
+    from hornflow.domain.evidence import now_utc
+    from hornflow.workflow import run_pipeline
+
+    env = dict(os.environ if env is None else env)
+    points = int(points)
+    if not 1 <= points <= STAGE_POINTS_MAX:
+        raise Refused(f"the 3-D check solves at most {STAGE_POINTS_MAX} band points; "
+                      f"asked for {points}")
+    path = (ROOT / str(definition)).resolve()
+    try:
+        relative = path.relative_to(ROOT).as_posix()
+    except ValueError:
+        raise Refused(f"{definition!r} is outside this repository, so CI cannot "
+                      "build it") from None
+    if not path.is_file():
+        raise Refused(f"no definition at {relative}")
+    started = time.time()
+    root = Path(tempfile.mkdtemp(prefix="bem-stage-", dir=str(ROOT)))
+    summary = (runner or run_pipeline)(str(path), out_root=str(root),
+                                       limits={"run_3d": True,
+                                               "three_d_points": points})
+    state_path = Path(summary["run_dir"]) / "state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    validation = state.get("validation") or {}
+    three_d = validation.get("three_d") or {}
+    if str(three_d.get("status") or "") != "passed":
+        raise Refused("the 3-D stage did not pass: "
+                      + str(three_d.get("reason") or three_d.get("status") or "no record"))
+    payload = {"kind": "stage", "case": STAGE_CASE, "definition": relative,
+               "design_sha256": _file_sha256(path),
+               "points": int(three_d.get("band_points")
+                             or len((three_d.get("comparison") or {}).get("frequencies")
+                                    or []) or points),
+               "github": _github(env), "finished_utc": now_utc(),
+               "seconds": round(time.time() - started, 1),
+               "three_d": three_d, "field": validation.get("field") or {},
+               "event": validation.get("event") or {}}
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "three_d.json").write_text(json.dumps(payload, indent=2, default=str),
+                                      encoding="utf-8")
+    return 0, payload
+
+
+def _file_sha256(path: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
 TABLE = {"pipe": _pipe, "irregular": _irregular, "convergence": _convergence,
          "jbl-default": _jbl_default}
 
@@ -384,7 +478,8 @@ def _step_summary(summary: dict, env) -> None:
 
 def main(command: str, out, *, table=None, env=None, case: str | None = None,
          frequency: float | None = None, measure=None, adapter=None,
-         diagnostic: bool = False) -> int:
+         diagnostic: bool = False, definition: str | None = None,
+         points: int | None = None) -> int:
     """Run one command. 0 done, 1 the measurement failed, 2 refused or bad usage."""
     env = dict(os.environ if env is None else env)
     if command not in COMMANDS:
@@ -398,6 +493,19 @@ def main(command: str, out, *, table=None, env=None, case: str | None = None,
     if command == "plan":
         print(json.dumps(plan(case)["matrix"]))
         return 0
+    if command == "stage":
+        if not definition:
+            print("bem_job: stage <definition> [out_dir] [--points N]", file=sys.stderr)
+            return 2
+        try:
+            status, payload = stage(definition, out, env=env,
+                                    points=int(points or STAGE_POINTS_MAX))
+        except Refused as exc:
+            print(f"bem_job: stage refused: {exc}", file=sys.stderr)
+            return 2
+        print(f"bem_job: stage {payload['definition']}, {payload['points']} points, "
+              f"{payload['seconds']} s, run {payload['github'].get('run_id')}")
+        return status
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     if command == "point":
@@ -542,6 +650,15 @@ def _cli(argv: list[str]) -> int:
     """The workflow's entry point: plan <case>, point <case> <Hz> [out], and the rest."""
     diagnostic = "--diagnostic" in argv
     argv = [arg for arg in argv if arg != "--diagnostic"]
+    points = None
+    if "--points" in argv:
+        at = argv.index("--points")
+        try:
+            points = int(argv[at + 1])
+        except (IndexError, ValueError):
+            print("bem_job: --points needs a whole number", file=sys.stderr)
+            return 2
+        del argv[at:at + 2]
     if argv and argv[0] == "--remote":
         rest = argv[1:]
         if not rest:
@@ -553,7 +670,7 @@ def _cli(argv: list[str]) -> int:
         return 2
     command, rest = argv[0], argv[1:]
     out = ROOT / "bem-out"
-    case = frequency = None
+    case = frequency = definition = None
     if command == "point":
         if len(rest) < 2:
             print("bem_job: point <case> <frequency> [out_dir]", file=sys.stderr)
@@ -566,10 +683,15 @@ def _cli(argv: list[str]) -> int:
             print(f"bem_job: {command} <case> [out_dir]", file=sys.stderr)
             return 2
         case, rest = rest[0], rest[1:]
+    elif command == "stage":
+        if not rest:
+            print("bem_job: stage <definition> [out_dir] [--points N]", file=sys.stderr)
+            return 2
+        definition, rest = rest[0], rest[1:]
     if rest:
         out = Path(rest[0])
     return main(command, out, case=case, frequency=frequency, env=os.environ,
-                diagnostic=diagnostic)
+                diagnostic=diagnostic, definition=definition, points=points)
 
 
 if __name__ == "__main__":

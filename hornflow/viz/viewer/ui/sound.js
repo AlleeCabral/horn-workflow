@@ -199,45 +199,79 @@
     return el('p', { class: 'note muted', text: text || '' });
   }
 
-  // Every card is a region the model names; a region the run does not carry says
-  // so, and says what produces it. The page writes no sentence of its own (T6).
-  // The 3-D check runs on GitHub with the owner's own gh login: the app holds no
-  // token, and a machine without that login is shown the exact command instead
-  // (owner decision, T16).
-  function checkCard() {
+  // The 3-D check's two buttons: the run's own stage, and the mouth comparison.
+  // A page load asks GitHub nothing; the card prints each button's plan and the
+  // time it really took the last time it was measured, from the run's own record.
+  // While a dispatch is in flight it asks the host, which downloads a finished
+  // run's artifact, merges it, and hands back the view the tabs redraw from.
+  var CHECK3D_POLL_MS = 10000;
+
+  function checkCard(check) {
+    check = check || {};
     var box = el('section', { class: 'card', 'data-sound-check': 'true' }, [
       el('div', { class: 'card-head' }, [
         el('h2', { class: 'card-title', text: 'The 3-D check' })])
     ]);
-    var button = el('button', { class: 'btn', type: 'button',
-                                text: 'Run the 3-D check' });
     var out = el('p', { class: 'note muted', 'data-check3d': 'state',
-                        text: 'Nothing started yet.' });
-    function show(data) {
-      var run = (data || {}).run || null;
+                        text: 'Nothing started here yet.' });
+
+    function show(entry) {
+      var run = (entry || {}).run || null;
       while (out.firstChild) { out.removeChild(out.firstChild); }
       if (run && run.url) {
         out.appendChild(document.createTextNode(
-          'Run ' + run.databaseId + ': ' + ((data || {}).state || run.status) + ' '));
+          'Run ' + run.databaseId + ': ' + ((entry || {}).state || run.status) + ' '));
         out.appendChild(el('a', { href: run.url, text: 'open the run' }));
         return;
       }
-      out.textContent = ((data || {}).message || '') +
-                        ((data || {}).command ? ' ' + data.command : '');
+      out.textContent = (entry || {}).message || '';
     }
-    button.addEventListener('click', function () {
-      if (!window.confirm('Start the 3-D check in CI?')) { return; }
-      out.textContent = 'Starting the 3-D check...';
+
+    function settle(kind) {
+      fetch('/api/check3d')
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          var entry = data[kind] || {};
+          show(entry);
+          if (data.view) { window.HornflowApplyView(data.view); return; }
+          var state = String(entry.state || '');
+          if (state === 'queued' || state === 'requested' || state === 'waiting' ||
+              state === 'in_progress' || state === 'unknown') {
+            window.setTimeout(function () { settle(kind); }, CHECK3D_POLL_MS);
+          }
+        })
+        .catch(function () {
+          window.setTimeout(function () { settle(kind); }, CHECK3D_POLL_MS);
+        });
+    }
+
+    function start(kind, plan) {
+      if (!window.confirm('Start ' + plan.label + ' in CI?')) { return; }
+      out.textContent = plan.label + ': starting...';
       fetch('/api/check3d', { method: 'POST',
                               headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ case: 'mouth-ground' }) })
+                              body: JSON.stringify({ kind: kind }) })
         .then(function (response) { return response.json(); })
-        .then(show)
+        .then(function (data) {
+          if (data.error) { out.textContent = data.error.message; return; }
+          show(data);
+          settle(kind);
+        })
         .catch(function (err) {
           out.textContent = 'The check did not start: ' + err.message;
         });
+    }
+
+    ['stage', 'mouths'].forEach(function (kind) {
+      var plan = check[kind] || {};
+      if (!plan.label) { return; }
+      var button = el('button', { class: 'btn', type: 'button', text: plan.label });
+      button.addEventListener('click', function () { start(kind, plan); });
+      box.appendChild(el('div', { class: 'ba', 'data-check3d-kind': kind }, [
+        button,
+        el('div', { class: 'ba-why muted', 'data-check3d-last': kind,
+                    text: plan.last_text || '' })]));
     });
-    box.appendChild(button);
     box.appendChild(out);
     return box;
   }
@@ -269,7 +303,7 @@
       grid.appendChild(el('section', { class: 'card' }, [
         el('p', { class: 'note muted', text: 'This page carries no Sound regions.' })]));
     }
-    if (view.host === 'local') { grid.appendChild(checkCard()); }
+    if (view.host === 'local') { grid.appendChild(checkCard((view.sound || {}).check)); }
     pane.appendChild(grid);
   }
 

@@ -59,6 +59,85 @@ def three_d_check(validation: dict) -> dict:
 # reported as stalled, not as live progress (HORN-64).
 STALE_AFTER_S = 900
 
+# --------------------------------------------------------------------------- #
+#  the 3-D check's two buttons
+# --------------------------------------------------------------------------- #
+CHECK3D_STAGE = "stage"
+CHECK3D_MOUTHS = "mouths"
+CHECK3D_KINDS = (CHECK3D_STAGE, CHECK3D_MOUTHS)
+STAGE_CASE = "jbl-stage"
+MOUTH_CASE = "mouth-ground"
+# The stage's band cap: one CI job has to finish inside its timeout, and the job
+# refuses more.  The mouth comparison keeps the case's own 32 points and three mouths.
+CHECK3D_POINTS = 16
+MOUTH_POINTS = 32
+MOUTH_COUNT = 3
+
+# What each button asks CI for.  The screens print these numbers and the job
+# enforces them, so a page cannot promise a run the workflow would refuse.
+CHECK3D_PLANS = {
+    CHECK3D_STAGE: {"kind": CHECK3D_STAGE, "case": STAGE_CASE,
+                    "points": CHECK3D_POINTS, "mouths": 1,
+                    "label": "Run the 3-D check"},
+    CHECK3D_MOUTHS: {"kind": CHECK3D_MOUTHS, "case": MOUTH_CASE,
+                     "points": MOUTH_POINTS, "mouths": MOUTH_COUNT,
+                     "label": "Compare mouth sizes"},
+}
+
+
+def check3d_plan(kind: str = CHECK3D_STAGE) -> dict:
+    """What one button asks CI for: the case, its band points, how many designs."""
+    return dict(CHECK3D_PLANS[str(kind)])
+
+
+def duration_words(seconds) -> str:
+    """How long a measured run took, in words a reader can compare."""
+    try:
+        value = float(seconds)
+    except (TypeError, ValueError):
+        return "an unknown time"
+    if value < 60.0:
+        return f"{value:.0f} s"
+    minutes, rest = divmod(int(round(value)), 60)
+    return f"{minutes} min {rest:02d} s" if rest else f"{minutes} min"
+
+
+def _last_run(record: dict) -> dict | None:
+    """The last measured run a record carries, or None when it has none."""
+    github = (record or {}).get("github") or {}
+    if not github.get("run_id"):
+        return None
+    return {"run_id": github.get("run_id"), "commit": github.get("commit"),
+            "url": github.get("url"), "finished_utc": github.get("finished_utc"),
+            "seconds": github.get("seconds"), "points": github.get("points")}
+
+
+def check3d_view(validation: dict) -> dict:
+    """The two buttons, their last measured run and its own time, for the card.
+
+    No dispatch state is read here: a page load asks GitHub nothing.  The live
+    state of a dispatch comes from `/api/check3d` while a run is in flight, and the
+    page redraws when that call has merged a finished one.
+    """
+    validation = validation or {}
+    out = {}
+    for kind, key in ((CHECK3D_STAGE, "three_d"), (CHECK3D_MOUTHS, "ground")):
+        record = validation.get(key) or {}
+        last = _last_run(record)
+        when = str((last or {}).get("finished_utc") or "")[:10]
+        out[kind] = {
+            **check3d_plan(kind), "last": last,
+            "pending": bool(record.get("pending")),
+            "error": ((record.get("error") or {}).get("text") or None),
+            "last_text": (
+                f"last measured {duration_words(last.get('seconds'))}"
+                + (f" on {when}" if when else "")
+                + f" (run {last.get('run_id')})" if last else
+                "not measured from the app yet."),
+        }
+    return out
+
+
 # deliverables we fingerprint for the artifact list (relative to the run dir)
 ARTIFACT_PATHS = (
     "state.json", "logs.jsonl", "deliverables/report.md",

@@ -126,6 +126,33 @@ def _sensitivity_row(run) -> dict:
             "note": ("the lever had no effect" if no_effect else None)}
 
 
+def _ground_record(state: dict) -> dict | None:
+    """This run's own 3-D mouth comparison, with the commit and date it was made.
+
+    The mouth card's columns are the recorded case (HORN-189); when this run has
+    run the comparison itself, its numbers and their provenance are printed beside
+    them, so a reader sees which measurement the card is showing.
+    """
+    record = (state.get("validation") or {}).get("ground") or {}
+    if not record.get("available"):
+        return None
+    github = record.get("github") or {}
+    sizes = record.get("sizes") or {}
+    parts = []
+    for area in sorted(sizes, key=lambda key: float(key), reverse=True):
+        mean = (sizes.get(area) or {}).get("mean_db")
+        if mean is not None:
+            parts.append(f"{area} m2 {float(mean):.1f} dB")
+    when = str(github.get("finished_utc") or "")[:10]
+    text = ("3-D ground measured " + (when or "today") + " on run "
+            + str(github.get("run_id")) + " at "
+            + str(github.get("commit") or "")[:9])
+    if parts:
+        text += ", mean levels " + ", ".join(parts)
+    return {"run_id": github.get("run_id"), "commit": github.get("commit"),
+            "date": when, "text": text + "."}
+
+
 def _tables(state: dict) -> dict:
     """The tables the Diary and Build tabs render, computed by the model (Task 5).
 
@@ -158,6 +185,9 @@ def _tables(state: dict) -> dict:
               "sensitivity": sensitivity}
     if state.get("portable"):
         tables["portable"] = _portable_for_view(state["portable"], state)
+        record = _ground_record(state)
+        if record and tables["portable"].get("mouth_decision"):
+            tables["portable"]["mouth_decision"]["three_d_record"] = record
         # The skeleton horn's parts are their own block: Build reads them as stored,
         # with no number recomputed in the page (HORN-222).
         if tables["portable"].get("skeleton"):

@@ -103,6 +103,11 @@
       notes.appendChild(el('p', { class: 'note muted', 'data-mouth-note': 'true',
                                   text: d.note }));
     }
+    if (d.three_d_record && d.three_d_record.text) {
+      // The 3-D mouth comparison this run measured, with its commit and date.
+      notes.appendChild(el('p', { class: 'note muted', 'data-mouth-3d': 'record',
+                                  text: d.three_d_record.text }));
+    }
     box.appendChild(notes);
 
     var chart = el('div', { class: 'chart-box', 'role': 'group',

@@ -295,7 +295,7 @@ class _Handler(BaseHTTPRequestHandler):
             if not self._is_loopback():
                 raise ApiError("local_only",
                                "the 3-D check starts only on 127.0.0.1", status=403)
-            out = self.actions.start_check3d(case=body.get("case"))
+            out = self.actions.start_check3d(kind=body.get("kind") or body.get("case"))
         elif path == "/api/select":
             out = dict(self.actions.select_run(body.get("run_id")))
             out["view"] = self.actions.view()
