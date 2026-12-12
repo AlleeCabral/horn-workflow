@@ -1,19 +1,16 @@
-"""The Workflow tab: the questions, the nine stages, the BEM loop, the decision.
+"""The Workflow tab: the questions, the nine stages, the 3-D check, the decision.
 
 Everything the tab renders is computed here from ``state.json`` and the stage
-log; the page reads these records and derives no completion of its own.
+log; the page reads these records and derives no completion of its own.  The 3-D
+check is the headless solve's own record (HORN-217): there is no manual step and
+no external program in this tab.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-
-from ...io.run_paths import project_rel
 from ...workflow.stages import OPTIONAL_STAGES, STAGE_ORDER, prerequisites
-from .common import (BEM_OPEN, BEM_STATES, CHIP_CLASS, GATE_STATUS_LABELS,
-                     INTERNAL_WORDS, PROVENANCE_LABELS, STALE_AFTER_S,
-                     W7_LOCKED_TEXT, _bem_state, _chain, _lookup, bem_label,
-                     plain_stage)
+from .common import (GATE_STATUS_LABELS, INTERNAL_WORDS, PROVENANCE_LABELS,
+                     STALE_AFTER_S, _lookup, plain_stage, three_d_check)
 
 
 # ---------------------------------------------------------------------------
@@ -117,19 +114,8 @@ FIRST_RUN_QUESTIONS = (
 
 
 # --------------------------------------------------------------------------- #
-#  the accept-as-unvalidated reason list (fixed list, plus Other)
-# --------------------------------------------------------------------------- #
-ACCEPT_REASONS = (
-    "Boundary-condition mismatch is understood but unresolved",
-    "AKABAK Free/export limitation",
-    "Partial evidence accepted for prototype only",
-    "Comparison tolerance intentionally waived",
-    "Candidate retained for geometry/manufacturing review only",
-    "Other",
-)
-# ---------------------------------------------------------------------------
 #  field presentation + completion metadata
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------- #
 # The model - not the UI - owns the human labels, the required flags and the
 # completion arithmetic, so the browser can never derive "wave A complete" on its
 # own (the defect this replaced: W4 said "wave A complete" while five required
@@ -216,11 +202,11 @@ WORKFLOW_STAGES = (
      "gates": ("IDEAL_ACOUSTIC_OPTIMIZATION", "FOLD_TOPOLOGY_GENERATION",
                "FOLD_GEOMETRY_VALIDATION", "ONE_DIMENSIONAL_SIMULATION"),
      "requires": ("architecture_selection",)},
-    {"id": "verification_bem", "name": "Verification and AKABAK",
-     "purpose": "The manual 3-D solve, its import and the validation outcome.",
+    {"id": "verification_bem", "name": "3-D check",
+     "purpose": "The 3-D solve, its oracle badge and its field map.",
      "groups": (),
      "gates": ("FOLD_AWARE_SIMULATION", "THREE_DIMENSIONAL_VERIFICATION"),
-     "panels": ("manual_bem", "import", "outcome"),
+     "panels": ("three_d",),
      "requires": ("acoustic_design",)},
     {"id": "final_decision", "name": "Final decision",
      "purpose": "Structure, manufacture, sensitivity, and the recorded decision.",
@@ -238,8 +224,7 @@ GATE_OK_STATES = ("passed", "skipped")
 
 
 def _workflow_stages(questions: list, gates: list, *, run_exists: bool,
-                     bem_open: bool = False, decided: bool = False,
-                     bem_rejected: bool = False) -> list:
+                     decided: bool = False, three_d_ran: bool = True) -> list:
     """Derive the nine stage rows: status, answer counts, lock reason, default open.
 
     A stage is complete when none of its required answers is outstanding and every
@@ -263,11 +248,6 @@ def _workflow_stages(questions: list, gates: list, *, run_exists: bool,
         not_done = ([] if not run_exists else
                     [g["stage"] for g in owned if g["status"] not in GATE_OK_STATES])
 
-        # The manual BEM loop is not a pipeline gate: while it is open (the human
-        # still has to solve and export), the verification stage is unfinished even
-        # though every gate it owns has "passed" or been deliberately "skipped".
-        manual_open = bool(bem_open) and "THREE_DIMENSIONAL_VERIFICATION" in spec["gates"]
-
         missing = [s for s in spec["requires"] if status_by_id.get(s) != "complete"]
         # Evidence beats the lock: a stage whose own gates have already run is not
         # "locked" - the work visibly happened.  Without this, the four
@@ -289,16 +269,13 @@ def _workflow_stages(questions: list, gates: list, *, run_exists: bool,
             gates_ok = bool(owned) and all(
                 g["status"] in GATE_OK_STATES for g in owned)
         answered_ok = not blockers
-        complete = answered_ok and gates_ok and not locked and not manual_open
+        complete = answered_ok and gates_ok and not locked
         if spec["id"] == "final_decision" and not decided:
             # the last stage is done when the decision is recorded, not when its
             # gates passed: without a decision there is nothing to hand over (S8)
             complete = False
 
-        if spec["id"] == "verification_bem" and bem_rejected:
-            # a rejected BEM result closes the stage; it is not "still running"
-            status = "closed_rejected"
-        elif locked:
+        if locked:
             status = "locked"
         elif failed:
             status = "blocked"
@@ -313,10 +290,10 @@ def _workflow_stages(questions: list, gates: list, *, run_exists: bool,
         rows.append({
             "id": spec["id"], "order": len(rows), "name": spec["name"],
             "purpose": spec["purpose"], "status": status, "complete": complete,
-            "manual_open": manual_open,
-            "note": ("The external solve is still outstanding: solve in the AKABAK "
-                     "GUI, export the .vips spectra, then import them."
-                     if manual_open else None),
+            "note": ("The 3-D solve has not run: the check is the only 3-D "
+                     "evidence, and it runs without a window.")
+                    if (spec["id"] == "verification_bem" and not three_d_ran)
+                    else None,
             "required_total": req_total, "required_answered": req_done,
             "blocker_count": len(blockers), "blockers": blockers,
             "group_ids": [g["id"] for g in groups],
@@ -338,8 +315,7 @@ def _workflow_stages(questions: list, gates: list, *, run_exists: bool,
 
     # the first stage that still needs work and is not locked - opened by default
     current = next((r["id"] for r in rows
-                    if not r["complete"] and not r["locked"]
-                    and r["status"] != "closed_rejected"), None)
+                    if not r["complete"] and not r["locked"]), None)
     for r in rows:
         r["open_by_default"] = (r["id"] == current)
     return rows
@@ -516,125 +492,47 @@ def _gates(stages: dict, logs: dict) -> list:
     return out
 
 
-def _manual_bem(bem: dict, stages: dict, exports: dict) -> dict:
-    if not bem:
-        return {"state": None, "state_label": bem_label(None), "reason": None,
-                "checklist": [], "available": False, "export_dir": None,
-                "manifest": None, "recipe": None,
-                "exported_files": exports["count"],
-                "newest_export_utc": exports["newest_utc"],
-                "chain": list(BEM_STATES),
-                "chain_labels": [bem_label(s) for s in BEM_STATES]}
-    state = _bem_state(bem)
-    chain = _chain(bem)
+def _three_d_block(check: dict) -> dict:
+    """The headless 3-D check as the Workflow tab prints it.
+
+    The record is the solver's own (validation.three_d): its state, its oracle
+    badge and the cases it solved.  There is no button that runs it from here and
+    no external program in the loop (HORN-217).
+    """
+    record = check.get("record") or {}
     return {
-        "state": state,
-        "state_label": bem_label(state),
-        "chain_labels": [bem_label(s) for s in chain],
-        "available": True,
-        "reason": bem.get("reason"),
-        "solver": bem.get("solver"),
-        "solver_version": bem.get("solver_version"),
-        "solver_label": "AKABAK Free 3.3.2 b144",
-        "export_dir": bem.get("export_dir"),
-        "manifest": bem.get("manifest"),
-        "recipe": _recipe_path(bem),
-        "chain": chain,
-        "checklist": list(CHECKLIST_ITEMS),
-        "exported_files": exports["count"],
-        "newest_export_utc": exports["newest_utc"],
-        "next_action": bem.get("next_action"),
+        "ran": check["ran"],
+        "state": check["state"],
+        "state_label": check["label"],
+        "badge": check["badge"],
+        "solver": check["solver"],
+        "solver_version": check["solver_version"],
+        "reason": check["reason"],
+        "cases": sorted((record.get("cases") or {}).keys()),
+        "drive_v": record.get("drive_v"),
+        "distance_m": record.get("distance_m"),
+        "field": bool(record.get("comparison")),
     }
 
 
-CHECKLIST_ITEMS = (
-    {"key": "start", "text": "Start AKABAK (./AKABAK/akabak.sh)"},
-    {"key": "project", "text": "Open/build the project and load the mesh"},
-    {"key": "tree", "text": "Verify the BEM tree (Throat / Hornwall / Mouth)"},
-    {"key": "lem", "text": "Verify the LEM network (s/t = coil, u = front, v = rear)"},
-    {"key": "level", "text": "Set the drive level (Is rms ticked)"},
-    {"key": "solve", "text": "Solve (BEM-Meshing -> Solving -> LE -> Ob)"},
-    {"key": "export", "text": "Export the .vips spectra to the export folder"},
-    {"key": "confirm", "text": "Confirm the export folder is non-empty"},
-    {"key": "send", "text": "Send it back with the import command"},
-)
-
-
-def _recipe_path(bem: dict):
-    manifest = bem.get("manifest")
-    if not manifest:
-        return None
-    return str(Path(manifest).parent / "akabak_recipe.md")
-
-
-
-def _import_panel(bem: dict, state: dict, export_dir, project_root=None) -> dict:
-    stored = bem.get("export_dir")
-    # The payload keeps the run-relative folder (state's own form, never absolute);
-    # the command names the same folder as typed at the project root, because that is
-    # where it is pasted (whole-phase review, item 2).  The project root is the folder
-    # above the run root; only a page with no run folder falls back to this process's
-    # folder (HORN-90).
-    export = stored or (str(export_dir) if export_dir else None)
-    command = None
-    target = Path(export_dir) if export_dir is not None else (
-        Path(stored) if stored else None)
-    if target is not None:
-        start = Path(project_root) if project_root is not None else Path(".")
-        command = f"python3 -m hornflow.cli import {project_rel(target, start)}"
-    bem_state = _bem_state(bem)
-    return {
-        "available": False,            # static host: no mutation (M4 adds /api/import)
-        "ready": bem_state in ("MANUAL_SOLVE_PENDING",),
-        "state": bem_state,
-        "enabled_when_state": "MANUAL_SOLVE_PENDING",
-        "enabled_when_label": "after the manual solve",
-        "export_dir": export,
-        "last_source": bem.get("source"),
-        "last_utc": bem.get("imported_utc"),
-        "command": command,
-    }
-
-
-def _outcome(bem: dict, state: dict, findings: list) -> dict:
+def _outcome(state: dict, check: dict, findings: list) -> dict:
+    """The outcome strip: the check's own state, and the critic's findings."""
     from ...workflow import decisions
 
     final = state.get("final_recommendations") or {}
-    bem_state = _bem_state(bem)
-    if bem_state in BEM_OPEN or bem_state == "VIPS_IMPORTED":
-        exit_name = None
-    elif bem_state in ("BEM_VALIDATED", "BEM_ACCEPTED_WITH_TOLERANCE"):
-        exit_name = "record_decision"
-    else:
-        exit_name = "re_export_or_relax_tolerance"
-    metrics = bem.get("metrics")
     decided = decisions.is_decided(state)
-    label, tone = decisions.outcome_label(bem_state, decided=decided,
-                                         tolerance_db=bem.get("tolerance_db"))
     return {
-        "bem": bem_state,
         "decided": decided,
         # the model owns the verdict wording; the page renders these two
-        "label": label,
-        "tone": tone,
-        "chip_class": CHIP_CLASS.get(bem_state, "warn"),
-        "w7_locked_text": W7_LOCKED_TEXT,
-        "allowed_decisions": ([] if decided else
-                              sorted(decisions.allowed_decisions(bem_state))),
+        "label": ("Decision recorded" if decided else check["label"]),
+        "tone": ("ok" if decided or check["state"] == "BEM_VALIDATED"
+                 else "warn"),
+        "badge": check["badge"],
         "hard_gates": bool(final.get("hard_gates_passed")),
-        "validation_passed": bem.get("validation_passed"),
-        "checks": list(bem.get("checks") or []),
-        "metrics": metrics,
-        "warnings": list(bem.get("warnings") or []),
-        "source": bem.get("source"),
-        "tolerance_db": bem.get("tolerance_db"),
-        "evidence": "BEM_SIMULATION" if metrics else None,
         "critic": [{"check": f.get("check"), "passed": f.get("passed"),
                     "severity": f.get("severity"), "detail": f.get("detail")}
                    for f in (findings or [])],
-        "exit": exit_name,
     }
-
 
 def _decided(state: dict) -> bool:
     from ...workflow import decisions
@@ -664,12 +562,11 @@ def internal_names(view: dict) -> list:
     if "_" in family:
         names.append(family)
     return sorted({str(name) for name in names if name})
-def _current_state(state: dict, bem_state: str, gates: list, questions: list,
+def _current_state(state: dict, check: dict, gates: list, questions: list,
                    completion: dict | None = None,
                    stages: list | None = None) -> dict:
     run = state.get("run") or {}
     validation = state.get("validation") or {}
-    bem = validation.get("bem_manual") or {}
     passed = sum(1 for g in gates if g["status"] == "passed")
     failed = [g["stage"] for g in gates if g["status"] in ("failed", "blocked")]
     assumptions = sum(1 for q in questions for f in q["fields"]
@@ -687,14 +584,14 @@ def _current_state(state: dict, bem_state: str, gates: list, questions: list,
         "stages_total": len(gates),
         "stages_passed": passed,
         "stages_failed": failed,
-        "bem_state": bem_state,
-        "bem_label": bem_label(bem_state),
-        "bem_status": validation.get("bem_status"),
-        "solver": bem.get("solver"),
-        "solver_version": bem.get("solver_version"),
-        "solver_label": "AKABAK Free 3.3.2 b144" if bem else None,
+        # The headless 3-D record, in the words the tab prints (HORN-217).
+        "three_d_state": check["state"],
+        "three_d_label": check["label"],
+        "three_d_badge": check["badge"],
+        "solver": check["solver"],
+        "solver_version": check["solver_version"],
         "assumptions": assumptions,
-        "warnings": len(bem.get("warnings") or []),
+        "warnings": 0,
         # completion is emitted by the model, never derived in the browser
         "questions_complete": comp.get("complete"),
         "required_fields_total": comp.get("required_fields_total"),
@@ -706,9 +603,7 @@ def _current_state(state: dict, bem_state: str, gates: list, questions: list,
                           {"id": current["id"], "name": current["name"],
                            "status": current["status"],
                            "order": current["order"]}),
-        "stages_complete": sum(1 for r in (stages or [])
-                               if r.get("complete")
-                               or r.get("status") == "closed_rejected"),
+        "stages_complete": sum(1 for r in (stages or []) if r.get("complete")),
         "stages_total_workflow": len(stages or []),
     }
 
@@ -739,7 +634,7 @@ def _stalled(state: dict, now: str | None) -> bool:
     return (ref - last).total_seconds() > STALE_AFTER_S
 
 
-def _mode(state: dict, bem_state: str, gates: list, now: str | None = None) -> str:
+def _mode(state: dict, gates: list, now: str | None = None) -> str:
     if not (state.get("run") or {}).get("run_id"):
         return "first_run"
     # How the run ended beats what the stages were doing: a run that was
@@ -751,20 +646,18 @@ def _mode(state: dict, bem_state: str, gates: list, now: str | None = None) -> s
         return "stalled"
     if any(g["status"] in ("failed", "blocked") for g in gates):
         return "blocked"
-    # A recorded decision closes the run: accepting the result unvalidated is
-    # exactly the case where the BEM state stays open (audit S8).
+    # A recorded decision closes the run (a run may carry one from before the
+    # manual path was removed; nothing in this app writes a new one).
     if _decided(state):
         return "decided"
-    if bem_state in BEM_OPEN:
-        return "manual_bem"
     if any(g["stage"] == "REPORT_AND_EXPORT" and g["status"] == "passed"
            for g in gates):
         return "review"
     return "running"
 
 
-def _next_action(mode: str, gates: list, questions: list, bem_state: str,
-                 outcome: dict, import_panel: dict) -> dict:
+def _next_action(mode: str, gates: list, questions: list, check: dict,
+                 outcome: dict) -> dict:
     """The ordered rule table (docs/app-local-multitab.md §10). First match wins."""
     def act(aid, label, why, owner, kind="none", value=None, blockers=()):
         return {"id": aid, "label": label, "why": why, "owner": owner,
@@ -801,14 +694,9 @@ def _next_action(mode: str, gates: list, questions: list, bem_state: str,
                    g.get("detail") or "A stage did not pass.",
                    "Acoustics", "copy_command", from_stage)
 
-    if bem_state == "MANUAL_SOLVE_PENDING":
-        return act("act.bem.import", "Import & validate (.vips)",
-                   "The .vips export is the last manual step; the import validates "
-                   "it and compares it with the 1-D reference.",
-                   "Builder", "copy_command", import_panel.get("command"))
-    if bem_state == "GUI_REQUIRED":
-        # T7: the next step is the 3-D check the app can run, not a checklist to
-        # copy into another program's GUI.
+    # The 3-D check is the headless solve: the next step is running it, never
+    # importing a file from another program (HORN-217).
+    if not check.get("ran"):
         return act("act.bem.run", "Run the 3-D check",
                    "The 3-D check answers what the 1-D model cannot, and the "
                    "pipeline runs it without a window.",
@@ -823,19 +711,6 @@ def _next_action(mode: str, gates: list, questions: list, bem_state: str,
     if rejects:
         return act("act.critic", "Re-run from <STAGE>",
                    f"Critic: {rejects[0].get('check')}", "Acoustics")
-
-    metrics = outcome.get("metrics") or {}
-    if bem_state == "BEM_REJECTED":
-        why = "Compared but outside tolerance."
-        if metrics:
-            why = (f"Compared, worst |difference| "
-                   f"{metrics.get('worst_diff_db', 0):.2f} dB vs "
-                   f"{outcome.get('tolerance_db')} dB tolerance.")
-        return act("act.bem.retry", "Re-export and retry", why, "Builder")
-    if bem_state in ("BEM_VALIDATED", "BEM_ACCEPTED_WITH_TOLERANCE") \
-            and not outcome.get("decided"):
-        return act("act.decide", "Mark decided",
-                   "Validated against the 1-D reference.", "Owner")
     return act("act.report", "Open the report",
                "The run is complete; the report holds the decision detail.",
                "Builder", "open_url", "deliverables/report.md")

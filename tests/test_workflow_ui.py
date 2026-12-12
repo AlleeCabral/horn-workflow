@@ -81,7 +81,7 @@ def test_there_are_nine_stages_in_the_documented_order():
         "Project and deployment", "Driver and provenance",
         "Safety and electrical limits", "Acoustic target",
         "Envelope and manufacturing", "Architecture selection",
-        "Acoustic and folded design", "Verification and AKABAK",
+        "Acoustic and folded design", "3-D check",
         "Final decision"]
     for label in (_first_run(), _run_view()):
         rows = label["workflow_stages"]
@@ -248,32 +248,27 @@ def test_a_fully_answered_brief_completes_every_question_stage():
     assert rows["architecture_selection"]["status"] == "in_progress"
 
 
-def test_the_manual_bem_step_keeps_verification_unfinished():
-    """A run whose gates all passed is still not 'verified' before the GUI solve."""
+def test_the_3d_stage_says_when_the_headless_check_has_not_run():
+    """The stage explains itself while the headless check has no record (HORN-217)."""
     state = _state()
-    state["validation"]["bem_manual"]["state"] = "GUI_REQUIRED"
+    state.setdefault("validation", {}).pop("three_d", None)
     view = V.build_view(state, now=FIXED_NOW)
     rows = {r["id"]: r for r in view["workflow_stages"]}
-    assert rows["verification_bem"]["complete"] is False
-    assert rows["verification_bem"]["status"] == "in_progress"
-    assert rows["verification_bem"]["manual_open"] is True
-    assert "AKABAK GUI" in rows["verification_bem"]["note"]
-    # once the import decides the state, the stage closes
-    state["validation"]["bem_manual"]["state"] = "BEM_VALIDATED"
+    assert rows["verification_bem"]["name"] == "3-D check"
+    assert "3-D solve" in (rows["verification_bem"]["note"] or "")
+    # A passing headless record is the stage's own evidence, and the note goes.
+    state["validation"]["three_d"] = {
+        "status": "passed", "state": "BEM_UNVALIDATED",
+        "badge": "3-D BEM, not validated",
+        "cases": {"ground": {}, "free": {}}}
     rows = {r["id"]: r for r in V.build_view(state, now=FIXED_NOW)["workflow_stages"]}
-    assert rows["verification_bem"]["complete"] is True
-    assert rows["verification_bem"]["manual_open"] is False
     assert rows["verification_bem"]["note"] is None
-    # a rejected import also closes it - the decision was made, honestly
-    state["validation"]["bem_manual"]["state"] = "BEM_REJECTED"
-    rows = {r["id"]: r for r in V.build_view(state, now=FIXED_NOW)["workflow_stages"]}
-    assert rows["verification_bem"]["complete"] is True
 
 
-def test_every_stage_row_carries_the_manual_and_note_fields():
+def test_every_stage_row_carries_the_note_fields():
     for label in (_first_run(), _run_view()):
         for r in label["workflow_stages"]:
-            assert "manual_open" in r and "note" in r and "blocked_by_evidence" in r
+            assert "note" in r and "blocked_by_evidence" in r
 
 
 # ---------------------------------------------------------------------------

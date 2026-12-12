@@ -265,14 +265,6 @@ class _Handler(BaseHTTPRequestHandler):
             # through the same lock, with limits.run_3d set.
             out = self.actions.start_run(body.get("definition"),
                                          run_3d=bool(body.get("run_3d")))
-        elif path == "/api/import":
-            # The value goes through unchanged: `None` means the run manifest's
-            # tolerance, then the default, and 0 is out of range rather than
-            # "use 6 dB" (audit B1, review of HORN-20).  `import_vips` owns the
-            # range check, so a bad number is a 400 from there.
-            out = self.actions.import_vips(run_id=body.get("run_id"),
-                                           subdir=body.get("subdir"),
-                                           tolerance_db=body.get("tolerance_db"))
         elif path == "/api/preview":
             out = self.actions.preview(run_id=body.get("run_id"),
                                        overrides=body.get("overrides") or {})
@@ -296,12 +288,6 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/api/diary/note":
             out = self.actions.diary_note(run_id=body.get("run_id"),
                                           text=body.get("text"))
-        elif path == "/api/decision":
-            out = self.actions.decision(run_id=body.get("run_id"),
-                                        kind=body.get("kind"),
-                                        reason=body.get("reason"),
-                                        note=body.get("note", ""),
-                                        actor=body.get("actor"))
         elif path == "/api/check3d":
             # The 3-D check runs on GitHub with the owner's own gh login.  It
             # starts only from this machine: a page reachable from anywhere must

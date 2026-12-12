@@ -353,7 +353,7 @@ def write_report(rows: list, axes: dict, source, path: Path, files: list | None 
            "These results come from the Stage 1 model: one-dimensional (plane wave) horn theory "
            "with a lumped-element driver, a piston-like mouth and no diffraction. It is very "
            "good for comparing shapes and sizes quickly, but absolute levels, off-axis "
-           "behaviour and fine detail need Stage 2 (ATH -> Gmsh -> AKABAK BEM) for the design "
+           "fine detail need the headless 3-D solve for the design "
            "you finally pick.",
            ""]
     path.write_text("\n".join(md), encoding="utf-8")

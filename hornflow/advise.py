@@ -390,7 +390,7 @@ def _report_part2(data: dict, path: Path, md: list, base, drv, ref, best,
            "",
            "* The horn is modelled as the equal-area round horn; the rectangular mouth's "
            "directivity (wide horizontally, narrower vertically) is what Stage 2 "
-           "(ATH -> Gmsh -> AKABAK) measures.",
+           "(the headless 3-D solve) measures.",
            "* Driver items marked ESTIMATE in the driver file are not measured - the low end and "
            "the rear-chamber resonance move with `fs`, `Qts` and `Vas`.",
            "* No diffraction, no losses, no room: absolute levels are approximate - comparisons, "

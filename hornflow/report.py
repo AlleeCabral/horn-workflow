@@ -229,7 +229,7 @@ def guidance_lines(params: Params, r: Result) -> list:
         out.append(
             f"Model limit: the throat is large (k*rt = {d['k_rt_at_fc']:.2f} at the cut-off), so "
             f"the 1D horn model used here is only a rough guide - real 3D behaviour and "
-            f"diffraction will differ. That is what Stage 2 (AKABAK, BEM) is for."
+            f"diffraction will differ. That is what the headless 3-D solve is for."
         )
 
     # ---- excursion ---------------------------------------------------------------
@@ -507,7 +507,7 @@ def write_report(params: Params, r: Result, path: str | Path,
         "",
         "Not covered: mouth/edge diffraction, higher-order modes, real 3D geometry, "
         "baffle/ground/wall placement, phase-plug and front-cavity detail, polar maps. "
-        "Those are Stage 2 (ATH -> Gmsh -> AKABAK BEM), which consumes this same "
+        "Those are the headless 3-D solve, which consumes this same "
         "definition file.",
         "",
     ]

@@ -21,77 +21,49 @@ VIEW_SCHEMA = "1.3"
 # publishes the list (``internal_names``) so a tab's guard reads it from the view
 # rather than carrying its own copy, which could drift from the state's ids.
 INTERNAL_WORDS = (
-    "GUI_REQUIRED", "MANUAL_SOLVE_PENDING", "MANUAL_SOLVE_COMPLETED",
-    "VIPS_IMPORTED", "INPUTS_GENERATED", "BEM_VALIDATED",
-    "BEM_ACCEPTED_WITH_TOLERANCE", "BEM_REJECTED", "pending_external",
-    "needs_input", "in_progress", "closed_rejected", "first_run",
-    "state_error", "not_applicable", "n/a dB", "headless",
+    "pending_external", "needs_input", "in_progress", "closed_rejected",
+    "first_run", "state_error", "not_applicable", "n/a dB", "headless",
 )
 
-# The eight manual-solve states, in order (the authoritative definition lives in
-# hornflow.physics.solvers.manual; repeated here only as a display order).
-BEM_STATES = (
-    "GUI_REQUIRED", "MANUAL_SOLVE_PENDING", "VIPS_IMPORTED",
-    "BEM_COMPARISON_COMPLETED", "BEM_VALIDATED", "BEM_REJECTED",
-    "BEM_ACCEPTED_WITH_TOLERANCE",
-)
-BEM_OPEN = ("GUI_REQUIRED", "MANUAL_SOLVE_PENDING")
+# The headless 3-D record's own words (HORN-217: the headless solve is the only
+# 3-D evidence).  `validation.three_d` carries the oracles' state and badge; a run
+# with no record, or one whose solver was skipped, has not run the check.
+THREE_D_STATE_LABELS = {"BEM_VALIDATED": "validated",
+                        "BEM_UNVALIDATED": "not validated"}
 
 
-def _bem_state(bem) -> str:
-    """The stored manual-solve state, migrated from the two retired names."""
-    from ...physics.solvers.manual import migrate
+def three_d_check(validation: dict) -> dict:
+    """The run's headless 3-D record, in the words the screens print.
 
-    return migrate((bem or {}).get("state") or "GUI_REQUIRED")
-
-
-def _chain(bem) -> list:
-    """The display order of the states: the stored one, migrated, retired names dropped.
-
-    A run written before 2026-12-02 may carry a chain with the two retired states in
-    it; the page shows the machine it is running under, not the one it was written by.
+    An unperformed check is an unknown, never a pass (decision D3).  The solver's
+    own skip reason travels beside the state, so "not run yet" can say why.
     """
-    from ...physics.solvers.manual import migrate
-
-    stored = [migrate(name) for name in ((bem or {}).get("chain") or BEM_STATES)]
-    seen: list = []
-    for name in stored:
-        if name in BEM_STATES and name not in seen:
-            seen.append(name)
-    return seen
-
-# The chip class the page gives each BEM state (HORN-67).  The class is a model
-# decision: special-casing one state in the page would render every other state
-# unstyled, so a state with no entry is a bug, not a blank chip.
-CHIP_CLASS = {
-    "GUI_REQUIRED": "warn",
-    "MANUAL_SOLVE_PENDING": "warn",
-    "VIPS_IMPORTED": "warn",
-    "BEM_COMPARISON_COMPLETED": "warn",
-    "BEM_VALIDATED": "ok",
-    "BEM_ACCEPTED_WITH_TOLERANCE": "warn",
-    "BEM_REJECTED": "bad",
-}
-
-# What unlocks the Workflow tab's W7 band, in the model's words (HORN-67).
-W7_LOCKED_TEXT = ("Unlocks at BEM_COMPARISON_COMPLETED, i.e. after a validated "
-                  "import.")
+    record = dict((validation or {}).get("three_d") or {})
+    state = str(record.get("state") or "")
+    ran = (str(record.get("status") or "") == "passed"
+           or bool(record.get("cases")))
+    return {
+        "record": record,
+        "ran": ran,
+        "state": state,
+        "label": ("not run yet" if not ran else
+                  THREE_D_STATE_LABELS.get(state, "run, not validated")),
+        "badge": record.get("badge"),
+        "solver": record.get("solver"),
+        "solver_version": record.get("solver_version"),
+        "status": record.get("status"),
+        "reason": record.get("reason"),
+    }
 
 # A run that still says "running" but has written no stage for this long is
 # reported as stalled, not as live progress (HORN-64).
 STALE_AFTER_S = 900
 
-EXPORT_EXTS = (".vips", ".txt", ".csv", ".dat", ".tsv", ".asc")
-
 # deliverables we fingerprint for the artifact list (relative to the run dir)
 ARTIFACT_PATHS = (
     "state.json", "logs.jsonl", "deliverables/report.md",
     "deliverables/printed.stl", "deliverables/viewer/viewer.html",
-    "deliverables/viewer/scene.glb", "deliverables/bem/bem.msh",
-    "deliverables/bem/driver_le.txt", "deliverables/bem/bem_manifest.json",
-    "deliverables/bem/akabak_recipe.md", "deliverables/bem/bem_manual_report.md",
-    "deliverables/bem/compare.md", "deliverables/bem/compare.png",
-    "deliverables/bem/curves_stage2.csv",
+    "deliverables/viewer/scene.glb",
     "stages/LIMIT_IMPACT_ANALYSIS/limit_impact.md",
 )
 
@@ -240,16 +212,6 @@ def _list_runs(run_dir):
         return []
     return sorted(p.name for p in parent.iterdir()
                   if p.is_dir() and (p / "state.json").is_file())
-BEM_STATE_LABELS = {
-    "INPUTS_GENERATED": "inputs ready",
-    "GUI_REQUIRED": "waiting for the manual solve",
-    "MANUAL_SOLVE_PENDING": "solve done, import pending",
-    "VIPS_IMPORTED": "imported, not compared yet",
-    "BEM_COMPARISON_COMPLETED": "compared with the 1-D model",
-    "BEM_VALIDATED": "validated",
-    "BEM_REJECTED": "rejected",
-    "BEM_ACCEPTED_WITH_TOLERANCE": "accepted above the tolerance",
-}
 GATE_STATUS_LABELS = {"passed": "done", "failed": "failed", "blocked": "blocked",
                       "running": "running", "skipped": "skipped",
                       "pending": "not started"}

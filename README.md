@@ -45,13 +45,12 @@ one command per job, and each one calls the function the app calls:
 ```bash
 python3 -m hornflow.cli run params/horn_jbl_1200b.yaml --out runs   # a design
 python3 -m hornflow.cli view                    # re-render the UI of the newest run
-python3 -m hornflow.cli import runs/<run>/deliverables/bem/export   # a .vips export
 python3 -m hornflow.cli mouth-ground            # the mouth-ground 3-D check
 ```
 
 `mouth-ground --state` reads the last check instead of starting one, and the old
-bare form (`hornflow.cli params/...`) and flags (`--bem-import`, `--emit-ui`)
-still work.
+bare form (`hornflow.cli params/...`) and the `--emit-ui` flag still work.  The
+3-D answer is the headless solve: `--run-3d` asks the pipeline for it.
 
 ### Docker, for a colleague without Python
 
@@ -71,7 +70,8 @@ Where to read next:
 - the design and decisions: [`docs/superpowers/specs/2026-11-26-hornflow-roadmap-design.md`](docs/superpowers/specs/2026-11-26-hornflow-roadmap-design.md);
 - the roadmap and every phase plan: [`docs/superpowers/plans/`](docs/superpowers/plans/);
 - the run's state file and its migrations: [`docs/schema.md`](docs/schema.md);
-- the manual 3-D check, its AKABAK ground rules and the import: [`docs/akabak.md`](docs/akabak.md);
+- the 3-D check and the headless solve: [`docs/adr.md`](docs/adr.md) (ADR-0018), and
+  [`docs/akabak.md`](docs/akabak.md) as the history of the retired cross-check;
 - the UI mockups: [`docs/ui/mockups/`](docs/ui/mockups/);
 - what sets a bass horn's resonances and its level, in plain words:
   [`docs/theory/horn-resonance-and-level.md`](docs/theory/horn-resonance-and-level.md).
@@ -203,7 +203,7 @@ from. From weakest to strongest:
 |---|---|---|
 | estimate | a closed form formula, no simulation | order of magnitude |
 | 1-D model | the fast simulation of this project | good for trends and for comparing designs |
-| 3-D BEM | a mesh solve in AKABAK, imported back | closest to reality short of measuring |
+| 3-D BEM | the headless mesh solve in this project | closest to reality short of measuring |
 | measured | a real measurement you supplied | the truth for that sample |
 
 **Excursion.** The cone has a maximum safe travel, called Xmax. The check predicts how
@@ -252,8 +252,8 @@ The CI rule on `main` lives in [docs/github-ruleset.json](docs/github-ruleset.js
 
 ## Glossary
 
-- **AKABAK**: the Windows acoustics program used as an occasional cross-check of the headless BEM, not as the solver; the pipeline's 3-D answer comes from `bempp-cl` inside the app or the CLI.
-- **BEM**: boundary element method, a 3-D solve of the acoustic field; hornflow runs it headlessly with `bempp-cl` (decision D1), and AKABAK is the cross-check.
+- **AKABAK**: the Windows acoustics program the project once used as a cross-check; it is history now, and the pipeline's 3-D answer comes from `bempp-cl` inside the app or the CLI.
+- **BEM**: boundary element method, a 3-D solve of the acoustic field; hornflow runs it headlessly with `bempp-cl` (decision D1), and that solve is the only 3-D evidence.
 - **Butterworth**: the standard filter shape the DSP high-pass uses, of order 2 or 4.
 - **cut-off frequency (fc)**: below this frequency the horn stops loading the driver and output falls.
 - **driver**: the loudspeaker unit itself, before it goes into any box.

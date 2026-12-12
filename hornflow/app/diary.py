@@ -135,12 +135,12 @@ def _badges(state: dict) -> list:
     if evidence:
         out.append({"kind": "evidence", "text": short_label(evidence),
                     "evidence": known_label(evidence)})
-    bem_state = str(((state.get("validation") or {}).get("bem_manual") or {})
-                    .get("state") or "")
-    if bem_state:
-        from .view import bem_label
-        out.append({"kind": "bem", "text": "3-D check: " + bem_label(bem_state),
-                    "state": bem_state})
+    # The headless 3-D check's own badge (HORN-217): the record in validation
+    # carries the oracles' state, and a run without one has not run the check.
+    from .views.common import three_d_check
+    check = three_d_check(state.get("validation") or {})
+    out.append({"kind": "bem", "text": "3-D check: " + check["label"],
+                "state": check["state"]})
     decision = decisions.last_decision(state)
     if decision:
         out.append({"kind": "decision", "text": str(decision.get("kind") or "decision"),

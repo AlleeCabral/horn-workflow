@@ -187,8 +187,8 @@ def acoustics_view(state: dict) -> dict:
             break
         if worst is None or RISK_ORDER[name] > RISK_ORDER[worst]:
             worst = name
-    measured = ((((state.get("validation") or {}).get("bem_manual") or {})
-                 .get("metrics") or {}).get("worst_diff_db"))
+    measured = ((state.get("validation") or {}).get("three_d") or {})
+    measured = measured.get("comparison") or None
     needs_3d = bool(bent and RISK_ORDER.get(worst, 2) >= 1 and measured is None)
     reason = None
     if needs_3d:

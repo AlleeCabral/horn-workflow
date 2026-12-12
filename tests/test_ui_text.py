@@ -84,6 +84,30 @@ def test_no_internal_name_on_a_real_runs_diary_tab(pipeline_run):
             word, _context(text, word))
 
 
+def test_no_served_text_names_the_retired_program(project):
+    """HORN-217: the app serves no AKABAK or .vips text, in any asset or view.
+
+    The view JSON is what /api/view serves, the shell is the page itself, and the
+    UI scripts are served beside them; every one is checked, so a sentence that
+    slipped back into a screen fails here.
+    """
+    from hornflow.app.actions import AppActions
+    from hornflow.viz import export
+
+    proj, run_id = project
+    app = AppActions(proj, base_definition=proj / "params" / "horn_jbl_1200b.yaml",
+                     run_dir=proj / "runs" / run_id)
+    view = app.view()
+    served = [V.to_json(view), export.render_shell(title="t", app_view=view)]
+    ui = ROOT / "hornflow" / "viz" / "viewer" / "ui"
+    served += [(ui / name).read_text(encoding="utf-8")
+               for name in ("app.js", "bench.js", "diary.js", "build.js",
+                            "bend.js", "sound.js", "joint.js")]
+    for text in served:
+        for word in ("AKABAK", "akabak", ".vips"):
+            assert word not in text, "the app still serves %r" % word
+
+
 def test_build_says_the_rings_mass_the_material_and_the_l_size(pipeline_run):
     """The Make region's words and the L explanation, from a real run (T16)."""
     view = _real_view(pipeline_run, "static")

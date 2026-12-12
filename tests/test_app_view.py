@@ -229,7 +229,7 @@ def test_first_run_fixture_has_no_run_and_five_blocking_questions():
                for q in view["questions"] for f in q["fields"])
     assert view["next_action"]["label"] == "Answer the required questions"
     assert len(view["next_action"]["blockers"]) == 5
-    assert view["manual_bem"]["available"] is False
+    assert view["three_d"]["ran"] is False
     assert view["gates"] and all(g["status"] == "pending" for g in view["gates"])
 
 
@@ -271,104 +271,29 @@ def test_gates_cover_all_sixteen_stages_and_flag_the_optional_one():
     assert view["gates"][-1]["stage"] == "REPORT_AND_EXPORT"
 
 
-def _state_with_bem(state_name, **extra):
-    """The fixture with the manual-solve state forced (the fixture is BEM_VALIDATED)."""
-    s = _state()
-    s["validation"]["bem_manual"]["state"] = state_name
-    s["validation"]["bem_manual"].update(extra)
-    return s
 
 
-def test_mode_and_manual_bem_are_derived_from_the_state():
-    view = _built()
-    assert view["mode"] == "review"                 # fixture ends BEM_VALIDATED
-    mb = view["manual_bem"]
-    assert mb["available"] is True and mb["state"] == "BEM_VALIDATED"
-    assert mb["chain"][0] == "GUI_REQUIRED" and mb["chain"][-1] == "BEM_VALIDATED"
-    assert len(mb["checklist"]) == 9
-    assert "GUI" in (mb["reason"] or "")
-    # the open (manual) phase is a different mode on the same shape
-    assert V.build_view(_state_with_bem("GUI_REQUIRED"), now=FIXED_NOW)["mode"] == \
-        "manual_bem"
-    # a failed stage wins over everything
-    s = _state_with_bem("GUI_REQUIRED")
-    s["stages"]["PHYSICAL_FEASIBILITY"] = {"status": "failed", "detail": "FEASIBILITY"}
-    assert V.build_view(s, now=FIXED_NOW)["mode"] == "blocked"
 
-
-def test_an_old_run_with_a_retired_state_reads_as_the_migrated_one():
-    """3.9: a state file from before 2026-12-01 loads, and is not rewritten on disk."""
-    old = _state_with_bem("MANUAL_SOLVE_COMPLETED")
-    view = V.build_view(old, now=FIXED_NOW)
-
-    assert view["manual_bem"]["state"] == "VIPS_IMPORTED"
-    assert view["import_panel"]["state"] == "VIPS_IMPORTED"
-    # the documented chain is the current one, whatever the file says
-    assert view["manual_bem"]["chain"][0] == "GUI_REQUIRED"
-    assert "MANUAL_SOLVE_COMPLETED" not in view["manual_bem"]["chain"]
-    # reading migrated it in memory only: the caller's state is untouched
-    assert old["validation"]["bem_manual"]["state"] == "MANUAL_SOLVE_COMPLETED"
-    # the earlier retired name lands on the state it used to precede
-    assert V.build_view(_state_with_bem("INPUTS_GENERATED"),
-                        now=FIXED_NOW)["manual_bem"]["state"] == "GUI_REQUIRED"
-
-
-def test_import_panel_carries_the_cli_command():
-    ip = _built()["import_panel"]
-    assert ip["available"] is False                # the static host cannot mutate
-    assert ip["export_dir"].endswith("bem/export")
-    assert ip["command"].startswith("python3 -m hornflow.cli import ")
-    assert ip["command"].endswith("bem/export")
-    assert ip["last_source"] and ip["last_utc"]    # the fixture records a real import
-    # ready only while the manual phase is open
-    assert V.build_view(_state_with_bem("MANUAL_SOLVE_PENDING"),
-                        now=FIXED_NOW)["import_panel"]["ready"] is True
-    assert ip["ready"] is False
-
-
-def test_outcome_reads_checks_and_metrics_from_validation():
-    state = _state()
-    state["validation"]["bem_manual"] = {
-        "state": "BEM_REJECTED", "validation_passed": True, "tolerance_db": 6.0,
-        "source": "Akabak-Rad1_23Sept26-Mic1.vips",
-        "imported_utc": "2026-10-03T18:00:00+00:00",
-        "checks": [{"name": "expected_file_exists", "passed": True, "severity": "hard",
-                    "detail": "10 file(s)"}],
-        "metrics": {"curve": "Mic1", "n_points": 24, "band_hz": [60.0, 200.0],
-                    "mean_diff_db": -8.68, "worst_diff_db": 11.64, "tolerance_db": 6.0},
-        "warnings": [],
-    }
-    view = V.build_view(state, now=FIXED_NOW)
-    oc = view["outcome"]
-    assert oc["bem"] == "BEM_REJECTED"
-    assert oc["exit"] == "re_export_or_relax_tolerance"
-    assert oc["evidence"] == "BEM_SIMULATION"
-    assert oc["metrics"]["worst_diff_db"] == 11.64
-    assert len(oc["checks"]) == 1
-    assert view["current_state"]["bem_state"] == "BEM_REJECTED"
 
 
 def test_next_action_rules_first_match_wins():
     def label(state):
         return V.build_view(state, now=FIXED_NOW)["next_action"]["label"]
 
-    assert label(_state_with_bem("GUI_REQUIRED")) == "Run the 3-D check"
-    assert label(_state_with_bem("MANUAL_SOLVE_PENDING")) == "Import & validate (.vips)"
-    # the retired name still reads: it is migrated in memory to VIPS_IMPORTED, so the
-    # whole-panel answer is the one that state gives (3.9)
-    assert label(_state_with_bem("MANUAL_SOLVE_COMPLETED")) == \
-        label(_state_with_bem("VIPS_IMPORTED"))
+    # The fixture carries no headless record, so the check is the next step.
+    assert label(_state()) == "Run the 3-D check"
 
-    s = _state_with_bem("BEM_REJECTED", metrics={
-        "curve": "Mic1", "n_points": 10, "worst_diff_db": 11.6, "mean_diff_db": -8.7,
-        "tolerance_db": 6.0, "band_hz": [60.0, 200.0]})
-    assert label(s) == "Re-export and retry"
+    ran = _state()
+    ran["validation"]["three_d"] = {"status": "passed",
+                                     "state": "BEM_UNVALIDATED",
+                                     "badge": "3-D BEM, not validated",
+                                     "cases": {"ground": {}, "free": {}}}
+    assert label(ran) == "Open the report"
 
-    assert label(_state()) == "Mark decided"          # fixture is BEM_VALIDATED
-
-    s = _state_with_bem("GUI_REQUIRED")               # a failed stage outranks all
-    s["stages"]["PHYSICAL_FEASIBILITY"] = {"status": "failed", "detail": "FEASIBILITY"}
-    assert label(s).startswith("Re-run from")
+    failed = _state()                               # a failed stage outranks all
+    failed["stages"]["PHYSICAL_FEASIBILITY"] = {"status": "failed",
+                                                 "detail": "FEASIBILITY"}
+    assert label(failed).startswith("Re-run from")
 
 
 def test_annotations_are_consistent_and_default_to_metres():
@@ -509,26 +434,25 @@ def test_pipeline_emits_a_consistent_view_model_and_shell(tmp_path):
     assert (vdir / "ui" / "app.css").is_file()
 
     # the Workflow tab has everything it renders from
-    for key in ("gates", "questions", "manual_bem", "import_panel", "outcome",
+    for key in ("gates", "questions", "three_d", "outcome",
                 "current_state", "next_action", "rerun", "artifacts", "annotations"):
         assert key in standalone, key
     assert len(standalone["gates"]) == 16
     assert len(standalone["questions"]) == 5
-    assert standalone["mode"] == "manual_bem"          # a fresh run stops at the GUI
-    assert standalone["manual_bem"]["state"] == "GUI_REQUIRED"
+    assert standalone["three_d"]["ran"] is False       # the headless solve was skipped
+    assert standalone["current_state"]["three_d_label"] == "not run yet"
     assert standalone["next_action"]["label"] == "Run the 3-D check"
     assert standalone["viewer"]["features"]["units"] == "m"
-    # read-only: no mutating action is offered by the static host
-    assert standalone["import_panel"]["available"] is False
 
 
-def test_pipeline_state_and_view_agree_on_the_manual_state(tmp_path):
+def test_pipeline_state_and_view_agree_on_the_three_d_state(tmp_path):
     s = run_pipeline(EXAMPLE, out_root=tmp_path, limits={"wall_mm": 18.0})
     run_dir = Path(s["run_dir"])
     state = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
     view = json.loads((run_dir / "deliverables" / "viewer"
                        / "app_view.json").read_text(encoding="utf-8"))
-    assert view["current_state"]["bem_state"] == state["validation"]["bem_manual"]["state"]
+    assert view["current_state"]["three_d_state"] == (
+        (state["validation"].get("three_d") or {}).get("state") or "")
     assert view["current_state"]["run_id"] == state["run"]["run_id"]
     assert view["outcome"]["hard_gates"] == \
         state["final_recommendations"]["hard_gates_passed"]
@@ -560,72 +484,6 @@ def test_old_runs_without_a_shell_still_open(tmp_path):
     assert "renderer.localClippingEnabled" in text
     assert (tmp_path / "viewer" / "scene.glb").is_file()
 
-
-def test_view_model_survives_a_full_import_cycle(tmp_path):
-    """After --bem-import the run re-emits a model that shows the outcome."""
-    from hornflow.workflow import bem_import
-    s = run_pipeline(EXAMPLE, out_root=tmp_path, limits={"wall_mm": 18.0})
-    run_dir = Path(s["run_dir"])
-    view = json.loads((run_dir / "deliverables" / "viewer"
-                       / "app_view.json").read_text(encoding="utf-8"))
-    ref = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))["simulation_runs"][0]
-
-    import numpy as np
-    freqs = list(np.asarray(ref["frequency_hz"], dtype=float)[:10])
-    spls = list(np.asarray(ref["spl_db"], dtype=float)[:10])
-    export = run_dir / "deliverables" / "bem" / "export"
-    export.mkdir(parents=True, exist_ok=True)
-    rows = [(f, 20e-6 * 1.4142135623730951 * 10 ** ((v + 1.0) / 20.0), 0.0)
-            for f, v in zip(freqs, spls)]
-    # a faithful AKABAK export: header timestamp, a Graph_Caption naming the Mic,
-    # and the Graph_Group the run's provenance is now checked against (audit B4)
-    lines = ["// Akabak-Demo   Spectrum Data  1/1/2030 12:00:00 PM",
-             "SourceDesc=VACS_Data_Text", "Data_Format=Complex",
-             "Data_LevelType=SoundPressure", "Data_AbscUnit=Hz", "Data_BaseUnit=Pa",
-             'Data_Legend="Mic1; x=0"',
-             'Graph_Caption="Mic Curve (point) - Mic1"',
-             'Graph_Group="AKABAK-t $$$ID1$$$"', "Data"]
-    lines += [" ".join(f"{x:.10g}" for x in r) for r in rows]
-    lines += ["Data_End", ""]
-    (export / "Akabak-t-Mic1.vips").write_bytes(
-        "\n".join(lines).replace("\n", "\r\n").encode("utf-8"))
-
-    res = bem_import.import_into_run(run_dir, export, tolerance_db=6.0)
-    assert res["state"] == "BEM_VALIDATED"
-
-    after = V.build_view(json.loads((run_dir / "state.json").read_text()), now=FIXED_NOW)
-    assert after["current_state"]["bem_state"] == "BEM_VALIDATED"
-    assert after["mode"] == "review"
-    assert after["outcome"]["checks"] and after["outcome"]["metrics"]
-    # the two horns tie, so the critic rejects the preference-decided winner, and
-    # the report says so; the decision is still the owner's next step (D4)
-    critic = {c["check"]: c for c in after["outcome"]["critic"]}
-    assert critic["preference_not_decisive"]["passed"] is False
-    assert critic["preference_not_decisive"]["severity"] == "reject"
-    assert after["next_action"]["label"] == "Mark decided"
-
-
-
-# ---------------------------------------------------------------------------
-#  --emit-ui: refresh the shell of a finished run without re-running
-# ---------------------------------------------------------------------------
-def test_emit_ui_refreshes_a_finished_run(tmp_path):
-    from hornflow.app import emit as emit_mod
-    s = run_pipeline(EXAMPLE, out_root=tmp_path, limits={"wall_mm": 18.0})
-    run_dir = Path(s["run_dir"])
-    vdir = run_dir / "deliverables" / "viewer"
-    glb_before = (vdir / "scene.glb").read_bytes()
-
-    res = emit_mod.emit_ui_for_run(run_dir, now=FIXED_NOW)
-    assert Path(res["files"]["viewer"]).is_file()
-    assert res["view"]["run"]["run_id"] == s["run_id"]
-    # the geometry is reused, not rebuilt
-    assert (vdir / "scene.glb").read_bytes() == glb_before
-    # and the standalone model still matches the embedded copy
-    standalone = json.loads((vdir / "app_view.json").read_text(encoding="utf-8"))
-    assert json.loads(_embedded((vdir / "viewer.html").read_text(encoding="utf-8"))) \
-        == standalone
-    assert standalone["generated_utc"] == FIXED_NOW
 
 
 def test_emit_ui_does_not_touch_state(tmp_path):
@@ -817,23 +675,6 @@ def test_the_view_mode_follows_the_run_status():
 # ---------------------------------------------------------------------------
 #  HORN-67 - the page renders the model's chip class, for every BEM state
 # ---------------------------------------------------------------------------
-def test_every_bem_state_has_a_chip_class():
-    from hornflow.physics.solvers.manual import ManualSolveState
-
-    for state in ManualSolveState:
-        st = _state()
-        st.setdefault("validation", {})["bem_manual"] = {"state": state.value}
-        view = V.build_view(st, now=FIXED_NOW)
-        assert view["outcome"]["chip_class"] in {"ok", "warn", "bad"}, state
-    st = _state()
-    st["validation"]["bem_manual"] = {"state": "BEM_ACCEPTED_WITH_TOLERANCE"}
-    assert V.build_view(st, now=FIXED_NOW)["outcome"]["chip_class"] == "warn"
-
-
-def test_w7_locked_text_comes_from_the_model():
-    view = _built()
-    assert view["outcome"]["w7_locked_text"] == V.W7_LOCKED_TEXT
-    assert "BEM_COMPARISON_COMPLETED" in V.W7_LOCKED_TEXT
 
 
 def test_a_stalled_run_does_not_read_as_live_progress():
@@ -956,8 +797,7 @@ def _bent_state():
                  "metadata": {}})
     state["fold_candidates"] = [fold]
     state["validation"] = dict(state.get("validation") or {},
-                               fold_id=fold["fold_id"],
-                               bem_manual={"state": "INPUTS_GENERATED"})
+                               fold_id=fold["fold_id"])
     return state
 
 
@@ -995,8 +835,12 @@ def test_a_medium_risk_bend_needs_a_three_dimensional_check():
     assert V.build_view(low_state, now=FIXED_NOW)["acoustics"]["needs_3d"] is False
 
     measured = _bent_state()
-    measured["validation"] = dict(measured["validation"],
-                                   bem_manual={"metrics": {"worst_diff_db": 1.2}})
+    measured["validation"] = dict(
+        measured["validation"],
+        three_d={"status": "passed",
+                 "comparison": {"badge": "3-D BEM", "mean_spl_diff_db": 0.0,
+                                "worst_spl_diff_db": 0.0, "mean_z_diff_db": 0.0,
+                                "band_hz": [60.0, 200.0]}})
     assert V.build_view(measured, now=FIXED_NOW)["acoustics"]["needs_3d"] is False
 
 

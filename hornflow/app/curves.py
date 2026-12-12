@@ -182,14 +182,13 @@ def headline(state: dict, analysis: dict | None = None) -> list[dict]:
     """At most four labelled numbers: what the run says, and how strong it is.
 
     The mean level, the loudest the gate voltage allows inside Xmax, the
-    recommended DSP high-pass, and the worst 3-D difference.  The last one is
-    ``None`` until a BEM export was imported and compared: an unperformed check
-    is an unknown, never a pass (decision D3, ADR-0015).
+    recommended DSP high-pass, and the 3-D check.  The last one is the headless
+    solve's own record (HORN-217); an unperformed check is an unknown, never a
+    pass (decision D3, ADR-0015).
     """
     state = state or {}
     analysis = analysis or {}
     validation = state.get("validation") or {}
-    metrics = (validation.get("bem_manual") or {}).get("metrics") or {}
 
     items: list[dict] = []
     if analysis:
@@ -212,17 +211,17 @@ def headline(state: dict, analysis: dict | None = None) -> list[dict]:
         else:
             item["detail"] = "no corner is needed in the simulated band"
         items.append(item)
-    worst = metrics.get("worst_diff_db")
-    from .view import bem_label
-    detail = "3-D check: " + bem_label(validation.get("bem_status"))
-    if worst is None:
+    from .views.common import three_d_check
+    check = three_d_check(validation)
+    if not check["ran"]:
         # A check that never ran is not evidence: no badge, and the page is told to
         # say so instead of printing "n/a" under a green 3-D BEM chip (item 5).
         items.append({"label": "3-D check", "value": None, "unit": "dB",
                       "text": "Not run yet", "evidence": None, "badge": None,
-                      "detail": detail})
+                      "detail": "3-D check: " + check["label"]})
     else:
-        item = {**labelled(worst, "dB", BEM),
-                "label": "3-D check (worst difference)", "detail": detail}
-        items.append(item)
+        items.append({"label": "3-D check", "value": None, "unit": "",
+                      "text": check["label"], "evidence": BEM,
+                      "badge": check["badge"],
+                      "detail": ("3-D check: " + (check["badge"] or check["label"]))})
     return items[:4]

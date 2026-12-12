@@ -26,7 +26,7 @@ widths: they are the regression and the fix that decision rests on.
 | `workflow-before-1440px.png` | 1440 px | the same, wide: every group expanded at once |
 | `workflow-after-375px.png` | 375 px, ADR-0013 evidence | summary + nine collapsed stages, the current one open, one column, nothing clipped |
 | `workflow-after-1440px.png` | 1440 px | the same, wide: two-column field grid, "report only / complete" engineering stages collapsed |
-| `workflow-live-1440px.png` | 1440 px | **M4**: the same page served by `python3 -m hornflow.app` and connected to a live host: a frozen brief (20/20 answers), 15/16 gates passed, `GUI_REQUIRED`, next action "Copy AKABAK checklist" with the exact command |
+| `workflow-live-1440px.png` | 1440 px | **M4**: the same page served by `python3 -m hornflow.app` and connected to a live host: a frozen brief (20/20 answers), 15/16 gates passed, the headless 3-D check ("not run yet"), next action "Run the 3-D check" |
 
 ## Regenerating
 

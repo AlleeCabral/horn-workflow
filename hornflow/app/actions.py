@@ -1,8 +1,7 @@
 """The app's mutating actions - pure Python, no HTTP.
 
 Every action here is a thin, typed call into an existing HornFlow function:
-`run_pipeline()`, `bem_import.import_into_run()`, the brief store, and the state
-store.  The HTTP layer only routes and serialises, so the whole action surface is
+`run_pipeline()`, the brief store, and the state store.  The HTTP layer only routes and serialises, so the whole action surface is
 unit-testable without a socket.
 
 Two invariants:
@@ -30,19 +29,6 @@ from .brief import BriefStore
 
 # what the run-progress panel may show from logs.jsonl
 LOG_TAIL = 40
-
-# One import at a time per run directory (HORN-63): the comparison writes a
-# figure and several artifacts, and the app is a ThreadingHTTPServer, so two
-# requests for the same run must not interleave.  The lock is per run, so two
-# different runs still import in parallel.
-_IMPORT_LOCKS: dict[str, threading.Lock] = {}
-_IMPORT_LOCKS_GUARD = threading.Lock()
-
-
-def _import_lock(run_dir: Path) -> threading.Lock:
-    key = str(Path(run_dir).resolve())
-    with _IMPORT_LOCKS_GUARD:
-        return _IMPORT_LOCKS.setdefault(key, threading.Lock())
 
 
 class ApiError(Exception):
@@ -98,59 +84,6 @@ CHECK3D_CASE = "mouth-ground"
 CHECK3D_CASES = ("mouth-ground",)
 CHECK3D_WORKFLOW = "bem.yml"
 
-
-def import_export(run_dir, folder, *, tolerance_db=None) -> dict:
-    """Validate and import one ``.vips`` export folder into one run.
-
-    The single implementation behind the app's Import and validate button and the
-    CLI's ``import`` command: the folder must sit inside the run's
-    ``deliverables/bem``, the tolerance is bounded here, the import is serialised
-    per run, and the two artifacts that project the state are refreshed once.
-    """
-    from ..physics.solvers import bem_manual
-    from ..workflow import bem_import, decisions
-
-    run_dir = Path(run_dir)
-    if tolerance_db is not None:
-        try:
-            tolerance_db = bem_manual.check_tolerance(tolerance_db)
-        except (TypeError, ValueError) as exc:
-            raise ApiError("tolerance_out_of_range", str(exc), status=400) from None
-    bem_dir = run_dir / "deliverables" / "bem"
-    cand = Path(folder).resolve()
-    try:
-        cand.relative_to(bem_dir.resolve())
-    except ValueError:
-        raise ApiError("path_rejected",
-                       f"{folder} is not inside the run's deliverables/bem",
-                       status=400) from None
-    if not cand.is_dir():
-        raise ApiError(
-            "no_export_folder",
-            "the export folder does not exist yet. Do the GUI solve, export "
-            "the .vips spectra into deliverables/bem/export, then import",
-            status=409)
-    from . import emit
-
-    with _import_lock(run_dir):
-        result = bem_import.import_into_run(run_dir, cand, tolerance_db=tolerance_db)
-        # The import changed the authoritative state; rebuild the page and the
-        # report here, in the app layer, instead of the workflow importing the app
-        # back (review of #22).  Each artifact is refreshed on its own.
-        emit.refresh_run(run_dir)
-    return {"ok": bool((result.get("validation") or {}).get("passed")),
-            "notice": decisions.import_notice(
-                result.get("stored_state"),
-                attempt_passed=result.get("attempt_passed") is not False),
-            "state": result.get("state"),
-            "stored_state": result.get("stored_state"),
-            "attempt_passed": result.get("attempt_passed"),
-            "validation": result.get("validation"),
-            "report": result.get("report"),
-            "tolerance_db": (result.get("validation") or {}).get("tolerance_db"),
-            # The CLI's `import` command prints this line beside the checks; the
-            # action computes it either way, so both surfaces say the same thing.
-            "metrics": result.get("metrics")}
 
 
 def _gh(*args: str):
@@ -661,20 +594,6 @@ class AppActions:
             return None
 
     # --------------------------------------------------------------- import
-    def import_vips(self, *, run_id, subdir=None, tolerance_db=None) -> dict:
-        """Validate + compare a ``.vips`` export.  The folder is never a path.
-
-        ``tolerance_db=None`` means the manifest's tolerance, then the default;
-        anything outside ``bem_manual.TOLERANCE_RANGE_DB`` is refused in
-        ``import_export``, which the CLI's ``import`` command calls too, so a typo
-        never reaches the comparison and the two surfaces cannot drift (D1).
-        """
-        run_dir = self._require_run(run_id)
-        folder = safe_under(run_dir / "deliverables" / "bem", subdir or "export")
-        res = import_export(run_dir, folder, tolerance_db=tolerance_db)
-        res["view"] = self.view()
-        return res
-
     def _finished_state(self, run_id, *, what: str) -> tuple[Path, object]:
         """The run folder and its finished state, or a refusal naming ``what``.
 
@@ -997,66 +916,6 @@ class AppActions:
                            status=409) from None
         return {"ok": True, "note": written}
 
-    # ------------------------------------------------------------- decision
-    def decision(self, *, run_id, kind, reason=None, note="", actor=None,
-                 now=None) -> dict:
-        """Record a structured decision.  Never changes a measured BEM result."""
-        from ..workflow import decisions
-
-        run_dir = self._require_run(run_id)
-        if kind not in decisions.DECISION_KINDS:
-            raise ApiError("unknown_decision", f"unknown decision {kind!r}")
-        if kind == "accept_unvalidated":
-            if reason not in ACCEPT_REASONS:
-                raise ApiError("reason_required", "choose one of the listed reasons",
-                               allowed=list(ACCEPT_REASONS))
-            if reason == "Other" and not str(note or "").strip():
-                raise ApiError("note_required", "'Other' needs a note")
-
-        effects = {
-            "accept_unvalidated": "the acoustic result stays unvalidated",
-            "accept_validated": "the BEM-validated result is accepted",
-            "reject_design": "the design is rejected; a new candidate is needed",
-        }
-
-        def apply(st):
-            bem = (st.validation or {}).get("bem_manual") or {}
-            if decisions.last_decision({"decision_log": st.decision_log}) is not None:
-                raise ApiError("already_decided",
-                               "this run already holds a decision; a later BEM "
-                               "import supersedes it, nothing else does", status=409)
-            allowed = decisions.allowed_decisions(bem.get("state"))
-            if kind not in allowed:
-                if kind == "accept_unvalidated" and bem.get("state") == "BEM_VALIDATED":
-                    raise ApiError("already_validated",
-                                   "this candidate is BEM_VALIDATED; acceptance is "
-                                   "not needed", status=409)
-                raise ApiError("decision_not_allowed",
-                               f"{kind} is not allowed while the BEM state is "
-                               f"{bem.get('state')}", status=409,
-                               allowed=sorted(allowed))
-            entry = {
-                "utc": now or _now(), "stage": "FINAL_DECISION",
-                "event": "decision", "kind": kind, "reason": reason or "",
-                "note": str(note or "").strip(), "actor": actor or self.author or "",
-                "bem_state": bem.get("state"),
-                "bem_status": (st.validation or {}).get("bem_status"),
-                "tolerance_db": bem.get("tolerance_db"),
-                "result_hash": _hash_json({"checks": bem.get("checks"),
-                                           "metrics": bem.get("metrics")}),
-                "effect": effects[kind],
-                "superseded": False,
-            }
-            st.decision_log.append(entry)
-            st.validation.setdefault("decisions", []).append(entry)
-            if kind == "accept_unvalidated":
-                st.validation["accepted_unvalidated"] = True
-            return entry
-
-        entry = update_state(run_dir / "state.json", apply)
-        self._refresh_outputs(run_dir)
-        return {"ok": True, "decision": entry, "view": self.view()}
-
     # --------------------------------------------------- the 3-D check on GitHub
     def check3d_command(self, case: str = CHECK3D_CASE) -> str:
         """The exact command a reader runs by hand when gh is not usable here."""
@@ -1070,23 +929,9 @@ class AppActions:
         """Start the 3-D check with the owner's own gh login (module function)."""
         return start_check3d(case)
 
-    def _refresh_outputs(self, run_dir) -> dict:
-        """Rebuild the view and the report after a write that changed state (S10, S12).
-
-        Both artifacts are projections of ``state.json``, so a decision or an
-        import must refresh them now rather than leave them stale until the next
-        pipeline run.  ``emit.refresh_run`` refreshes each on its own: a run with
-        no scene yet keeps whatever it has.
-        """
-        from . import emit
-
-        return emit.refresh_run(run_dir)
-
-
 # --------------------------------------------------------------------------- #
 #  helpers
 # --------------------------------------------------------------------------- #
-ACCEPT_REASONS = _view.ACCEPT_REASONS
 
 
 def _hash_json(obj) -> str:
