@@ -147,9 +147,11 @@ def test_the_page_styles_a_stalled_run():
 def test_app_js_exposes_the_tab_registry_and_reads_the_model():
     text = (UI / "app.js").read_text(encoding="utf-8")
     assert "window.HornflowTabs" in text and "register: function" in text
-    assert "oc.chip_class" in text
-    assert "out.notice" in text
-    assert "w7_locked_text" in text
+    # The summary reads the model's 3-D words, and the outcome strip the model's
+    # critic list; the manual import notice and the W7 text left with HORN-217.
+    assert "threeDChipClass(" in text
+    assert "cs.three_d_label" in text
+    assert "oc.critic" in text
 
 
 def test_app_js_has_no_dash_escapes():

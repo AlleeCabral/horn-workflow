@@ -27,7 +27,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from hornflow.app.actions import ACCEPT_REASONS, ApiError, AppActions, safe_under  # noqa: E402
+from hornflow.app.actions import ApiError, AppActions, safe_under  # noqa: E402
 from hornflow.app.brief import BriefStore, slugify, validate_values      # noqa: E402
 from hornflow.app.server import create_server                            # noqa: E402
 from hornflow.app.view import VIEW_SCHEMA                                # noqa: E402
@@ -44,7 +44,7 @@ ANSWERS = {
 }
 
 
-from conftest import (BEM_MANIFEST, _actions, copy_exports, load_state_file,
+from conftest import (_actions, load_state_file,
                       update_state)  # noqa: E402
 
 
@@ -497,21 +497,6 @@ def test_runs_show_how_each_run_ended(project):
     assert entry["status"] == "interrupted"
 
 
-def test_a_decision_on_a_run_still_being_written_is_refused(project):
-    """The pipeline saves the whole state after every stage: a write now is lost."""
-    proj, run_id = project
-    state_path = proj / "runs" / run_id / "state.json"
-    update_state(state_path, lambda st: st.set_run_status("running"))
-    before = len(load_state_file(state_path).decision_log)
-    a = _actions(project)
-    with pytest.raises(ApiError) as exc:
-        a.decision(run_id=run_id, kind="accept_unvalidated", reason=ACCEPT_REASONS[0])
-    assert exc.value.code == "run_in_progress"
-    assert exc.value.status == 409
-    # and nothing was written into the state the pipeline owns
-    assert len(load_state_file(state_path).decision_log) == before
-
-
 def test_a_failed_run_is_adopted_so_progress_does_not_show_the_last_one(project):
     def runner(path, out_root, limits, progress):
         from hornflow.domain.state import DesignState
@@ -534,196 +519,11 @@ def test_a_failed_run_is_adopted_so_progress_does_not_show_the_last_one(project)
 
 
 # --------------------------------------------------------------------------- #
-#  4. decisions - an audit record that never rewrites a measurement
+#  4. a mutating call names its run
 # --------------------------------------------------------------------------- #
-def test_decision_requires_a_fixed_reason_and_a_note_for_other(project):
-    a = _actions(project)
-    with pytest.raises(ApiError) as exc:
-        a.decision(run_id=project[1], kind="accept_unvalidated", reason="invented reason")
-    assert exc.value.code == "reason_required"
-    assert exc.value.extra["allowed"] == list(ACCEPT_REASONS)
-    with pytest.raises(ApiError) as exc:
-        a.decision(run_id=project[1], kind="accept_unvalidated", reason="Other", note="  ")
-    assert exc.value.code == "note_required"
-    with pytest.raises(ApiError) as exc:
-        a.decision(run_id=project[1], kind="delete_everything")
-    assert exc.value.code == "unknown_decision"
-
-
-def test_accepting_unvalidated_records_an_audit_entry_and_leaves_the_result_alone(
-        project):
-    a = _actions(project)
-    before = a._state()                               # noqa: SLF001
-    bem_before = dict(before.validation.get("bem_manual") or {})
-    out = a.decision(run_id=project[1], kind="accept_unvalidated",
-                     reason="AKABAK Free/export limitation",
-                     note="prototype only", actor="alex",
-                     now="2026-10-04T12:00:00+00:00")
-    assert out["ok"] is True
-    entry = out["decision"]
-    assert entry["reason"] == "AKABAK Free/export limitation"
-    assert entry["note"] == "prototype only"
-    assert entry["actor"] == "alex"
-    assert entry["utc"] == "2026-10-04T12:00:00+00:00"
-    assert len(entry["result_hash"]) == 64
-    assert entry["effect"] == "the acoustic result stays unvalidated"
-
-    after = a._state()                                # noqa: SLF001
-    bem_after = dict(after.validation.get("bem_manual") or {})
-    # the measurement is untouched: same BEM state, same checks
-    assert bem_after.get("state") == bem_before.get("state")
-    assert bem_after.get("checks") == bem_before.get("checks")
-    assert after.validation.get("bem_status") == before.validation.get("bem_status")
-    # and the decision is recorded, with the persistent warning
-    assert after.decision_log[-1]["event"] == "decision"
-    assert after.decision_log[-1]["kind"] == "accept_unvalidated"
-    assert after.validation["accepted_unvalidated"] is True
-    assert out["view"]["unvalidated_accepted"] is True
-
-
-def test_a_validated_candidate_cannot_be_accepted_as_unvalidated(project):
-    """The guard that stops BEM_VALIDATED being overwritten by 'accept'."""
-    import json as _json
-
-    proj, run_id = project
-    a = _actions(project)
-    path = proj / "runs" / run_id / "state.json"
-    raw = _json.loads(path.read_text(encoding="utf-8"))
-    raw["validation"]["bem_manual"]["state"] = "BEM_VALIDATED"
-    raw["validation"]["bem_status"] = "validated"
-    path.write_text(_json.dumps(raw), encoding="utf-8")
-    with pytest.raises(ApiError) as exc:
-        a.decision(run_id=run_id, kind="accept_unvalidated", reason=ACCEPT_REASONS[0])
-    assert exc.value.code == "already_validated"
-    assert exc.value.status == 409
-    # and nothing was recorded
-    after = _json.loads(path.read_text(encoding="utf-8"))
-    assert not after["validation"].get("accepted_unvalidated")
-    assert not any(e.get("event") == "accept_unvalidated"
-                   for e in after.get("decision_log") or [])
-
-
-# ------------------------------------------------- the one decision model (S8 to S10)
-def test_rejected_import_is_labelled_rejected(project):
-    """The model owns the verdict wording; the page only renders it (S9)."""
-    proj, run_id = project
-    a = _actions(project)
-    copy_exports(proj / "runs" / run_id)
-    out = a.import_vips(run_id=run_id, tolerance_db=6.0)
-    assert out["state"] == "BEM_REJECTED"
-    assert out["view"]["outcome"]["label"].startswith("BEM rejected")
-    assert out["view"]["outcome"]["tone"] == "bad"
-    assert set(out["view"]["outcome"]["allowed_decisions"]) == {
-        "accept_unvalidated", "reject_design"}
-    # and the rejected run closes the verification stage instead of "running"
-    stages = {s["id"]: s for s in out["view"]["workflow_stages"]}
-    assert stages["verification_bem"]["status"] == "closed_rejected"
-
-
-def test_decision_completes_final_stage_and_survives_reemit(project):
-    """'Final decision' is complete only once a decision exists, and it is re-emitted."""
-    proj, run_id = project
-    a = _actions(project)
-    before = {s["id"]: s for s in a.view()["workflow_stages"]}
-    assert before["final_decision"]["status"] != "complete"
-    a.decision(run_id=run_id, kind="accept_unvalidated", reason=ACCEPT_REASONS[0])
-    v = a.view()
-    assert v["mode"] == "decided"
-    assert {s["id"]: s for s in v["workflow_stages"]}["final_decision"]["status"] == "complete"
-    snap = json.loads((a.run_dir / "deliverables" / "viewer" / "app_view.json")
-                      .read_text(encoding="utf-8"))
-    assert snap["mode"] == "decided"
-
-
-def test_validated_run_offers_accept_validated(project):
-    """BEM_VALIDATED allows the validated acceptance and nothing else (D1)."""
-    proj, run_id = project
-    a = _actions(project)
-    copy_exports(proj / "runs" / run_id)
-    a.import_vips(run_id=run_id, tolerance_db=12.0)
-    allowed = a.view()["outcome"]["allowed_decisions"]
-    assert "accept_validated" in allowed and "accept_unvalidated" not in allowed
-    a.decision(run_id=run_id, kind="accept_validated")
-    assert a.view()["mode"] == "decided"
-    with pytest.raises(ApiError) as exc:
-        a.decision(run_id=run_id, kind="reject_design")
-    assert exc.value.code == "already_decided"
-
-
-def test_a_later_import_supersedes_an_earlier_decision(project):
-    """A decision cannot outlive the evidence it was made on (S8)."""
-    proj, run_id = project
-    a = _actions(project)
-    a.decision(run_id=run_id, kind="accept_unvalidated", reason=ACCEPT_REASONS[0])
-    assert a.view()["mode"] == "decided"
-    copy_exports(proj / "runs" / run_id)
-    a.import_vips(run_id=run_id, tolerance_db=12.0)
-    st = load_state_file(proj / "runs" / run_id / "state.json")
-    events = [e.get("event") for e in st.decision_log]
-    assert "decision_superseded" in events
-    assert st.decision_log[-1]["by"] == "bem_import"
-    assert a.view()["mode"] != "decided"
-
-
-def test_the_report_stops_saying_pending_after_an_import(project):
-    """The report is refreshed from state, not left stale next to a solved run (S10)."""
-    proj, run_id = project
-    a = _actions(project)
-    report = proj / "runs" / run_id / "deliverables" / "report.md"
-    assert "3-D BEM verification is **GUI_REQUIRED**" in report.read_text(encoding="utf-8")
-    copy_exports(proj / "runs" / run_id)
-    a.import_vips(run_id=run_id, tolerance_db=12.0)
-    text = report.read_text(encoding="utf-8")
-    assert "3-D BEM verification is **GUI_REQUIRED**" not in text
-    assert "3-D BEM verification is **BEM_" in text
-
-
-def test_import_without_an_export_folder_fails_with_an_actionable_message(project):
-    a = _actions(project)
-    shutil.rmtree(_project_root(project) / "runs" / project[1] / "deliverables"
-                  / "bem" / "export", ignore_errors=True)
-    with pytest.raises(ApiError) as exc:
-        a.import_vips(run_id=project[1])
-    assert exc.value.code == "no_export_folder"
-    assert "export the .vips" in exc.value.message
-
-
-def test_import_folder_cannot_be_traversed(project):
-    a = _actions(project)
-    with pytest.raises(ApiError) as exc:
-        a.import_vips(run_id=a.run_dir.name, subdir="../../../../etc")
-    assert exc.value.code == "path_rejected"
-
-
-# --------------------------------------------------------------------------- #
-#  4b. every mutating call names its run; an unreadable state is visible
-#      (audit S1, S2)
-# --------------------------------------------------------------------------- #
-def test_decision_for_other_run_is_refused(project):
-    """Two tabs, one project: the tab showing run X cannot decide for run Y."""
-    a = _actions(project)
-    other = "run_not_this_one"
-    with pytest.raises(ApiError) as exc:
-        a.decision(run_id=other, kind="accept_unvalidated", reason=ACCEPT_REASONS[0])
-    assert exc.value.code == "run_mismatch" and exc.value.status == 409
-    assert exc.value.extra == {"expected": a.run_dir.name, "got": other}
-    assert not load_state_file(a.run_dir / "state.json").validation.get(
-        "accepted_unvalidated")
-
-
-def test_import_for_other_run_is_refused_before_reading_its_exports(project):
-    a = _actions(project)
-    before = (a.run_dir / "state.json").read_bytes()
-    with pytest.raises(ApiError) as exc:
-        a.import_vips(run_id="run_not_this_one")
-    assert exc.value.code == "run_mismatch" and exc.value.status == 409
-    assert (a.run_dir / "state.json").read_bytes() == before
-
-
 @pytest.mark.parametrize("call", [
-    lambda a: a.decision(run_id=None, kind="accept_unvalidated",
-                         reason=ACCEPT_REASONS[0]),
-    lambda a: a.import_vips(run_id=None),
+    lambda a: a.preview(run_id=None, overrides={}),
+    lambda a: a.diary_note(run_id=None, text="x"),
 ])
 def test_a_mutating_call_with_a_missing_run_id_is_refused(project, call):
     """None is not "the current run": an unnamed run is refused, never guessed."""
@@ -733,20 +533,6 @@ def test_a_mutating_call_with_a_missing_run_id_is_refused(project, call):
     assert exc.value.code == "run_id_required" and exc.value.status == 400
     assert not load_state_file(a.run_dir / "state.json").validation.get(
         "accepted_unvalidated")
-
-
-def test_accepted_with_tolerance_is_its_own_state(project):
-    """Review of #12, decision D1: a relaxed acceptance never reads as validated."""
-    a = _actions(project)
-    copy_exports(a.run_dir)
-    out = a.import_vips(run_id=a.run_dir.name, tolerance_db=12.0)
-    assert out["state"] == "BEM_ACCEPTED_WITH_TOLERANCE"
-    stored = load_state_file(a.run_dir / "state.json").validation
-    assert stored["bem_status"] == "accepted_with_tolerance"
-    v = a.view()
-    assert v["current_state"]["bem_state"] == "BEM_ACCEPTED_WITH_TOLERANCE"
-    assert v["outcome"]["bem"] == "BEM_ACCEPTED_WITH_TOLERANCE"
-    assert v["mode"] == "review"
 
 
 def test_corrupt_state_is_reported_not_treated_as_a_first_run(project):
@@ -788,26 +574,6 @@ def test_progress_survives_an_unreadable_state(project):
     assert prog["stages"] == [] and prog["percent"] == 0
 
 
-def test_the_decision_is_written_through_the_locked_writer(project, monkeypatch):
-    from hornflow.app import actions as actions_mod
-
-    calls = []
-    real = actions_mod.update_state
-
-    def spy(path, fn):
-        calls.append(Path(path).name)
-        return real(path, fn)
-
-    monkeypatch.setattr(actions_mod, "update_state", spy)
-    a = _actions(project)
-    a.decision(run_id=a.run_dir.name, kind="accept_unvalidated",
-               reason=ACCEPT_REASONS[0])
-    assert calls == ["state.json"]
-
-
-# --------------------------------------------------------------------------- #
-#  5. over HTTP - a real ThreadingHTTPServer on an ephemeral port
-# --------------------------------------------------------------------------- #
 @pytest.fixture
 def server(project):
     a = _actions(project, runner=lambda *args: {"run_id": "run_http_1"})
@@ -918,24 +684,19 @@ def test_traversal_through_the_api_is_refused(server):
     assert code == 400 and body["error"]["code"] == "path_rejected"
     code, body = _post(base, "/api/run", {"definition": "../../etc/passwd"})
     assert code == 400 and body["error"]["code"] == "unknown_definition"
-    code, body = _post(base, "/api/import", {"run_id": a.run_dir.name,
-                                            "subdir": "../../../../etc"})
-    assert code == 400 and body["error"]["code"] == "path_rejected"
 
 
 def test_a_mutating_post_names_its_run(server):
     """The HTTP contract behind audit S1: a stale tab cannot write to this run."""
     base, a = server
-    payload = {"kind": "accept_unvalidated", "reason": ACCEPT_REASONS[0]}
-    code, body = _post(base, "/api/decision", payload)
+    payload = {"overrides": {}}
+    code, body = _post(base, "/api/preview", payload)
     assert code == 400 and body["error"]["code"] == "run_id_required"
-    code, body = _post(base, "/api/decision", dict(payload, run_id="run_not_this_one"))
+    code, body = _post(base, "/api/preview", dict(payload, run_id="run_not_this_one"))
     assert code == 409 and body["error"]["code"] == "run_mismatch"
     assert body["error"]["expected"] == a.run_dir.name
-    code, body = _post(base, "/api/decision", dict(payload, run_id=a.run_dir.name))
-    assert code == 200 and body["ok"] is True
-    code, body = _post(base, "/api/import", {"run_id": "run_not_this_one"})
-    assert code == 409 and body["error"]["code"] == "run_mismatch"
+    code, body = _post(base, "/api/preview", dict(payload, run_id=a.run_dir.name))
+    assert code == 200
 
 
 def test_the_full_brief_run_decision_loop_over_http(server):
@@ -952,14 +713,8 @@ def test_the_full_brief_run_decision_loop_over_http(server):
     code, prog = _get(base, "/api/progress")
     assert code == 200 and prog["state"] == "done"
     assert prog["run_id"] == "run_http_1"
-    code, body = _post(base, "/api/decision", {
-        "run_id": a.run_dir.name,
-        "kind": "accept_unvalidated",
-        "reason": "Partial evidence accepted for prototype only", "actor": "http"})
-    assert code == 200 and body["ok"] is True
-    assert body["view"]["unvalidated_accepted"] is True
     code, view = _get(base, "/api/view")
-    assert code == 200 and view["unvalidated_accepted"] is True
+    assert code == 200 and view["unvalidated_accepted"] is False
     assert view["live"]["state"] == "done"
 
 
@@ -1201,70 +956,6 @@ def test_a_loopback_bind_is_quiet(project, monkeypatch, capsys):
     assert capsys.readouterr().err == ""
 
 
-# --------------------------------------------------------------------------- #
-#  6b. the tolerance the request names is the tolerance that is used (B1)
-#
-#  The server passed `body.get("tolerance_db") or 6.0`, so over HTTP a zero
-#  became 6 dB and a null never reached the manifest: the UI could express
-#  neither "use the tolerance this run was set up with" nor "reject
-#  everything" (review of HORN-20, audit B1).
-# --------------------------------------------------------------------------- #
-def _set_manifest_tolerance(run_dir, value, *, present=True):
-    """Rewrite the run manifest's tolerance, or remove the field entirely."""
-    man = Path(run_dir) / BEM_MANIFEST
-    raw = json.loads(man.read_text(encoding="utf-8"))
-    if present:
-        raw["tolerance_db"] = value
-    else:
-        raw.pop("tolerance_db", None)
-    man.write_text(json.dumps(raw, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-
-
-@pytest.mark.parametrize("bad", [0, 1e9])
-def test_over_http_a_tolerance_outside_the_range_is_a_400_and_writes_nothing(server, bad):
-    base, actions = server
-    copy_exports(actions.run_dir)
-    before = (actions.run_dir / "state.json").read_bytes()
-    code, out = _post(base, "/api/import",
-                      {"run_id": actions.run_dir.name, "tolerance_db": bad})
-    assert code == 400, out
-    assert out["error"]["code"] == "tolerance_out_of_range"
-    assert (actions.run_dir / "state.json").read_bytes() == before
-
-
-def test_over_http_a_null_tolerance_uses_the_manifests_value(server):
-    """Null means the run's own tolerance, not the 6 dB default (B1)."""
-    base, actions = server
-    copy_exports(actions.run_dir)
-    _set_manifest_tolerance(actions.run_dir, 5.0)
-    code, out = _post(base, "/api/import",
-                      {"run_id": actions.run_dir.name, "tolerance_db": None})
-    assert code == 200, out
-    assert out["tolerance_db"] == 5.0
-    assert out["state"] == "BEM_REJECTED"
-
-
-def test_over_http_a_null_tolerance_falls_back_to_the_default(server):
-    """Manifest with no tolerance: the default it is, still named once."""
-    from hornflow.physics.solvers.bem_manual import DEFAULT_TOLERANCE_DB
-
-    base, actions = server
-    copy_exports(actions.run_dir)
-    _set_manifest_tolerance(actions.run_dir, None, present=False)
-    code, out = _post(base, "/api/import",
-                      {"run_id": actions.run_dir.name, "tolerance_db": None})
-    assert code == 200, out
-    assert out["tolerance_db"] == pytest.approx(DEFAULT_TOLERANCE_DB)
-
-
-# --------------------------------------------------------------------------- #
-#  7. the app starts on the right project, and with no runs (audit U1, U2)
-#
-#  The brief used to start from the alphabetically first definition in params/
-#  whatever was on screen, so a user who opened a run and froze a brief built a
-#  different horn.  With no run at all the static route answered a JSON 404, so
-#  a fresh project never reached the questions it has to answer.
-# --------------------------------------------------------------------------- #
 def test_freeze_uses_the_selected_runs_definition(project):
     """The brief starts from the run on screen, not the first file (U1)."""
     proj, run_id = project
@@ -1431,7 +1122,8 @@ def _write_old_decision(project, run_id):
     """Write the pre-Task-14 decision shape: the event *is* the kind (S8)."""
     entry = {"utc": "2026-11-29T10:00:00Z", "stage": "FINAL_DECISION",
              "event": "accept_unvalidated", "kind": "accept_unvalidated",
-             "reason": ACCEPT_REASONS[0], "note": "", "actor": "owner",
+             "reason": "Partial evidence accepted for prototype only", "note": "",
+             "actor": "owner",
              "bem_state": "GUI_REQUIRED", "superseded": False}
 
     def apply(st):
@@ -1455,17 +1147,17 @@ def test_an_old_format_decision_still_reads_as_decided(project):
     assert decisions.is_decided(old) is True
 
 
-def test_a_run_decided_under_main_refuses_a_second_decision(project):
+def test_a_run_decided_under_main_still_reads_as_decided(project):
+    """The app writes no decision now, but an old run's record still reads."""
     proj, run_id = project
     a = _actions(project)
     _write_old_decision(project, run_id)
     v = a.view()
     assert v["mode"] == "decided"
     assert v["outcome"]["decided"] is True
-    with pytest.raises(ApiError) as exc:
-        a.decision(run_id=run_id, kind="accept_unvalidated",
-                   reason=ACCEPT_REASONS[0])
-    assert exc.value.code == "already_decided"
+    # The app offers no decision any more (HORN-217): the new view has no
+    # allowed set to render, which the old one did.
+    assert "allowed_decisions" not in v["outcome"]
 
 
 def test_the_report_reads_the_same_decision_reader():
@@ -1479,56 +1171,6 @@ def test_the_report_reads_the_same_decision_reader():
     assert "decision recorded: **accept_unvalidated**" in text
 
 
-def test_unvalidated_accepted_clears_when_the_decision_is_superseded(project):
-    """The warning is about the decision in force, not a flag that never clears."""
-    from hornflow.workflow import decisions
-
-    proj, run_id = project
-    a = _actions(project)
-    a.decision(run_id=run_id, kind="accept_unvalidated", reason=ACCEPT_REASONS[0])
-    assert a.view()["unvalidated_accepted"] is True
-
-    def supersede(st):
-        prior = decisions.last_decision({"decision_log": st.decision_log})
-        prior["superseded"] = True
-        st.decision_log.append({"utc": "2026-11-30T00:00:00Z",
-                                "stage": "FINAL_DECISION", "by": "test",
-                                "event": "decision_superseded"})
-
-    update_state(a.run_dir / "state.json", supersede)
-    v = a.view()
-    assert v["outcome"]["decided"] is False
-    assert v["unvalidated_accepted"] is False
-    assert v["outcome"]["allowed_decisions"]     # a new decision is offered again
-
-
-def test_a_closed_rejected_stage_is_closed_not_current(project):
-    """A rejected BEM result closes its stage; it is not the stage to work on."""
-    proj, run_id = project
-    a = _actions(project)
-    update_state(a.run_dir / "state.json",
-                 lambda st: st.validation.__setitem__(
-                     "bem_manual", {"state": "BEM_REJECTED"}))
-    v = a.view()
-    stages = v["workflow_stages"]
-    stage = {s["id"]: s for s in stages}["verification_bem"]
-    assert stage["status"] == "closed_rejected"
-    assert stage["open_by_default"] is False
-    complete = sum(1 for s in stages if s["status"] == "complete")
-    assert v["current_state"]["stages_complete"] == complete + 1
-
-
-
-# --------------------------------------------------------------------------- #
-#  8. the import toast is the model's sentence (HORN-67)
-# --------------------------------------------------------------------------- #
-def test_the_import_notice_comes_from_the_model(project):
-    a = _actions(project)
-    copy_exports(a.run_dir)
-    relaxed = a.import_vips(run_id=a.run_dir.name, tolerance_db=12.0)
-    assert relaxed["notice"] == {
-        "text": "Imported: accepted with a relaxed tolerance (not validated)",
-        "tone": "warn"}
 
 
 def test_no_post_route_answers_a_500(server):

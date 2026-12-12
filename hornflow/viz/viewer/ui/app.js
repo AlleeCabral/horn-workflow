@@ -79,22 +79,6 @@
     } catch (e) { /* private mode: degrade silently */ }
     return null;
   }
-  // The model names every decision it allows; the page only renders them.
-  var DECISION_TEXT = {
-    accept_unvalidated: {
-      text: 'Accept as unvalidated',
-      title: 'Records a decision. It does NOT validate the acoustic result.'
-    },
-    accept_validated: {
-      text: 'Accept as validated',
-      title: 'Records that the BEM-validated result is accepted.'
-    },
-    reject_design: {
-      text: 'Reject the design',
-      title: 'Records that this candidate is rejected and a new one is needed.'
-    }
-  };
-
   function band(title, chip) {
     var body = h('div', { class: 'body' });
     var head = h('header', {}, [h('h2', { text: title })]);
@@ -351,26 +335,12 @@
 
   tabButtons.forEach(wireTab);
 
-  function bemChipClass(state) {
-    // The BEM state classes come from the model (HORN-67): one table for every
-    // state, so a state the page did not special-case still gets a class.
-    var oc = view.outcome || {};
-    var map = { ok: 'validated', warn: 'optional', bad: 'rejected' };
-    if ((state === oc.bem || state === 'BEM_ACCEPTED_WITH_TOLERANCE') &&
-        map[oc.chip_class]) {
-      return map[oc.chip_class];
-    }
-    if (state === 'validated') return 'validated';
-    if (state === 'rejected') return 'rejected';
-    // A run that stopped writing is its own state and its own colour: it used
-    // to render as a blank chip beside "running" (review of HORN-54).
+  function threeDChipClass(state) {
+    // The chip's class is the model's 3-D state (HORN-217): a validated solve is
+    // green, everything else is the quiet tone; a stopped run keeps its colour.
     if (state === 'stalled') return 'stalled';
-    if (state === 'failed' || state === 'blocked' || state === 'interrupted') return 'failed';
-    if (state === 'running' || state === 'GUI_REQUIRED' ||
-        state === 'MANUAL_SOLVE_PENDING' || state === 'MANUAL_SOLVE_COMPLETED') {
-      return 'running';
-    }
-    return '';
+    if (state === 'failed' || state === 'blocked') return 'failed';
+    return state === 'BEM_VALIDATED' ? 'validated' : 'optional';
   }
 
   // ---------------------------------------------------------------- run picker
@@ -494,8 +464,8 @@
     var comp = view.completion || {};
     var act = view.brief_actions || {};
     var b = band('Current state',
-                 { text: cs.bem_label || 'not started',
-                   cls: bemChipClass(cs.bem_state || view.mode) });
+                 { text: cs.three_d_label || 'not started',
+                   cls: threeDChipClass(cs.three_d_state || view.mode) });
 
     var kv = h('dl', { class: 'kv kv-summary' });
     function row(k, v) {
@@ -515,7 +485,7 @@
         + (comp.required_fields_total || 0)
         + '  (' + (comp.blocker_count || 0) + ' blocking)');
     row('validation warnings', String(cs.warnings || 0));
-    row('3-D check', cs.bem_label || 'not started');
+    row('3-D check', cs.three_d_label || 'not started');
     b.body.appendChild(kv);
 
     // exactly one primary action, visually obvious
@@ -675,51 +645,6 @@
     });
     btns.appendChild(run);
 
-    if ((view.manual_bem || {}).available) {
-      var imp = h('button', { class: 'btn', type: 'button',
-                              text: 'Import & validate (.vips)',
-                              title: 'Validates the exported .vips spectra and '
-                                     + 'compares them with the 1-D reference.' });
-      imp.addEventListener('click', function () {
-        post('/api/import', { run_id: currentRunId() }).then(function (out) {
-          applyView(out.view);
-          // The sentence and its tone are the model's (HORN-67).
-          var notice = out.notice || { text: 'Imported', tone: 'warn' };
-          note(notice.text, notice.tone);
-        }).catch(function (e) { note('Import failed: ' + e.message, 'bad'); });
-      });
-      btns.appendChild(imp);
-    }
-
-    // The model says which decisions this run allows, and stops saying so once a
-    // decision is in force (S9, S10).  Reading a verdict field here was the bug:
-    // it does not exist, so the accept button never appeared (review of #22).
-    var oc = view.outcome || {};
-    (oc.allowed_decisions || []).forEach(function (kind) {
-      var spec = DECISION_TEXT[kind];
-      if (!spec) return;
-      var sel = null;
-      if (kind === 'accept_unvalidated') {
-        sel = h('select', { class: 'finput', id: 'acc-reason',
-                            'aria-label': 'reason for accepting unvalidated' });
-        (view.accept_reasons || []).forEach(function (r) {
-          sel.appendChild(h('option', { value: r }, [r]));
-        });
-        btns.appendChild(sel);
-      }
-      var btn = h('button', { class: 'btn', type: 'button', text: spec.text,
-                              title: spec.title });
-      btn.addEventListener('click', function () {
-        var body = { run_id: currentRunId(), kind: kind };
-        if (sel) body.reason = sel.value;
-        post('/api/decision', body).then(function (out) {
-          applyView(out.view);
-          note((out.view.outcome || {}).label || 'Decision recorded.',
-               (out.view.outcome || {}).tone || 'warn');
-        }).catch(function (e) { note('Decision failed: ' + e.message, 'bad'); });
-      });
-      btns.appendChild(btn);
-    });
     box.appendChild(btns);
     box.appendChild(h('div', { class: 'muted topgap',
       text: 'Start run calls the pipeline in this process, with no shell and no '
@@ -865,9 +790,7 @@
       ]));
     }
     (stage.panels || []).forEach(function (p) {
-      if (p === 'manual_bem') { frag.appendChild(bandManualBem()); }
-      if (p === 'import') { frag.appendChild(bandImport()); }
-      if (p === 'outcome') { frag.appendChild(bandOutcome()); }
+      if (p === 'three_d') { frag.appendChild(bandThreeD()); }
       if (p === 'rerun') { frag.appendChild(bandRerun()); }
     });
     if (!stage.group_ids.length && !(stage.panels || []).length &&
@@ -943,201 +866,31 @@
 
 
   // ---------------------------------------------------------------- W5
-  function order(chain, s) { var i = (chain || []).indexOf(s); return i < 0 ? 99 : i; }
-
-  function bandManualBem() {
-    var mb = view.manual_bem || {};
-    if (!mb.available) {
-      var locked = band('W5 \u00b7 manual AKABAK checkpoint',
-                        { text: 'locked', cls: 'locked' });
-      locked.body.appendChild(h('div', { class: 'muted',
-        text: 'Unlocks when the folded design has passed and the 3-D inputs exist.' }));
-      return locked.root;
-    }
-    var state = mb.state || 'INPUTS_GENERATED';
-    var b = band('Manual solve checkpoint',
-                 { text: mb.state_label || 'inputs ready', cls: bemChipClass(state) });
-
-    var track = h('div', { class: 'gates' });
-    (mb.chain || []).forEach(function (s, index) {
-      var here = (s === state);
-      var cls = here ? bemChipClass(s)
-                     : (order(mb.chain, s) < order(mb.chain, state) ? 'passed' : 'optional');
-      var label = (mb.chain_labels || [])[index] || 'step ' + (index + 1);
-      track.appendChild(h('div', { class: 'gate' }, [
-        h('span', { class: 'chip ' + cls, text: here ? '\u25c9' : '\u25cb' }),
-        h('span', { class: 'nm', text: label + (here ? '  \u2190 current' : '') })
-      ]));
-    });
-    b.body.appendChild(track);
-    b.body.appendChild(h('div', { class: 'muted spaced',
-      text: 'The import below reaches the next step; this panel does not.' }));
-
-    if (mb.reason) {
-      b.body.appendChild(h('div', { class: 'na spaced' }, [
-        h('div', { class: 'why', text: mb.reason })]));
-    }
+  // The headless 3-D check, and only that (HORN-217): its state, its oracle
+  // badge, the cases it solved and the reason it was skipped.  Nothing here
+  // imports a file from another program or records a verdict.
+  function bandThreeD() {
+    var t = view.three_d || {};
+    var b = band('3-D check', t.ran
+      ? { text: t.state_label || 'run',
+          cls: (t.state === 'BEM_VALIDATED') ? 'passed' : 'optional' }
+      : { text: 'not run yet', cls: 'optional' });
     var kv = h('dl', { class: 'kv spaced' });
-    [['solver', (mb.solver_label || '-')
-        + (mb.solver_version ? '  (' + mb.solver_version + ')' : '')],
-     ['export dir', mb.export_dir || '-'],
-     ['manifest', mb.manifest || '-'],
-     ['recipe', mb.recipe || '-'],
-     ['.vips found', String(mb.exported_files || 0)
-        + (mb.newest_export_utc ? '  (newest ' + mb.newest_export_utc + ')' : '')]
+    [['state', t.state_label || (t.ran ? 'run' : 'not run yet')],
+     ['badge', t.badge || '-'],
+     ['solver', (t.solver || '-') + (t.solver_version ? '  (' + t.solver_version + ')' : '')],
+     ['cases', (t.cases || []).join(', ') || '-'],
+     ['drive', (t.drive_v === null || t.drive_v === undefined) ? '-'
+               : (t.drive_v + ' V rms, ' + t.distance_m + ' m')],
+     ['why', t.reason || '-']
     ].forEach(function (r) {
       kv.appendChild(h('dt', { text: r[0] }));
-      kv.appendChild(h('dd', {}, [h('code', { text: String(r[1]) })]));
+      kv.appendChild(h('dd', { text: String(r[1]) }));
     });
     b.body.appendChild(kv);
-
-    // checklist - ticks live in this browser only and never touch state
-    var key = 'hornflow.ticks.' + ((view.run && view.run.run_id) || 'x');
-    var ticks = {};
-    try { ticks = JSON.parse(store(key) || '{}'); } catch (e) { ticks = {}; }
-    var list = h('div', { class: 'spaced' });
-    (mb.checklist || []).forEach(function (item) {
-      var cb = h('input', { type: 'checkbox' });
-      cb.checked = !!ticks[item.key];
-      cb.addEventListener('change', function () {
-        ticks[item.key] = cb.checked;
-        store(key, JSON.stringify(ticks));
-      });
-      list.appendChild(h('label', { class: 'check' }, [cb, h('span', { text: item.text })]));
-    });
-    b.body.appendChild(list);
-    b.body.appendChild(h('div', { class: 'muted',
-      text: 'Ticks are a memory aid stored in this browser only; they never advance '
-            + 'the run state.' }));
-
-    b.body.appendChild(h('div', { class: 'spaced' }, [
-      copyBtn('Copy AKABAK checklist',
-              'Checklist file: ' + (mb.recipe || 'deliverables/bem/akabak_recipe.md')),
-      ' ',
-      copyBtn('Open export folder', mb.export_dir || ''),
-      ' ',
-      todoBtn('I exported the files',
-              'A convenience flag only; the import is what advances the state (M4).')
-    ]));
-    b.body.appendChild(h('details', { class: 'tb spaced' }, [
-      h('summary', { text: 'Troubleshooting' }),
-      h('ul', {}, [
-        h('li', { text: 'no window appears \u2192 run winecfg once, then retry the launcher' }),
-        h('li', { text: 'Cannot locate VACS dialog \u2192 harmless, or use the Files route' }),
-        h('li', { text: 'flat or empty curve \u2192 Throat not Driven, or the diaphragm is '
-                        + 'not coupled to the BEM' }),
-        h('li', { text: 'model tiny or huge \u2192 the mesh is in metres; scaling must be 1' }),
-        h('li', { text: 'export folder stays empty \u2192 tick Text format under VACS '
-                        + '\u2192 Spectrum way of output' })
-      ])
-    ]));
-    return b.root;
-  }
-
-
-  // ---------------------------------------------------------------- W6
-  function bandImport() {
-    var mb = view.manual_bem || {};
-    var ip = view.import_panel || {};
-    var chain = mb.chain || [];
-    var open = mb.available && order(chain, ip.state) >= order(chain, 'MANUAL_SOLVE_PENDING');
-    var b = band('.vips import', open
-      ? { text: ip.ready ? 'ready' : 'waiting', cls: ip.ready ? 'running' : 'optional' }
-      : { text: 'locked', cls: 'locked' });
-    if (!open) {
-      b.body.appendChild(h('div', { class: 'muted',
-        text: 'Unlocks after the manual solve.' }));
-      return b.root;
-    }
-    var kv = h('dl', { class: 'kv' });
-    [['export dir', ip.export_dir || '-'],
-     ['expects', '*.vips  (required spectrum: Mic1 or H 0-90)'],
-     ['enabled at', ip.enabled_when_label || 'after the manual solve'],
-     ['last import', (ip.last_source || '-')
-        + (ip.last_utc ? '  at ' + ip.last_utc : '')],
-     ['.vips found', String(mb.exported_files || 0)]
-    ].forEach(function (r) {
-      kv.appendChild(h('dt', { text: r[0] }));
-      kv.appendChild(h('dd', {}, [h('code', { text: String(r[1]) })]));
-    });
-    b.body.appendChild(kv);
-    b.body.appendChild(h('div', { class: 'spaced' }, [
-      todoBtn('Import & validate (.vips)',
-              'The import writes the validation block into state.json, so it needs the '
-              + 'local host (M4). Until then copy the command below.'),
-      ' ',
-      copyBtn('Copy import command', ip.command || '')
-    ]));
-    if (ip.command) b.body.appendChild(h('pre', { class: 'cmd', text: ip.command }));
-    return b.root;
-  }
-
-
-  // ---------------------------------------------------------------- W7
-  function bandOutcome() {
+    // The critic's findings are the model's own and stay on the tab.
     var oc = view.outcome || {};
-    var chain = (view.manual_bem && view.manual_bem.chain) || [];
-    var open = order(chain, oc.bem) >= order(chain, 'VIPS_IMPORTED');
-    var toneCls = { ok: 'validated', warn: 'optional', bad: 'rejected' };
-    var b = band('Validation outcome', open
-      ? { text: oc.label || oc.bem || '', cls: toneCls[oc.tone] || 'optional' }
-      : { text: 'locked', cls: 'locked' });
-    if (!open) {
-      b.body.appendChild(h('div', { class: 'muted',
-        text: oc.w7_locked_text || 'Unlocks after a validated import.' }));
-      return b.root;
-    }
-    // The model owns the verdict wording and its tone (S9); the page used to
-    // build the banner from the raw BEM state and show it as a running chip.
-    var banner = h('div', { class: 'na' });
-    banner.appendChild(h('div', { class: 'lbl', text: oc.label || 'Awaiting the import' }));
-    if (oc.bem === 'BEM_REJECTED') {
-      var mm0 = oc.metrics || {};
-      if (mm0.mean_diff_db !== undefined) {
-        banner.appendChild(h('div', { class: 'why', text:
-          'mean ' + fmt(mm0.mean_diff_db, 2) + ' dB \u00b7 worst |\u0394| '
-          + fmt(mm0.worst_diff_db, 2) + ' dB vs ' + fmt(oc.tolerance_db, 1)
-          + ' dB tolerance' }));
-      }
-    }
-    b.body.appendChild(banner);
-
-    if ((oc.checks || []).length) {
-      var t = h('table', { class: 'tbl spaced' });
-      t.appendChild(h('tr', {}, [h('th', { text: 'check' }), h('th', { text: 'result' }),
-                                 h('th', { text: 'severity' }),
-                                 h('th', { text: 'detail' })]));
-      oc.checks.forEach(function (c) {
-        t.appendChild(h('tr', {}, [
-          h('td', { text: c.name }),
-          h('td', { class: c.passed ? 'ok' : 'bad', text: c.passed ? 'pass' : 'FAIL' }),
-          h('td', { text: c.severity || '' }),
-          h('td', { text: c.detail || '' })
-        ]));
-      });
-      b.body.appendChild(t);
-    }
-    var mm = oc.metrics;
-    if (mm) {
-      var kv = h('dl', { class: 'kv spaced' });
-      [['curve compared', mm.curve], ['points', mm.n_points],
-       ['band (Hz)', mm.band_hz ? mm.band_hz[0].toFixed(0) + ' to '
-                                  + mm.band_hz[1].toFixed(0) : '-'],
-       ['mean difference (dB)', fmt(mm.mean_diff_db, 2)],
-       ['worst |difference| (dB)', fmt(mm.worst_diff_db, 2)],
-       ['evidence', evidenceWords(oc.evidence) || '-']
-      ].forEach(function (r) {
-        kv.appendChild(h('dt', { text: r[0] }));
-        kv.appendChild(h('dd', { text: (r[1] === null || r[1] === undefined)
-                                      ? '-' : String(r[1]) }));
-      });
-      b.body.appendChild(kv);
-      b.body.appendChild(h('div', { class: 'muted',
-        text: 'The AKABAK peak-rendering convention (+3.01 dB) is removed by the .vips '
-              + 'parser, so these are rms-referenced and directly comparable with the '
-              + '1-D model.' }));
-    }
-    if (oc.critic && oc.critic.length) {
+    if ((oc.critic || []).length) {
       var cr = h('div', { class: 'spaced' });
       cr.appendChild(h('div', { class: 'muted', text: 'critic' }));
       oc.critic.forEach(function (c) {
@@ -1149,16 +902,15 @@
       });
       b.body.appendChild(cr);
     }
-    b.body.appendChild(h('div', { class: 'spaced' }, [
-      todoBtn('Re-export and retry',
-              'Reopens the checklist; no state change is needed for this.'),
-      ' ',
-      todoBtn('Accept as unvalidated',
-              'Reserved: fixed reasons plus an optional note will be required (M4), and '
-              + 'it writes a decision_log entry.')
-    ]));
+    b.body.appendChild(h('div', { class: 'muted spaced',
+      text: t.ran
+        ? 'These numbers are the solve’s own; the field map and the event '
+          + 'figures on Sound are read from the same solves.'
+        : 'The 3-D solve is the only 3-D evidence. Run it with --bem-3d, or from '
+          + 'the run buttons above.' }));
     return b.root;
   }
+
 
   // ---------------------------------------------------------------- W8
   function bandRerun() {

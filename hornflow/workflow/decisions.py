@@ -12,21 +12,6 @@ from __future__ import annotations
 # the closed set of decisions a run may record
 DECISION_KINDS = ("accept_unvalidated", "accept_validated", "reject_design")
 
-# BEM states whose evidence is enough for the validated acceptance (decision D1)
-VALIDATED_STATES = ("BEM_VALIDATED", "BEM_ACCEPTED_WITH_TOLERANCE")
-TOLERANCE_STATE = "BEM_ACCEPTED_WITH_TOLERANCE"
-REJECTED_STATE = "BEM_REJECTED"
-OPEN_STATES = ("GUI_REQUIRED", "MANUAL_SOLVE_PENDING")
-
-
-def allowed_decisions(bem_state) -> set:
-    """The decisions this BEM state permits; the UI offers only these."""
-    state = str(bem_state or "")
-    if state in VALIDATED_STATES:
-        return {"accept_validated", "reject_design"}
-    return {"accept_unvalidated", "reject_design"}
-
-
 def is_decided(state) -> bool:
     """True when the last recorded decision has not been superseded.
 
@@ -68,42 +53,3 @@ def _decision_entries(container) -> list:
     if not isinstance(container, dict):
         return []
     return list(container.get("decision_log") or container.get("decisions") or [])
-
-
-
-def import_notice(stored_state, *, attempt_passed: bool = True) -> dict:
-    """The wording and tone of the import toast, owned by the model (HORN-67).
-
-    Composing this sentence in the page from the raw state would word one outcome
-    two ways.  One table, one wording.
-    """
-    state = str(stored_state or "")
-    if not attempt_passed:
-        return {"text": f"Imported: this attempt failed; the run is still {state}",
-                "tone": "bad"}
-    if state == "BEM_VALIDATED":
-        return {"text": "Imported: BEM validated", "tone": "ok"}
-    if state == TOLERANCE_STATE:
-        return {"text": "Imported: accepted with a relaxed tolerance "
-                        "(not validated)", "tone": "warn"}
-    if state == REJECTED_STATE:
-        return {"text": "Imported: the comparison rejected this result",
-                "tone": "bad"}
-    return {"text": f"Imported: {state or 'no state change'}", "tone": "warn"}
-
-
-def outcome_label(bem_state, *, decided: bool = False, tolerance_db=None) -> tuple:
-    """``(label, tone)`` for the outcome strip; the model owns this wording (S9)."""
-    state = str(bem_state or "")
-    if decided:
-        return "Decision recorded", "ok"
-    if state == "BEM_VALIDATED":
-        return "BEM validated", "ok"
-    if state == TOLERANCE_STATE:
-        granted = f" ({float(tolerance_db):g} dB)" if tolerance_db is not None else ""
-        return f"BEM accepted with a tolerance{granted}", "warn"
-    if state == REJECTED_STATE:
-        return "BEM rejected", "bad"
-    if state in OPEN_STATES:
-        return "BEM not solved yet", "warn"
-    return "No BEM verification", "warn"

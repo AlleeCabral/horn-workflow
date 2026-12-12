@@ -29,7 +29,6 @@ from ..manufacturing.portable import PortableTransformer
 from ..manufacturing.portable import report as portable_report
 from ..manufacturing import exporters
 from ..physics.feasibility import FeasibilityEvaluator
-from ..physics.solvers.akabak import AkabakSolver
 from ..physics.solvers.webster import WebsterSolver
 from ..reporting import markdown
 from ..reporting.limit_impact import build_limit_impacts
@@ -479,31 +478,12 @@ class Pipeline:
 
     # ------------------------------------------------------------------ 10
     def stage_3d(self):
-        from ..manufacturing import meshbuild as _mb
         from ..physics.solvers import registry
 
-        # The AKABAK inputs stay the external cross-check until the import is
-        # retired; they are not the result.  The headless solver is the stage.
-        cav = _mb.cavity_mesh(self.chosen_fold, k=4)
-        ak = AkabakSolver(self.params)
-        info = ak.write_inputs(cav, self.deliverables / "bem", run_id=self.run_id,
-                               project=self.params.project,
-                               input_path=run_input_path(self.run_dir, self.state),
-                               run_dir=self.run_dir)
-        self.state.validation["bem_inputs"] = {
-            k: self._rel(v) for k, v in info["files"].items()}
-        self.state.validation["bem_status"] = info["status"]
-        self.state.validation["bem_manual"] = {
-            "state": info["manual_state"],
-            "chain": info["state_chain"],
-            "solver": info["solver"],
-            "solver_version": info["solver_version"],
-            "export_dir": self._rel(info["manifest"].export_dir),
-            "manifest": self._rel(info["files"]["manifest"]),
-            "reason": info["reason"],
-            "next_action": "run the GUI solve, export .vips, then re-run with --bem-import",
-        }
-
+        # The headless solver is the 3-D stage and the only one (HORN-217): no
+        # recipe is written for a GUI and no import is waited for.  3-D evidence is
+        # what this stage solves, and `validation.three_d` is the record the app
+        # reads.
         requested = bool(self.limits.get("run_3d"))
         record = {"status": "skipped", "reason": "not requested",
                   "install": registry.INSTALL_HINT}
@@ -542,8 +522,7 @@ class Pipeline:
         self.log.log(Stage.THREE_DIMENSIONAL_VERIFICATION.value, record["status"],
                      severity="warning" if record["status"] == "skipped" else "info",
                      detail=record.get("reason") or record.get("solver", ""),
-                     artifacts=[self._rel(info["files"].get("recipe", "")),
-                                self._rel(info["files"].get("manifest", ""))])
+                     artifacts=[])
         return "passed" if record["status"] == "passed" else "skipped"
 
     def _solve_three_d(self, registry, plan) -> tuple:

@@ -37,7 +37,7 @@ for entry in (ROOT, TOOLS):
 import dom_support                                                      # noqa: E402
 import layout_support                                                   # noqa: E402
 
-from hornflow.app.actions import ACCEPT_REASONS, ApiError, AppActions  # noqa: E402
+from hornflow.app.actions import ApiError, AppActions  # noqa: E402
 from hornflow.app.server import create_server                          # noqa: E402
 from hornflow.io.artifacts import atomic_write                          # noqa: E402
 from hornflow.io.state_store import load_state_file                     # noqa: E402
@@ -46,9 +46,8 @@ from session_run import prepared_run                                    # noqa: 
 
 BASE_DEFINITION = "params/horn_jbl_1200b.yaml"
 BEM_FIXTURES = ROOT / "tests" / "fixtures" / "bem_export"
-BEM_MANIFEST = Path("deliverables") / "bem" / "bem_manifest.json"
 
-__all__ = ["ACCEPT_REASONS", "ApiError", "AppActions", "copy_exports", "live_server_factory",
+__all__ = ["ApiError", "AppActions", "live_server_factory",
            "load_state_file", "project", "pipeline_run", "run_copy", "update_state",
            "fold_design_state"]
 
@@ -183,37 +182,6 @@ def fold_design_state(run_dir) -> dict:
         "kind": "fold", "fold_id": chosen.get("fold_id"),
         "family": chosen.get("family"), "saved_utc": None}
     return state
-
-
-def copy_exports(run_dir, pattern: str = "Akabak-Rad1_23Sept26-*") -> Path:
-    """Copy the fixture ``.vips`` exports into a run and age its manifest.
-
-    The fixture exports carry September 2026 timestamps in their headers, so the
-    run manifest's ``generated_utc`` is moved back to 2026-09-01.  Without that,
-    the import validation in Phase 0 Task 6 would reject every fixture as older
-    than the generated inputs.
-    """
-    run_dir = Path(run_dir)
-    dest = run_dir / "deliverables" / "bem" / "export"
-    dest.mkdir(parents=True, exist_ok=True)
-    copied = []
-    for src in sorted(BEM_FIXTURES.glob(pattern)):
-        shutil.copy2(src, dest / src.name)
-        copied.append(src.name)
-    if not copied:
-        raise FileNotFoundError(f"no fixture export matches {pattern} in {BEM_FIXTURES}")
-    _set_manifest_generated(run_dir, "2026-09-01T00:00:00Z")
-    return dest
-
-
-def _set_manifest_generated(run_dir: Path, stamp: str) -> None:
-    man = run_dir / BEM_MANIFEST
-    if not man.is_file():
-        raise FileNotFoundError(f"the run has no BEM manifest at {man}")
-    raw = json.loads(man.read_text(encoding="utf-8"))
-    raw["generated_utc"] = stamp
-    atomic_write(man, (json.dumps(raw, indent=2, sort_keys=True) + "\n")
-                 .encode("utf-8"))
 
 
 def pinch_sections_at(monkeypatch, station: float, factor: float,

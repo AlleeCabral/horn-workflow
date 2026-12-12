@@ -262,7 +262,7 @@ def verify(design, m: mesh.SurfaceMesh, msh_path=None, solid=None) -> list:
 
     if msh_path is not None:
         info = mesh.read_msh22(msh_path)
-        add("MSH file version is 2.2 (the version AKABAK reads)",
+        add("MSH file version is 2.2 (the version the 3-D check reads)",
             info["version"] == mesh.MSH_VERSION, f"version {info['version']}")
         add("physical groups present",
             {"source", "wall", "interface"} <= set(info["physical"].values()),

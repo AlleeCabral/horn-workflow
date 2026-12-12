@@ -1,11 +1,11 @@
 """The four CLI commands, each one the app's own action (HORN-192).
 
-`run`, `view`, `import` and `mouth-ground` are the command forms of what the
+`run`, `view` and `mouth-ground` are the command forms of what the
 local host already does, so a CLI caller and a page click cannot drift apart:
-`run` calls `run_pipeline`, `view` calls `emit.emit_ui_for_run`, `import` calls
+`run` calls `run_pipeline`, `view` calls `emit.emit_ui_for_run`, and
 `hornflow.app.actions.import_export` (the function behind the app's Import and
 validate button) and `mouth-ground` calls `AppActions.start_check3d`.
-The bare definition form and `--bem-import`/`--emit-ui` are the old spellings
+The bare definition form and `--emit-ui` are the old spellings
 and are tested to stay.
 
 Run standalone:   python3 tests/test_cli_commands.py
@@ -110,48 +110,8 @@ def _run_with_export(tmp_path) -> tuple[Path, Path]:
     return run_dir, export
 
 
-def test_import_command_calls_the_shared_import(monkeypatch, tmp_path):
-    run_dir, export = _run_with_export(tmp_path)
-    rec = _Recorder({"ok": True, "state": "MANUAL_SOLVE_PENDING",
-                     "stored_state": "MANUAL_SOLVE_PENDING", "attempt_passed": True,
-                     "report": "deliverables/bem/compare.md",
-                     "validation": {"checks": [], "warnings": [], "passed": True},
-                     "metrics": None})
-    monkeypatch.setattr(app_actions, "import_export", rec)
-    assert cli.main(["import", str(export)]) == 0
-    (args, kwargs) = rec.calls[0]
-    assert args == (run_dir.resolve(), export.resolve())
-    assert kwargs["tolerance_db"] is None
 
 
-def test_import_command_passes_the_tolerance(monkeypatch, tmp_path):
-    _, export = _run_with_export(tmp_path)
-    rec = _Recorder({"ok": True, "state": "BEM_ACCEPTED_WITH_TOLERANCE",
-                     "stored_state": "BEM_ACCEPTED_WITH_TOLERANCE",
-                     "attempt_passed": True, "report": "r",
-                     "validation": {"checks": [], "warnings": [], "passed": True},
-                     "metrics": None})
-    monkeypatch.setattr(app_actions, "import_export", rec)
-    assert cli.main(["import", str(export), "--tolerance-db", "12"]) == 0
-    assert rec.calls[0][1]["tolerance_db"] == 12.0
-
-
-def test_import_command_refuses_a_folder_outside_the_runs_export(monkeypatch, tmp_path):
-    run_dir, _ = _run_with_export(tmp_path)
-    elsewhere = run_dir / "deliverables"
-    rec = _Recorder({})
-    monkeypatch.setattr(app_actions, "import_export", rec)
-    assert cli.main(["import", str(elsewhere)]) == 2
-    assert rec.calls == []
-
-
-def test_import_command_refuses_a_folder_outside_a_run(monkeypatch, tmp_path):
-    rec = _Recorder({})
-    monkeypatch.setattr(app_actions, "import_export", rec)
-    elsewhere = tmp_path / "loose"
-    elsewhere.mkdir()
-    assert cli.main(["import", str(elsewhere)]) == 2
-    assert rec.calls == []
 
 
 def test_mouth_ground_starts_the_case_through_the_app_action(monkeypatch, capsys):
@@ -188,18 +148,4 @@ def test_mouth_ground_without_gh_names_the_command(monkeypatch, capsys):
     assert "tools/task remote mouth-ground" in out
 
 
-def test_the_shared_import_refuses_a_folder_outside_bem(tmp_path):
-    """The app and the CLI inherit this guard from the one function (HORN-192)."""
-    import pytest
-    run_dir, _ = _run_with_export(tmp_path)
-    with pytest.raises(app_actions.ApiError) as e:
-        app_actions.import_export(run_dir, run_dir / "deliverables")
-    assert e.value.code == "path_rejected"
 
-
-def test_the_shared_import_refuses_a_tolerance_outside_the_range(tmp_path):
-    import pytest
-    run_dir, export = _run_with_export(tmp_path)
-    with pytest.raises(app_actions.ApiError) as e:
-        app_actions.import_export(run_dir, export, tolerance_db=1e9)
-    assert e.value.code == "tolerance_out_of_range"

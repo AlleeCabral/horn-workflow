@@ -301,21 +301,19 @@ def render_uncertainties(validation) -> str:
     of leaving "pending" in a report that is now decided (audit S10, S12).
     """
     v = validation if isinstance(validation, dict) else {}
-    bem = v.get("bem_manual")
+    three = v.get("three_d") or {}
     L = ["## 19. Uncertainties", ""]
-    if bem:
-        L += [f"* 3-D BEM verification is **{bem.get('state')}** - the external solve is "
-              "manual by design (AKABAK Free 3.3.2 b144 runs under Wine through its GUI; "
-              "no usable head-less/CLI solve path, and the Free build does not write the "
-              "solved BEM state `.akpbe`);",
-              f"* to complete it: run the GUI solve, export the `.vips` spectra to "
-              f"`{bem.get('export_dir')}`, then re-run with `--bem-import`; the candidate "
-              "becomes `BEM_VALIDATED` only after that import **plus** the comparison "
-              "against the 1-D reference;",
-              f"* solver: {bem.get('solver')} (`{bem.get('solver_version')}`);"]
+    if three.get("status") == "passed" or three.get("cases"):
+        L += [f"* 3-D check: **{three.get('badge') or three.get('state')}** from the "
+              "headless BEM solve"
+              + (f" ({three.get('solver')} {three.get('solver_version')});"
+                 if three.get("solver") else ";"),
+              f"* solved at {three.get('drive_v')} V rms, {three.get('distance_m')} m; "
+              "the field map and the event figures beside it are its own;"]
     else:
-        L += ["* 3-D BEM verification is **pending** (AKABAK runs via its GUI; inputs are "
-              "generated, external solve not automated);"]
+        L += ["* 3-D check: **not run yet** (the headless solve is the only 3-D "
+              "evidence; run it with `python3 run_pipeline.py --bem-3d` or from the "
+              "app);"]
     decision = _decision_in_force(v)
     if decision:
         why = f" ({decision['reason']})" if decision.get("reason") else ""
@@ -539,10 +537,8 @@ def _render_tail(ctx: dict) -> str:
     L.append(render_uncertainties(ctx.get("validation")))
 
     L += ["## 20. Next measurements / experiments", "",
-          "* run the manual AKABAK GUI solve for the folded candidate (checklist: "
-          "`deliverables/bem/akabak_recipe.md`), export the `.vips` spectra to "
-          "`deliverables/bem/export/`, then re-run with `--bem-import` to validate and "
-          "compare against the ideal reference;",
+          "* run the headless 3-D check on the folded candidate (`--bem-3d`), and read "
+          "its badge beside the numbers it produced;",
           "* measure the assembled horn's impedance and on-axis response;",
           "* confirm print wall/clearance settings reproduce the modelled acoustic surface.",
           ""]

@@ -31,21 +31,19 @@ from .bend import acoustics_view, bend_view, design_view
 from .evidence import event_view, field_view, ground_view
 from .views.bench import bench_view
 from .views.build import _tables
-from .views.common import (BEM_OPEN, BEM_STATES, MONTHS, VIEW_SCHEMA,
-                           W7_LOCKED_TEXT, _artifacts, _as_dict, _bem_state,
-                           _list_runs, _read_logs, _scan_exports, bem_label,
-                           fold_words, run_label_parts)
+from .views.common import (MONTHS, VIEW_SCHEMA, _artifacts, _as_dict,
+                           _list_runs, _read_logs, fold_words, run_label_parts,
+                           three_d_check)
 from .views.diary import _diary_block, _diary_top
 from .views.sound import _mouth_3d, sound_view
 from .views.viewer import annotations_for, viewer_view
-from .views.workflow import (ACCEPT_REASONS, FIRST_RUN_QUESTIONS,
-                             WORKFLOW_STAGES, _brief_actions, _completion,
-                             _current_state, _decided, _gates, _import_panel,
-                             _manual_bem, _mode, _next_action, _outcome,
-                             _questions, _rerun, _workflow_stages,
-                             brief_actions_for, internal_names)
+from .views.workflow import (FIRST_RUN_QUESTIONS, WORKFLOW_STAGES,
+                             _brief_actions, _completion, _current_state,
+                             _decided, _gates, _mode, _next_action, _outcome,
+                             _questions, _rerun, _three_d_block,
+                             _workflow_stages, brief_actions_for, internal_names)
 
-__all__ = ["VIEW_SCHEMA", "BEM_STATES", "FIRST_RUN_QUESTIONS", "WORKFLOW_STAGES",
+__all__ = ["VIEW_SCHEMA", "FIRST_RUN_QUESTIONS", "WORKFLOW_STAGES",
            "build_view", "first_run_view", "annotations_for", "to_json",
            "emit_view", "brief_actions_for"]
 
@@ -75,14 +73,15 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
     s = _as_dict(state)
     run_rec = s.get("run") or {}
     validation = s.get("validation") or {}
-    bem = validation.get("bem_manual") or {}
+    # The headless 3-D record is the only 3-D evidence (HORN-217); an old run's
+    # manual block is history in its state and is not read here.
+    check = three_d_check(validation)
     # The warning belongs to the decision in force.  Reading a validation flag
     # that nothing clears would leave it true after the decision was superseded or
     # replaced by a validated acceptance (#22).
     current_decision = _decisions.last_decision(s)
     accepted_unvalidated = bool(current_decision
                                 and current_decision.get("kind") == "accept_unvalidated")
-    bem_state = _bem_state(bem)
     first_run = not run_rec.get("run_id")
 
     log_map = logs if logs is not None else _read_logs(run_dir)
@@ -91,18 +90,11 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
     questions = _questions(s, first_run, brief_in)
     completion = _completion(questions, run_exists=not first_run)
     stages = _workflow_stages(questions, gates, run_exists=not first_run,
-                              bem_open=bem_state in BEM_OPEN,
-                              decided=_decided(s), bem_rejected=bem_state == "BEM_REJECTED")
+                              decided=_decided(s), three_d_ran=check["ran"])
     brief_actions = _brief_actions(completion)
-    exp_dir = export_dir
-    if exp_dir is None and run_dir is not None:
-        exp_dir = Path(run_dir) / "deliverables" / "bem" / "export"
-    exports = _scan_exports(exp_dir)
-    manual = _manual_bem(bem, s.get("stages") or {}, exports)
-    project_root = (Path(run_dir).parent.parent if run_dir is not None else None)
-    import_panel = _import_panel(bem, s, exp_dir, project_root)
-    outcome = _outcome(bem, s, s.get("critic_findings") or [])
-    mode = _mode(s, bem_state, gates, now)
+    three_d = _three_d_block(check)
+    outcome = _outcome(s, check, s.get("critic_findings") or [])
+    mode = _mode(s, gates, now)
     project = s.get("project") or {}
     # The design the app shows (ADR-0019): straight until the owner saved a fold.
     # The header states it once, and the viewer's own title names the same design.
@@ -126,7 +118,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
     # host uses (the card is built without recursing back into this block).
     diary = (_diary_block(run_dir, run_rec) if include_diary
              else {"timeline": [], "current": None})
-    action = _next_action(mode, gates, questions, bem_state, outcome, import_panel)
+    action = _next_action(mode, gates, questions, check, outcome)
     diary["top"] = _diary_top(s, questions, action)
     tables = _tables(s)
 
@@ -151,7 +143,7 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         }),
         # a persistent, non-dismissable warning: an unvalidated result was accepted
         "unvalidated_accepted": accepted_unvalidated,
-        "current_state": _current_state(s, bem_state, gates, questions, completion,
+        "current_state": _current_state(s, check, gates, questions, completion,
                                         stages),
         "next_action": action,
         "gates": gates,
@@ -159,10 +151,8 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "completion": completion,
         "workflow_stages": stages,
         "brief_actions": brief_actions,
-        # the fixed reason list the UI offers when a result is accepted unvalidated
-        "accept_reasons": list(ACCEPT_REASONS),
-        "manual_bem": manual,
-        "import_panel": import_panel,
+        # the headless 3-D check, and only that (HORN-217)
+        "three_d": three_d,
         "outcome": outcome,
         "rerun": _rerun(gates),
         "curves": curves,
