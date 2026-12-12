@@ -448,6 +448,19 @@ def ground_image_mesh(m: SurfaceMesh, axis: int = 0, at: float = None) -> Surfac
     because a reflection turns an outward normal inward, and keeps the physical
     groups so the driven patch stays driven.
 
+    **A body that rests on a face.**  The chosen J fold stands on the flat bottom
+    of one of its sections, so a whole face of the body lies *in* the plane and the
+    mirror puts a second copy on the same three points of every one of its
+    triangles.  The double layer's kernel is 1/|r|, so that pair is 1/0 in the
+    assembly and the LU refuses the matrix with "array must not contain infs or
+    NaNs" at every frequency (HORN-251).  The face in the ground is not part of the
+    air's boundary, and its two copies cancel in the volume, so it is dropped from
+    both sides; the nodes of the dropped face are shared, which closes the pair
+    along the contact rim.  ``meta["ground_contact_faces"]`` records how many
+    triangles were dropped.  A body that touches the ground along a line instead
+    leaves an edge with four triangles and is refused, because one closed surface
+    cannot be two air regions.
+
     ``meta["ground_images"] = 2`` is what tells the adapter the throat area it
     sees covers two sources of the same strength (only the real throat carries
     the drive; the image moves with the same velocity), and
@@ -455,19 +468,47 @@ def ground_image_mesh(m: SurfaceMesh, axis: int = 0, at: float = None) -> Surfac
     """
     nodes = np.asarray(m.nodes, dtype=float)
     plane = float(nodes[:, axis].min() if at is None else at)
-    mirror = nodes.copy()
+    # A node in the plane is its own mirror image; the mesh is built from floats
+    # and the plane is one of its own coordinates, so the tolerance is a nanometre.
+    on_plane = np.abs(nodes[:, axis] - plane) <= 1e-9
+    contact = [bool(on_plane[n0] and on_plane[n1] and on_plane[n2])
+               for n0, n1, n2, _tag in m.tris]
+    kept = [tri for tri, hit in zip(m.tris, contact) if not hit]
+    # Only the contact face's own nodes are shared: a body that touches the ground
+    # at a point or a line keeps its two separate closed copies, and sharing that
+    # line's nodes would give its edges four triangles.
+    shared = {int(i) for tri, hit in zip(m.tris, contact) if hit for i in tri[:3]}
+    extra = [int(i) for i in range(len(nodes)) if int(i) not in shared]
+    mirror = nodes[extra].copy()
     mirror[:, axis] = 2.0 * plane - mirror[:, axis]
-    shift = len(nodes)
+    mirrored = {i: len(nodes) + position for position, i in enumerate(extra)}
+
+    def image(i: int) -> int:
+        return int(i) if int(i) in shared else mirrored[int(i)]
+
     out = SurfaceMesh()
     out.nodes = [tuple(q) for q in nodes] + [tuple(q) for q in mirror]
-    out.tris = list(m.tris)
-    out.tris += [(shift + a, shift + c, shift + b, tag) for a, b, c, tag in m.tris]
+    out.tris = list(kept)
+    out.tris += [(image(a), image(c), image(b), tag) for a, b, c, tag in kept]
     out.physical = dict(m.physical)
     out.meta = dict(m.meta)
     out.meta.update({"kind": "ground-image", "ground_images": 2,
                      "ground_plane_m": plane, "ground_axis": int(axis),
                      "ground_plane": f"{'xyz'[int(axis)]} = {plane:.3f} m",
-                     "image_of": float(nodes[:, axis].min())})
+                     "image_of": float(nodes[:, axis].min()),
+                     "ground_contact_faces": int(sum(contact))})
+    if any(contact):
+        counts: dict = {}
+        for n0, n1, n2, _tag in out.tris:
+            for a, b in ((n0, n1), (n1, n2), (n2, n0)):
+                key = (a, b) if a < b else (b, a)
+                counts[key] = counts.get(key, 0) + 1
+        over = [key for key, count in counts.items() if count > 2]
+        if over:
+            raise ValueError(
+                f"the body touches the ground along a line, not a face: {len(over)} "
+                "edges carry more than two triangles once the contact face is "
+                "dropped, so the pair is not one closed surface")
     return out
 
 

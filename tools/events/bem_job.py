@@ -267,14 +267,50 @@ def _pipe() -> dict:
                        "pass": out["pass"]}}
 
 
+def _chosen_design() -> dict:
+    """The mesh the 3-D stage and the mouth case solve, built and checked.
+
+    The pipe probe judges the solver; the body it is given is the other half.  Every
+    mouth size the case uses is built from the run's chosen fold and has to be finite,
+    closed and outward, so a NaN node or a face doubled onto its own mirror fails this
+    probe instead of a main-branch solve (HORN-251).
+    """
+    import numpy as np
+
+    from bem_cases.common import _jbl_body
+    from bem_cases.mouth_ground import MOUTH_SIZES
+    from hornflow import mesh as meshmod
+    from hornflow.physics.solvers import bempp as adapter
+
+    sizes = {}
+    for area in MOUTH_SIZES:
+        _params, body, _mic = _jbl_body(area)
+        ground = meshmod.ground_image_mesh(body)
+        nodes = np.asarray(ground.nodes, dtype=float)
+        if not np.isfinite(nodes).all():
+            raise ValueError(f"the {area:.2f} m2 mouth-ground mesh carries a NaN node")
+        report = adapter.require_sound_mesh(ground)
+        sizes[f"{area:.2f}"] = {
+            "elements": len(ground.tris),
+            "contact_faces": int(ground.meta.get("ground_contact_faces") or 0),
+            "volume_m3": round(float(report["signed_volume_m3"]), 6)}
+    return sizes
+
+
 def _irregular() -> dict:
-    """The 3-frequency probe (HORN-124): 100, 115 and 130 Hz, judged on c / 2L."""
+    """The 3-frequency probe (HORN-124): 100, 115 and 130 Hz, judged on c / 2L.
+
+    The same run builds the chosen design's mouth-ground mesh, so the probe covers the
+    body as well as the solver (HORN-251).
+    """
     from hornflow import bem_probe
 
     rows = bem_probe.probe()
-    return {"elements": [],
+    design = _chosen_design()
+    return {"elements": [values["elements"] for values in design.values()],
             "frequencies": [round(float(row["frequency"]), 2) for row in rows],
-            "result": {"rows": rows, "verdict": bem_probe.verdict(rows)}}
+            "result": {"rows": rows, "verdict": bem_probe.verdict(rows),
+                       "chosen_design": design}}
 
 
 def _convergence() -> dict:
