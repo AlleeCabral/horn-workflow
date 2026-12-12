@@ -192,7 +192,7 @@ _CHART_FIT_PROBE = """(function () {
 }());"""
 
 
-def test_the_level_chart_is_drawn_inside_its_box_and_follows_the_window(pipeline_run):
+def test_the_level_chart_is_drawn_inside_its_box_at_the_working_width(pipeline_run):
     """The chart is sized from the box it draws in, not from the padded card.
 
     The card pads its content by 14 px a side, and ``line()`` took its width from
@@ -214,4 +214,6 @@ def test_the_level_chart_is_drawn_inside_its_box_and_follows_the_window(pipeline
         assert box > 0 and height > 0, (width, box, canvas, height)
         assert abs(canvas - box) <= 1, ("the canvas overhangs its box", width, box, canvas)
         widths[width] = canvas
-    assert widths[1440] > widths[1280], widths
+    # The Bench keeps the mockup's 1440 px working width at every window (HORN-247,
+    # as Build does), so the chart is the same width at both and never overhangs.
+    assert widths[1440] == widths[1280], widths
