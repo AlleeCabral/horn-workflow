@@ -175,7 +175,12 @@ def _section_joint(index: int, joints: list, mouth_m: float, lap_mm: float,
     else:
         return None
     row = by_joint.get(label) or {}
-    return {"label": label, "x_m": round(x_m, 3),
+    # The two sections the joint lies between, in the words the page prints: the
+    # button says "Open joint J5 (S4 to S5)", not only the joint's own label
+    # (HORN-248).
+    from_label = "printed" if index == 0 else f"S{index}"
+    to_label = f"S{index + 1}" if index < len(joints) else "mouth"
+    return {"label": label, "x_m": round(x_m, 3), "pair": f"{from_label} to {to_label}",
             "lap_mm": lap_mm if row.get("seal") else None,
             "strap": row.get("straps", 1), "seal": bool(row.get("seal", True))}
 

@@ -421,3 +421,17 @@ def _luminance(hex_colour: str) -> float:
 def _contrast(first: str, second: str) -> float:
     one, two = sorted((_luminance(first), _luminance(second)), reverse=True)
     return (one + 0.05) / (two + 0.05)
+
+
+def test_the_file_names_sit_behind_a_show_files_toggle():
+    """HORN-248: the aside lists the counts first and the names only on demand."""
+    dom = _dom(_render(build_view()), tab="build", width=1440)
+    files = build_view()["downloads"]["skeleton"]
+
+    toggle = re.search(r'<details[^>]*data-download="files"[^>]*>', dom)
+    assert toggle is not None, "the file names are not behind a toggle"
+    assert " open" not in toggle.group(0), toggle.group(0)
+    assert "Show files (%d)" % (len(files["dxf"]) + len(files["stl"]) + 1) in dom
+    assert files["csv"]["href"] in dom
+
+

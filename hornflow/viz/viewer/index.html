@@ -108,6 +108,18 @@ const d1 = new THREE.DirectionalLight(0xffffff, 0.9); d1.position.set(3,5,4); sc
 const d2 = new THREE.DirectionalLight(0xffffff, 0.5); d2.position.set(-4,-2,-3); scene.add(d2);
 
 let sceneRoot = null;
+// A click on a part selects its section (HORN-248): app.js owns what a selection
+// means, so the page only turns the pointer into a ray and hands over the name.
+renderer.domElement.addEventListener('click', (event) => {
+  if (!sceneRoot) { return; }
+  const rect = renderer.domElement.getBoundingClientRect();
+  const pointer = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1,
+                                    -((event.clientY - rect.top) / rect.height) * 2 + 1);
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(pointer, camera);
+  const hit = ray.intersectObjects(sceneRoot.children, true)[0];
+  if (hit && window.HornflowViewer) { window.HornflowViewer.select(hit.object.name); }
+});
 function clearLegend() {
   const legend = document.getElementById('legend');
   while (legend.firstChild) { legend.removeChild(legend.firstChild); }

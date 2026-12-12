@@ -955,7 +955,10 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 .build-aside .check, .build-aside .row { display: flex; justify-content: space-between;
                                         gap: 10px; }
 .build-aside .check span:last-child, .build-aside .row .v { text-align: right; }
-.aside-files { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; }
+.aside-files { font-size: 11px; }
+.aside-files summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.aside-files summary:hover { color: var(--text); }
+.aside-file-list { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; }
 .aside-file { color: var(--muted); text-decoration: none; }
 .aside-file:hover { color: var(--text); }
 

@@ -1583,7 +1583,8 @@
       (function () {
         var b = el('button', { class: 'btn-secondary', type: 'button',
                                'data-open': 'joint',
-                               text: 'Open joint ' + (joint.label || '') });
+                               text: 'Open joint ' + (joint.label || '') +
+                                     (joint.pair ? ' (' + joint.pair + ')' : '') });
         b.addEventListener('click', function () {
           window.HORNFLOW_JOINT_PICK = joint.label || null;
           var names = window.HornflowTabs ? window.HornflowTabs.names() : [];
@@ -1598,6 +1599,20 @@
       }())]);
     box.appendChild(actions);
   }
+
+  // A click in the 3-D picture selects the section under the pointer, the same way
+  // the S1 to S5 buttons do: the scene names its parts `skeleton-part-<index>` and
+  // the aside paints the section the index names (HORN-248).
+  function selectMesh(name) {
+    var found = /^skeleton-part-(\d+)$/.exec(name || '');
+    var block = ((window.HornflowView || {}).viewer || {}).skeleton;
+    var box = document.getElementById('skeleton-panel');
+    if (!found || !block || !box) { return; }
+    var index = Number(found[1]);
+    picked = index === 0 ? 'throat' : 'S' + index;
+    paint(box, block);
+  }
+  window.HornflowViewer = { select: selectMesh };
 
   function render(view) {
     var box = document.getElementById('skeleton-panel');

@@ -271,3 +271,62 @@ def test_exploded_spreads_the_sections_and_cutaway_takes_a_wall_away(tmp_path):
     assert exploded["x"] == pytest.approx(-0.6, abs=0.02)   # two sections, 300 mm apart
     assert cut["pressed"] == "true"
     assert cut["planes"] == 1
+
+_JOINT_BUTTON_PROBE = """(function () {
+  var b = document.querySelector('#skeleton-panel [data-open="joint"]');
+  return b ? b.textContent.trim() : null;
+}())"""
+
+
+def test_the_joint_button_names_the_two_sections_it_lies_between():
+    """HORN-248: S4's joint is J5, and the button says so with both sections."""
+    view = build_view()
+    sections = view["viewer"]["skeleton"]["sections"]
+    pairs = {section["label"]: (section.get("joint") or {}).get("pair")
+             for section in sections}
+
+    assert pairs["Printed throat"] == "printed to S1"
+    assert pairs["Section 4"] == "S4 to S5"
+    assert pairs["Section 5"] == "S5 to mouth"
+
+    _skip_without_browser()
+    values, errors = _clicks(_render(view), "viewer",
+                             [('[data-section-pick="S4"]', _JOINT_BUTTON_PROBE)],
+                             width=1440, height=900)
+    assert errors == [], errors
+    assert values[0] == "Open joint J5 (S4 to S5)"
+
+
+_SELECT_PROBE = """(function () {
+  if (!window.HornflowViewer) { return 'no viewer'; }
+  window.HornflowViewer.select('skeleton-part-3');
+  var node = document.querySelector('#skeleton-panel [data-selected]');
+  return node ? node.textContent.trim() : null;
+}())"""
+
+
+def test_a_click_on_a_part_selects_its_section():
+    """HORN-248: the picture and the S1 to S5 buttons select the same thing."""
+    _skip_without_browser()
+    values, errors = _clicks(_render(build_view()), "viewer",
+                             [('[data-view="assembled"]', _SELECT_PROBE)],
+                             width=1440, height=900)
+
+    assert errors == [], errors
+    assert values[0] == "Selected: Section 3"
+    # the page turns the pointer into a ray and hands the name to app.js
+    html = (ROOT / "hornflow" / "viz" / "viewer" / "index.html").read_text(encoding="utf-8")
+    assert "HornflowViewer.select(hit.object.name)" in html
+
+
+def test_the_cauls_carry_the_straps_own_tone():
+    """HORN-248: a caul belongs to the strap, and the legend's strap row finds it."""
+    from hornflow.viz import skeleton_scene
+
+    block = build_view()["tables"]["skeleton"]
+    parts = {part["name"]: part for part in skeleton_scene.scene_parts(block)}
+
+    strap = parts["skeleton-strap-1"]["color"]
+    for wall in ("top", "bottom", "left", "right"):
+        assert parts["skeleton-caul-1-%s" % wall]["color"] == strap, wall
+
