@@ -200,6 +200,10 @@ def test_thermal_limit_is_named_when_the_rating_is_unknown():
     from hornflow.physics.feasibility import FeasibilityEvaluator
 
     p = config.load(EXAMPLE)
+    # The shipped driver carries a rating now (HORN-47); this case is a driver
+    # that declares none, and it must stay an unknown, never a NaN comparison.
+    p.driver.thermal_power = None
+    p.driver.thermal_power_source = None
     _, master = build_master(p, "folded_horn")
     fz = FeasibilityEvaluator().evaluate(p, master)
     assert fz.thermal_spl_db is None

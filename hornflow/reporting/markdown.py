@@ -251,6 +251,7 @@ def render(ctx: dict) -> str:
               f"* throat compression Sd/St: {fz.throat_compression:.2f} "
               f"({fz.compression_note})",
               f"* **limiting factors:** {', '.join(fz.limiting_factors) or 'none'}"]
+        L += feasibility_rating_lines(fz, getattr(ctx.get("params"), "driver", None))
         if fz.rejected:
             L.append("* **rejected combos:** " + "; ".join(fz.rejected))
     L += [""]
@@ -267,6 +268,29 @@ def render(ctx: dict) -> str:
           "without a warning (see the critic findings). " + "_", ""]
     L += [_render_sections(ctx)]
     return "\n".join(L)
+
+
+def feasibility_rating_lines(fz, driver) -> list:
+    """The report's two lines about the thermal rating and the limit that binds.
+
+    A driver's rating comes from its official data sheet, and the source travels
+    with it (HORN-47); a driver with no rating is an unknown thermal limit, never
+    a silent pass.
+    """
+    rating = getattr(driver, "thermal_power", None)
+    source = getattr(driver, "thermal_power_source", None)
+    if rating:
+        lines = [f"* thermal rating: {float(rating):g} W rms"
+                 + (f" ({source});" if source else ";")]
+    else:
+        lines = ["* thermal rating: the driver declares none, so the thermally "
+                 "limited output stays unknown;"]
+    factors = getattr(fz, "limiting_factors", []) or []
+    binds = ("displacement" if "displacement-limited" in factors
+             else "thermal" if "thermally-limited" in factors
+             else "not decided")
+    lines.append(f"* limit that binds: **{binds}**;")
+    return lines
 
 
 def render_uncertainties(validation) -> str:

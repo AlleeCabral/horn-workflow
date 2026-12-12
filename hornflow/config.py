@@ -131,6 +131,11 @@ class Driver:
     # data-sheet nominal load [ohm]; the excursion gate reports the power at the
     # amplifier voltage into it and falls back to Re when it is absent (D2)
     nominal_impedance: float | None = None
+    # The voice coil's continuous (RMS) power rating [W], from the official data
+    # sheet, and where it came from (the URL and the page) so a report can name
+    # its source.  None means the driver declares no rating (HORN-47).
+    thermal_power: float | None = None
+    thermal_power_source: str | None = None
 
     @property
     def Sd(self) -> float:
@@ -172,6 +177,11 @@ class Driver:
             raise ValueError("driver.Xmax must be > 0 (metres) when given")
         if self.nominal_impedance is not None and self.nominal_impedance <= 0.0:
             raise ValueError("driver.nominal_impedance must be > 0 (ohm) when given")
+        if self.thermal_power is not None and self.thermal_power <= 0.0:
+            raise ValueError("driver.thermal_power must be > 0 (W) when given")
+        if (self.thermal_power_source is not None
+                and not str(self.thermal_power_source).strip()):
+            raise ValueError("driver.thermal_power_source must name its source")
         # Validate (do not guess) the excursion convention.  Imported locally so
         # this module stays importable from anywhere without a cycle.
         from .domain.excursion import normalize_convention
@@ -431,6 +441,9 @@ def _build_driver(d: dict) -> Driver:
         Xmax_convention=_get(d, "Xmax_convention", "driver", "one_way_peak"),
         nominal_impedance=(None if _get(d, "nominal_impedance", "driver", None) is None
                            else float(d["nominal_impedance"])),
+        thermal_power=(None if _get(d, "thermal_power", "driver", None) is None
+                       else float(d["thermal_power"])),
+        thermal_power_source=_get(d, "thermal_power_source", "driver", None),
     )
 
 

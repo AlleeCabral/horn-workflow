@@ -268,15 +268,13 @@ def _pipe() -> dict:
 
 
 def _irregular() -> dict:
-    """The irregular-frequency probe (HORN-124): 1 Hz from 100 to 130 Hz."""
-    try:
-        from hornflow import bem_probe
-    except ImportError as exc:
-        raise RuntimeError("hornflow.bem_probe is on HORN-124's branch; merge it first") from exc
-    rows = bem_probe.sweep(100.0, 130.0, 1.0)
+    """The 3-frequency probe (HORN-124): 100, 115 and 130 Hz, judged on c / 2L."""
+    from hornflow import bem_probe
+
+    rows = bem_probe.probe()
     return {"elements": [],
             "frequencies": [round(float(row["frequency"]), 2) for row in rows],
-            "result": {"rows": rows}}
+            "result": {"rows": rows, "verdict": bem_probe.verdict(rows)}}
 
 
 def _convergence() -> dict:

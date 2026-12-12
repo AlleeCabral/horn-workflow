@@ -1,0 +1,51 @@
+name: bem-probe
+
+# The 3-frequency BEM probe (HORN-124): three solves inside the 100 to 130 Hz
+# irregular range, judged on the closed pipe's own c / 2L answer.  It is a solve,
+# so it runs only on a pull request that changes BEM code, never on every push.
+on:
+  pull_request:
+    paths:
+      - "hornflow/physics/solvers/bempp.py"
+      - "hornflow/physics/solvers/base.py"
+      - "hornflow/physics/solvers/registry.py"
+      - "hornflow/physics/field_map.py"
+      - "hornflow/bem_oracles/**"
+      - "hornflow/bem_validate.py"
+      - "hornflow/bem_probe.py"
+      - "tools/events/bem_cases/**"
+      - "tools/events/bem_job.py"
+      - ".github/workflows/bem-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt -r requirements-optional.txt
+
+      - name: The 3-frequency probe
+        run: python3 tools/events/bem_job.py irregular bem-probe
+
+      - name: Keep the probe's numbers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bem-probe
+          path: bem-probe/
+          if-no-files-found: warn
