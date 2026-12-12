@@ -72,6 +72,11 @@ _SCRIPT = r"""
   Array.prototype.forEach.call(document.querySelectorAll('h2, h3'), function (head) {
     const own = head.getBoundingClientRect();
     if (own.width <= 0 || own.height <= 0) { return; }
+    // A tab that is not showing is still laid out: its headings would read as cards
+    // of the screen being compared (an inactive pane is visibility:hidden).
+    const pane = head.closest('.pane');
+    if (pane && pane.classList.contains('inactive')) { return; }
+    if (getComputedStyle(head).visibility === 'hidden') { return; }
     const card = cardOf(head);
     const box = (card || head).getBoundingClientRect();
     const text = (head.textContent || '').trim().toLowerCase();

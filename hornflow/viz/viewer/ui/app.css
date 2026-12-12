@@ -465,6 +465,7 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .chip, .badge {
   border-radius: 999px; padding: 2px 9px; font-size: 11px;
   border: 1px solid var(--border); color: var(--muted); background: transparent;
+  align-self: flex-start; display: inline-block; line-height: 1.4;
 }
 .chip.passed, .chip.validated { color: var(--ok); border-color: var(--ok-border); }
 .chip.failed, .chip.blocked { color: var(--bad); border-color: var(--bad-border); }
@@ -775,7 +776,6 @@ dialog::backdrop { background: var(--overlay); }
    throat and S1 to S5 in the six tones the 3-D viewer gives them */
 .skeleton-side { max-width: 1100px; margin: 8px 0 10px; }
 .build-sec path { fill-opacity: .28; stroke-width: 1.5; }
-.build-sec text { stroke: none; font: 600 12px "Inter", sans-serif; }
 .build-sec-throat { fill: var(--sec-throat); stroke: var(--sec-throat); }
 .build-sec-1 { fill: var(--sec-1); stroke: var(--sec-1); }
 .build-sec-2 { fill: var(--sec-2); stroke: var(--sec-2); }
@@ -849,3 +849,112 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
 .corner-part-box { text-align: center; }
 .corner-parts .build-svg { width: auto; height: auto; }
 .corner-measure { stroke: var(--ghost); stroke-width: 1; }
+
+/* ---- Build to mockup 05c (HORN-242) --------------------------------------
+   The mockup draws a 1440 px screen: a main column 1040 wide and an aside 400
+   wide, flush to the right edge.  The tab keeps that working width at every
+   window, so a card is where the mockup puts it and a narrower window scrolls. */
+:root { --shell-width: 1440px; }
+
+#pane-build { padding: 0; }
+.build-layout {
+  display: flex; align-items: flex-start;
+  width: var(--shell-width); min-width: var(--shell-width);
+}
+.build-main {
+  flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 14px;
+  padding: 18px 22px;
+}
+.build-aside {
+  flex: 0 0 400px; width: 400px; box-sizing: border-box;
+  background: var(--panel-2); border-left: 1px solid var(--border);
+  padding: 20px; display: flex; flex-direction: column; gap: 12px;
+}
+.build-row { display: flex; gap: 14px; align-items: flex-start; }
+.build-row > .card:first-child { flex: 0 0 700px; }
+.build-row > .card:not(:first-child) { flex: 1 1 auto; }
+.aside-title { margin: 0; font-family: "Space Grotesk", "Inter", sans-serif;
+               font-size: 18px; font-weight: 600; }
+.aside-rows { display: flex; flex-direction: column; gap: 7px; font-size: 13px; }
+.aside-rows .row { display: flex; justify-content: space-between; gap: 12px; }
+.aside-rows .v { font-weight: 600; text-align: right; }
+.aside-actions { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+.aside-pair { display: flex; gap: 10px; }
+.aside-pair .btn { flex: 1 1 0; }
+
+/* Drawing 13's own marks: a strap at every joint, the cauls over the lap, the
+   joint line, the driver, and the labels at 15 px so a person reads them at the
+   desk (HORN-245).  The colours are the target's: the strap light, the caul
+   amber, the stiff bar tan. */
+.build-strap { fill: var(--text); stroke: var(--text); }
+.build-caul { fill: var(--accent); stroke: var(--accent); }
+.build-joint-line { stroke: var(--text); stroke-width: 1; }
+.build-lap { fill-opacity: .55; stroke-width: 2; }
+.build-foam { fill: var(--model); }
+.build-driver { fill: var(--panel-2); stroke: var(--ghost); }
+.build-draw-label { fill: var(--text); font: 15px "Inter", sans-serif; }
+.build-draw-label.muted { fill: var(--muted); }
+.build-axis { stroke: var(--ghost); stroke-width: 1; }
+/* the drawing is drawn at its own size: 950 px wide, so the 15 px labels stay
+   15 px on screen at every window (HORN-245) */
+.build-playing .build-svg { width: 100%; max-width: 950px; }
+.build-legend { list-style: none; display: grid; grid-template-columns: 1fr 1fr;
+                gap: 6px 16px; margin: 8px 0 0; padding: 0; font-size: 12px; }
+.build-legend li { display: flex; align-items: center; gap: 8px; }
+.build-swatch { width: 13px; height: 8px; border-radius: 2px; flex: 0 0 auto; }
+.build-swatch-strap { background: var(--text); }
+.build-swatch-caul { background: var(--accent); }
+.build-swatch-foam { background: var(--model); }
+.build-swatch-stiff { background: var(--sec-strap); }
+.build-swatch-tile { background: var(--ghost); }
+.build-swatch-rib { background: var(--sec-strap); }
+.build-board { fill: var(--panel-2); stroke: var(--ghost); }
+.build-board-part { fill-opacity: .45; stroke-width: 1; }
+.build-board-tile { fill: var(--model); stroke: var(--model); }
+.build-board-rib, .build-board-stiff { fill: var(--sec-strap); stroke: var(--sec-strap); }
+.build-board-print { fill: var(--sec-throat); stroke: var(--sec-throat); }
+.section-name-0 { color: var(--muted); }
+.section-name-1 { color: var(--sec-1); }
+.section-name-2 { color: var(--sec-2); }
+.section-name-3 { color: var(--sec-3); }
+.section-name-4 { color: var(--sec-4); }
+.section-name-5 { color: var(--sec-5); }
+.section-name-bars { color: var(--sec-strap); }
+.section-stepper { display: flex; justify-content: space-between; align-items: center;
+                   border-top: 1px solid var(--border); padding-top: 10px; }
+.stepper-buttons { display: flex; align-items: center; gap: 8px; }
+.btn.stepper { min-width: 32px; width: 32px; height: 32px; padding: 0; }
+.stepper-value { padding: 0 8px; }
+/* The badge is an inline pill, no taller than its own text line (HORN-238);
+   the rule itself is the shared one beside .chip. */
+
+/* The sections card is 282 px wide in the mockup, so its own table is compact and
+   a header or a number never wraps or clips (05c visual check, HORN-242).  Its
+   columns are as wide as their content, not four equal shares: "Lowest mode" and
+   "15 mm bars" need the room a divided 282 px does not give them (HORN-245). */
+.build-row .data { font-size: 12px; table-layout: fixed; width: 100%; }
+.build-row .data th, .build-row .data td { padding: 4px 2px; }
+.build-row .data[data-sections="table"] { table-layout: auto; }
+[data-sections="table"] th, [data-sections="table"] td { white-space: nowrap;
+                                                         padding: 4px 3px; }
+.section-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* the aside at the mockup's scale, so six checks and four buttons fit 900 px */
+.build-aside { font-size: 12px; }
+.build-aside .aside-title { font-size: 17px; }
+.build-aside .aside-rows { font-size: 12px; gap: 5px; }
+.build-aside .build-checks { font-size: 12px; gap: 4px; }
+.build-aside .check, .build-aside .row { display: flex; justify-content: space-between;
+                                        gap: 10px; }
+.build-aside .check span:last-child, .build-aside .row .v { text-align: right; }
+.aside-files { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; }
+.aside-file { color: var(--muted); text-decoration: none; }
+.aside-file:hover { color: var(--text); }
+
+/* the boards are coloured by the section a piece belongs to (mockup 05c) */
+.build-board-throat { fill: var(--sec-throat); stroke: var(--sec-throat); }
+.build-board-sec-1 { fill: var(--sec-1); stroke: var(--sec-1); }
+.build-board-sec-2 { fill: var(--sec-2); stroke: var(--sec-2); }
+.build-board-sec-3 { fill: var(--sec-3); stroke: var(--sec-3); }
+.build-board-sec-4 { fill: var(--sec-4); stroke: var(--sec-4); }
+.build-board-sec-5 { fill: var(--sec-5); stroke: var(--sec-5); }

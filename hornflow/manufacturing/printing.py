@@ -38,6 +38,14 @@ PRINTERS["common"] = tuple(min(PRINTERS[k][i] for k in ("bambu-256", "prusa-250"
                                                          "budget-220"))
                            for i in range(3))
 DEFAULT_PRINTER = "bambu-256"
+# The words a screen prints for each bed: a maker's model names, never the key.
+PRINTER_LABELS = {
+    "bambu-256": "Bambu Lab A1, P1S, X1C (256 mm)",
+    "prusa-250": "Prusa MK4S (250 x 210 mm)",
+    "budget-220": "Creality Ender-3 V3 SE, K1C (220 mm)",
+    "large-300": "Creality K1 Max, Prusa CORE One L (300 mm)",
+    "common": "any of the common printers (220 x 210 mm)",
+}
 
 DENSITY = {"PETG": 1270.0, "ASA": 1070.0}     # kg/m3, solid printed plastic
 MARGIN_MM = 5.0          # kept clear at each edge of the bed (skirt, brim, clips)
