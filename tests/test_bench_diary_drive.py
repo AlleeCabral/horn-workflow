@@ -126,3 +126,19 @@ def test_the_diary_prints_the_drive_beside_its_level_curve():
 # renders neither and a mockup comparison against it would compare two different
 # screens.  `tools/shoot_ui.sh` takes the 1440 x 900 shots of both tabs on a fresh
 # run for the owner's visual review, and the pull request carries them (HORN-224).
+
+
+
+def test_the_live_diary_timeline_lists_the_open_run(live_server_factory, project):
+    """HORN-249: the live page asks the host for its runs, so the open one is first."""
+    from conftest import _actions
+    from dom_support import dump as _dump, skip_unless_available
+
+    skip_unless_available()
+    actions = _actions(project)
+    srv = live_server_factory(actions)
+
+    dom = _dump(srv.base + "/?tab=diary", width=1440, height=900,
+                wait_for="!!document.querySelector('#pane-diary [data-run]')")
+
+    assert 'data-run="%s"' % actions.run_dir.name in dom
