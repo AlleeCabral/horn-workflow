@@ -823,11 +823,17 @@ class AppActions:
 
     # ----------------------------------------------------------------- diary
     def diary(self) -> dict:
-        """The Design Diary: every run, and the newest completed run's card."""
+        """The Design Diary: every run, and the newest completed run's card.
+
+        The run on screen is asked for by name, so ``--run-dir runs/g3/run_x``
+        lists it too even though it sits outside the run root: without that the
+        timeline showed only the root's older runs while the page showed this one.
+        """
         from . import diary as _diary
 
-        return {"timeline": _diary.timeline(self.run_root),
-                "current": _diary.current_card(self.run_root)}
+        extra = [self.run_dir] if self.run_dir is not None else []
+        return {"timeline": _diary.timeline(self.run_root, extra=extra),
+                "current": _diary.current_card(self.run_root, extra=extra)}
 
     def diary_diff(self, a, b) -> dict:
         """The input keys that differ between two runs."""

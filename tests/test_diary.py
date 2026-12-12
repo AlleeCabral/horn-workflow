@@ -150,6 +150,30 @@ def test_timeline_lists_every_run_newest_first_and_survives_a_corrupt_state(diar
         shutil.rmtree(broken)
 
 
+def test_the_timeline_lists_the_open_run_outside_the_run_root(diary_root, tmp_path):
+    """A `--run-dir runs/g3/run_x` still lists that run, first, in the timeline.
+
+    The open run's folder is outside the run root, so the root's own listing
+    cannot carry it: the diary asks for the run on screen by name and sorts it in
+    with the rest (the repro showed only an older run of the root).
+    """
+    short, long_ = _ids(diary_root)
+    project = tmp_path / "proj"
+    shutil.copytree(PARAMS, project / "params")
+    shutil.copytree(diary_root / short, project / "runs" / short)
+    open_id = "run_20261231T235900+0000_open"
+    open_dir = project / "runs" / "g3" / open_id
+    shutil.copytree(diary_root / long_, open_dir)
+    actions = AppActions(project, run_root="runs", run_dir=open_dir, author="tester")
+
+    out = actions.diary()
+
+    ids = [row["run_id"] for row in out["timeline"]]
+    assert ids == [open_id, short], ids
+    # the card follows the run on screen, not the root's newest completed one
+    assert out["current"]["run_id"] == open_id
+
+
 def test_ids_order_runs_by_their_snapshotted_length(tmp_path):
     """Two runs in the same second must not order by their random suffix."""
     for name, length in (("run_a", 1600.0), ("run_z", 1400.0)):

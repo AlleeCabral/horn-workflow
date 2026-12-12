@@ -26,14 +26,26 @@ from . import curves as _curves
 NOTE_MAX = 2000
 
 
-def _dirs(run_root) -> list:
-    """Run folders with a state file, newest first (the run id starts with its time)."""
+def _dirs(run_root, extra=()) -> list:
+    """Run folders with a state file, newest first (the run id starts with its time).
+
+    ``extra`` names run folders that need not sit under the root: the app passes
+    the run it has on screen, and ``--run-dir`` may point at one from anywhere
+    below the project (`runs/g3/run_x`), so the timeline lists it beside the
+    root's own runs instead of showing only the older ones.
+    """
     root = Path(run_root)
-    if not root.is_dir():
-        return []
-    return sorted([p for p in root.iterdir()
-                   if p.is_dir() and (p / "state.json").is_file()],
-                  key=lambda p: p.name, reverse=True)
+    found = ([p for p in root.iterdir()
+              if p.is_dir() and (p / "state.json").is_file()]
+             if root.is_dir() else [])
+    for path in extra or ():
+        folder = Path(path)
+        if folder.is_dir() and (folder / "state.json").is_file():
+            found.append(folder)
+    unique: dict = {}
+    for folder in found:
+        unique.setdefault(folder.resolve(), folder)
+    return sorted(unique.values(), key=lambda p: p.name, reverse=True)
 
 
 def _state(run_dir):
@@ -213,9 +225,9 @@ def measurements(run_dir) -> list:
     return list(state.get("measurements") or [])
 
 
-def timeline(run_root) -> list:
+def timeline(run_root, extra=()) -> list:
     """Every run, newest first, with what it produced and what it rests on."""
-    return [row(run_dir) for run_dir in _dirs(run_root)]
+    return [row(run_dir) for run_dir in _dirs(run_root, extra)]
 
 
 def _flatten(node, prefix: str = "") -> dict:
@@ -452,17 +464,18 @@ def compare(run_root, a: str, b: str) -> dict:
             "note": mouth_sentence(state_a, state_b), "reason": None}
 
 
-def current_card(run_root, only_run_id=None) -> dict:
+def current_card(run_root, only_run_id=None, extra=()) -> dict:
     """The newest completed run, its open question and its next step.
 
     ``only_run_id`` answers the empty card as soon as the newest completed run is a
     different one, so a view of one run does not read every state to find that out
-    (HORN-72).
+    (HORN-72).  ``extra`` is the run on screen when it sits outside the run root,
+    so the card follows the page rather than the root's newest run.
     """
     from . import view as _view
 
     empty = {"run_id": None, "label": None, "open_question": None, "next_step": None}
-    for run_dir in _dirs(run_root):
+    for run_dir in _dirs(run_root, extra):
         state = _state(run_dir)
         if state is None:
             continue

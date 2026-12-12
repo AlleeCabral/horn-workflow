@@ -38,6 +38,8 @@
 - Several PRs at once: open them all, then wait for their CI runs together (they run in
   parallel), not one after another.
 - Red CI: fix every failure found in that run in one push, not one push per failure.
+- Wait for CI with `gh pr checks <n> --watch` or `gh run watch <id> --exit-status`,
+  never a sleep loop.
 
 ## Checks and reviews
 Three layers, no duplicates:
