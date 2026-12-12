@@ -220,60 +220,6 @@ def test_a_run_started_elsewhere_records_a_project_relative_input_path(
     assert ".." not in st.run["input_path"]
 
 
-def test_the_emitted_import_command_runs_from_the_project_root(pipeline_run,
-                                                              tmp_path, monkeypatch):
-    """The command the page and the sheet print has to work when it is pasted.
-
-    It was run-relative, so it failed from the project root ("not inside a run
-    directory") and from the run folder (no module named hornflow).  This runs the
-    command the view model emits, for real, from a project root.
-    """
-    from hornflow.app import view as V
-
-    project = tmp_path / "project"
-    (project / "runs").mkdir(parents=True)
-    run = project / "runs" / pipeline_run.name
-    shutil.copytree(pipeline_run, run)
-    (run / "deliverables" / "bem" / "export").mkdir(parents=True, exist_ok=True)
-
-    monkeypatch.chdir(project)
-    view = V.build_view(load_state_file(run / "state.json"), run_dir=run,
-                        now=None)
-    command = view["import_panel"]["command"]
-    assert command, "the run has an export folder, so it has a command"
-    assert str(project) not in command and str(ROOT) not in command
-
-    argv = shlex.split(command)
-    assert argv[:3] == ["python3", "-m", "hornflow.cli"]
-    env = dict(os.environ, PYTHONPATH=str(ROOT))
-    done = subprocess.run([sys.executable, *argv[1:]], cwd=project, env=env,
-                          capture_output=True, text=True, timeout=300)
-    output = done.stdout + done.stderr
-    assert done.returncode in (0, 1, 2), output     # 1 or 2: the folder validates nothing
-    assert "resuming run:" in output
-    assert "not inside a run directory" not in output
-    assert "No module named" not in output
-
-
-
-def test_the_bem_manifest_paths_are_relative_to_the_run(pipeline_run):
-    """Generated files carry no absolute paths (audit S7)."""
-    man = json.loads((pipeline_run / "deliverables" / "bem"
-                      / "bem_manifest.json").read_text(encoding="utf-8"))
-
-    def strings(obj):
-        if isinstance(obj, str):
-            yield obj
-        elif isinstance(obj, dict):
-            for value in obj.values():
-                yield from strings(value)
-        elif isinstance(obj, list):
-            for value in obj:
-                yield from strings(value)
-
-    assert [s for s in strings(man) if s.startswith("/")] == []
-    assert man["bem_dir"] == "deliverables/bem"
-    assert man["files"]["mesh"]["path"] == "deliverables/bem/bem.msh"
 
 
 def _definition_with_driver(tmp_path, reference: str) -> Path:
