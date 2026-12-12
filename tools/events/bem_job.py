@@ -427,10 +427,11 @@ def stage(definition, out_dir, *, points: int = STAGE_POINTS_MAX, env=None,
     path, relative = _stage_definition(definition)
     started = time.time()
     root = Path(tempfile.mkdtemp(prefix="bem-stage-", dir=str(ROOT)))
+    grid = case_frequencies(STAGE_CASE)[:points]
     summary = (runner or run_pipeline)(str(path), out_root=str(root),
                                        limits={"run_3d": True,
-                                               "three_d_frequencies":
-                                                   case_frequencies(STAGE_CASE)[:points]})
+                                               "three_d_frequencies": grid,
+                                               "three_d_fingerprint_hz": max(grid)})
     state_path = Path(summary["run_dir"]) / "state.json"
     state = json.loads(state_path.read_text(encoding="utf-8"))
     validation = state.get("validation") or {}
@@ -472,8 +473,12 @@ _RUN_SCALARS = ("candidate_id", "architecture_id", "solver", "solver_version",
                 "metrics", "warnings", "created_utc", "mesh_sha256", "n_elements",
                 "max_edge_over_lambda", "formulation", "radiation_condition",
                 "observation_points", "c", "rho", "settings_hash")
-_RUN_MATCH = ("mesh_sha256", "n_elements", "settings_hash", "solver",
+_RUN_MATCH = ("candidate_id", "n_elements", "settings_hash", "solver",
               "solver_version", "formulation", "radiation_condition")
+# ``mesh_sha256`` is node-order sensitive: 32 separate jobs build the same body in
+# either of two orders, so the collect cannot require it to match.  The candidate,
+# the element count, the settings and the solver are the geometry's real identity;
+# the record carries the first point's hash as evidence (HORN-254).
 
 
 def _stage_design(definition):
@@ -489,7 +494,9 @@ def _stage_design(definition):
 
     path, _relative = _stage_definition(definition)
     root = Path(tempfile.mkdtemp(prefix="bem-stage-", dir=str(ROOT)))
-    pipeline = Pipeline(str(path), out_root=str(root), limits={})
+    pipeline = Pipeline(str(path), out_root=str(root),
+                        limits={"three_d_fingerprint_hz":
+                                max(case_frequencies(STAGE_CASE))})
     try:
         pipeline.prepare_design()
     except Exception as exc:                       # noqa: BLE001 - refused, not hidden

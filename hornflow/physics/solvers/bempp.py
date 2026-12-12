@@ -452,7 +452,8 @@ class BemppSolver:
 
     def solve(self, *, master, candidate, frequencies=None, ground: bool = False,
               formulation: str = "exterior-open", observation_points=None,
-              acoustic_wall_mm: float = 80.0, body=None, **_kw) -> SimulationRun:
+              acoustic_wall_mm: float = 80.0, body=None,
+              fingerprint_frequency: float = None, **_kw) -> SimulationRun:
         from ...domain import orientation
         from ...manufacturing.meshbuild import exterior_body_mesh
         from ... import mesh, response, theory
@@ -460,6 +461,11 @@ class BemppSolver:
         sim = self.params.simulation
         f = np.asarray(frequencies if frequencies is not None
                        else band_frequencies(self.params), dtype=float)
+        # The mesh is the same for every frequency; a split stage that solves one
+        # frequency per job passes the band's own maximum so every point carries the
+        # same mesh hash and the same worst lambda ratio (HORN-254).
+        fingerprint_hz = (float(fingerprint_frequency) if fingerprint_frequency
+                          else float(np.max(f)))
         # 3.8's comparison mesh: a lambda/6 body of this geometry is 16 224
         # triangles and 8 065 unknowns, one such solve already exceeds the
         # plan's 10-minute budget, and the pair would not run at all.  Both
@@ -473,9 +479,9 @@ class BemppSolver:
         if body is None:
             body = exterior_body_mesh(posed, acoustic_wall_mm=acoustic_wall_mm, k=4,
                                       stride=2)
-        body_sha = mesh_fingerprint(body, float(np.max(f)), sim.c)["mesh_sha256"]
+        body_sha = mesh_fingerprint(body, fingerprint_hz, sim.c)["mesh_sha256"]
         solved = mesh.ground_image_mesh(body) if ground else body
-        fingerprint = mesh_fingerprint(solved, float(np.max(f)), sim.c)
+        fingerprint = mesh_fingerprint(solved, fingerprint_hz, sim.c)
         mouth = np.asarray(posed.centreline.points[-1], dtype=float)
         out = np.asarray(posed.centreline.tangents[-1], dtype=float)
         # The mic is always the first probe, so ``spl_db`` is the level at the

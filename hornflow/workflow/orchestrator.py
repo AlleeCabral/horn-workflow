@@ -588,11 +588,19 @@ class Pipeline:
         """
         cases: dict = {}
         skipped = None
+        extra = {}
+        fingerprint_hz = (getattr(self, "limits", {}) or {}).get(
+            "three_d_fingerprint_hz")
+        if fingerprint_hz:
+            # A split stage solves one frequency per job; every job fingerprints the
+            # mesh at the band's maximum, not at its own point (HORN-254).
+            extra["fingerprint_frequency"] = float(fingerprint_hz)
         for ground in (False, True):
             run, skip = registry.solve(self.params, master=self.master,
                                        candidate=self.chosen_fold, ground=ground,
                                        observation_points=plan["points"],
-                                       body=plan["body"], frequencies=frequencies)
+                                       body=plan["body"], frequencies=frequencies,
+                                       **extra)
             if run is None:
                 skipped = skip
                 break

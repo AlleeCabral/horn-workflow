@@ -490,6 +490,7 @@ class _StageDesign:
 
     def three_d_record(self, cases, plan):
         ground = cases["ground"]
+        self.cases = cases
         self.state.validation["field"] = {"available": True, "label": "field"}
         self.state.validation["event"] = {"available": True, "label": "event"}
         return {"status": "passed", "band_points": int(len(ground.frequency_hz)),
@@ -746,3 +747,25 @@ def test_the_plan_command_imports_without_the_solver_dependencies():
 
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "60.0"
+
+
+def test_a_stage_collect_accepts_the_two_body_mesh_orders(tmp_path):
+    """The jobs build the same body in either order; the collect keeps the first hash."""
+    design = _StageDesign()
+    frequencies = bem_job.case_frequencies(bem_job.STAGE_CASE)
+    for frequency in frequencies:
+        bem_job.stage_point("params/horn_jbl_1200b.yaml", frequency, tmp_path,
+                            design=design, solve=_stage_solve())
+    target = tmp_path / "jbl-stage" / f"{frequencies[-1]:.3f}.json"
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    other = "f" * 64
+    payload["ground"]["mesh_sha256"] = other
+    payload["free"]["mesh_sha256"] = other
+    target.write_text(json.dumps(payload), encoding="utf-8")
+
+    code, out = bem_job.stage_collect("params/horn_jbl_1200b.yaml", tmp_path,
+                                      design=design)
+    assert code == 0
+    assert out["three_d"]["status"] == "passed"
+    first = _fake_run(frequencies[0], ground=True).to_dict()["mesh_sha256"]
+    assert design.cases["ground"].mesh_sha256 == first
