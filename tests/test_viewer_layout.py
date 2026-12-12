@@ -206,6 +206,15 @@ def test_a_run_with_no_skeleton_block_says_so_and_keeps_its_canvas():
     assert "no skeleton horn block" in dom
     assert 'id="view"' in dom
 
+_EXPLODE_DEFAULT_PROBE = """(function () {
+  var slider = document.querySelector('[data-spread="gap"]');
+  var root = window.HORNFLOW_ROOT;
+  var part = root ? root.getObjectByName('skeleton-part-2') : null;
+  return {value: slider ? slider.value : null, x: part ? part.position.x : null};
+}())"""
+
+
+
 _EXPLODE_PROBE = """(function () {
   var slider = document.querySelector('[data-spread=\"gap\"]');
   if (slider) { slider.value = '300'; slider.dispatchEvent(new Event('input')); }
@@ -248,12 +257,16 @@ def test_exploded_spreads_the_sections_and_cutaway_takes_a_wall_away(tmp_path):
     page = "file://" + str(out / "viewer.html")
 
     values, errors = _clicks(page, "viewer",
-                             [('[data-view="exploded"]', _EXPLODE_PROBE),
+                             [('[data-view="exploded"]', _EXPLODE_DEFAULT_PROBE),
+                              ('[data-view="exploded"]', _EXPLODE_PROBE),
                               ('[data-camera="cutaway"]', _CUTAWAY_PROBE)],
                              width=1440, height=900)
 
-    exploded, cut = values
+    first, exploded, cut = values
     assert errors == [], errors
+    # The gap starts at 0.16 m, so the first click already differs from Assembled.
+    assert first["value"] == "160"
+    assert first["x"] == pytest.approx(-0.32, abs=0.02)   # two sections, 160 mm apart
     assert exploded["spread"] is True
     assert exploded["x"] == pytest.approx(-0.6, abs=0.02)   # two sections, 300 mm apart
     assert cut["pressed"] == "true"

@@ -159,11 +159,13 @@ def test_the_main_area_has_a_left_edge_that_is_not_clipped():
 
 
 def test_the_components_are_declared_once_in_the_stylesheet():
+    """Each component opens one rule of its own; a selector that ends with its name
+    (`a.btn-secondary`, beside a button) is not a second declaration (HORN-246)."""
     css = (UI / "app.css").read_text(encoding="utf-8")
-    for selector in (".card {", ".card-head {", "table.data {",
-                     "table.data .num {", ".badge {", ".seg {", ".btn-primary {",
-                     ".btn-secondary {", "dialog {"):
-        assert css.count(selector) == 1, selector
+    for selector in (".card", ".card-head", "table.data", "table.data .num",
+                     ".badge", ".seg", ".btn-primary", ".btn-secondary", "dialog"):
+        found = re.findall(r"(?:^|[,\n])\s*" + re.escape(selector) + r"\s*\{", css, re.M)
+        assert len(found) == 1, (selector, len(found))
 
 
 # ---------------------------------------------------------------------------
