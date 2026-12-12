@@ -96,7 +96,11 @@ def _sensitivity_values(run) -> dict:
 
         follows = {"label": "Mouth area", "unit": "m2", "digits": 2,
                    "base": None if base_cm2 is None else float(base_cm2) / 1e4,
-                   "stricter": area("stricter"), "relaxed": area("relaxed")}
+                   "stricter": area("stricter"), "relaxed": area("relaxed"),
+                   # The area factor the geometry produced, from the record itself:
+                   # the row's fc factors are not area factors (HORN-208).
+                   "stricter_factor": ((run.get("stricter") or {}).get("area_factor")),
+                   "relaxed_factor": ((run.get("relaxed") or {}).get("area_factor"))}
     return {"label": OVERRIDE_LABELS.get(override) or _sensitivity_label(run.get("limit")),
             "unit": run.get("unit"),
             "stricter": stricter.get(override) if override else None,
