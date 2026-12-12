@@ -32,8 +32,8 @@ from .evidence import event_view, field_view, ground_view
 from .views.bench import bench_view
 from .views.build import _tables
 from .views.common import (MONTHS, VIEW_SCHEMA, _artifacts, _as_dict,
-                           _list_runs, _read_logs, fold_words, run_label_parts,
-                           three_d_check)
+                           _list_runs, _read_logs, check3d_view, fold_words,
+                           run_label_parts, three_d_check)
 from .views.diary import _diary_block, _diary_top
 from .views.sound import _mouth_3d, sound_view
 from .views.viewer import annotations_for, viewer_view
@@ -174,7 +174,8 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
         "field": field_view(s),
         "event": event_view(s),
         "sound": sound_view(acoustics_view(s), ground_view(s), field_view(s),
-                            event_view(s), mouth_3d=_mouth_3d(tables)),
+                            event_view(s), mouth_3d=_mouth_3d(tables),
+                            check=check3d_view(validation)),
         "diary": diary,
         "tables": tables,
         # The joint page, or an empty block for a run with no skeleton (HORN-223).

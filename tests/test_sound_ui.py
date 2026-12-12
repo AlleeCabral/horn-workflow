@@ -177,6 +177,7 @@ def test_a_region_without_data_says_not_run_yet_and_what_produces_it(tmp_path):
     # this run carries no 3-D block: every one of them says so and what produces it
     assert 'data-sound-empty="ground"' in dom
     assert "Not run yet" in dom
-    assert "Run the 3-D check (about 2 minutes)." in dom
+    assert "Run the 3-D check." in dom
+    assert "about 2 minutes" not in dom
     assert "headless" not in dom
     assert "The field from above" in dom

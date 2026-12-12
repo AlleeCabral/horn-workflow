@@ -31,6 +31,14 @@ on:
         description: "the ref to measure (a branch or a tag)"
         required: false
         default: main
+      definition:
+        description: "the design the 3-D stage solves (a path in this repository)"
+        required: false
+        default: params/horn_jbl_1200b.yaml
+      points:
+        description: "how many band frequencies the stage solves (16 at most)"
+        required: false
+        default: "16"
       diagnostic:
         description: "label this run a diagnostic, never a record"
         type: boolean
@@ -64,7 +72,7 @@ jobs:
           python -m pip install -r requirements.txt -r requirements-dev.txt -r requirements-optional.txt
 
       - name: Run the whole 3-D stage
-        run: python3 tools/events/bem_job.py jbl-default bem-out
+        run: python3 tools/events/bem_job.py stage "${{ inputs.definition }}" bem-out --points "${{ inputs.points }}"
 
       - name: Upload the run and the summary
         if: always()
@@ -173,4 +181,5 @@ jobs:
           path: |
             bem-out/summary.json
             bem-out/summary.md
+            bem-out/mouths.json
           if-no-files-found: warn

@@ -437,8 +437,9 @@ def test_the_stage_case_is_one_job_and_the_matrix_jobs_stand_aside():
     for name in ("plan", "solve"):
         assert jobs[name]["if"] == "inputs.case != 'jbl-stage'"
     stage = json.dumps(jobs["stage"])
-    assert "jbl-default" in stage
-    assert "bem-job-*/" in stage                  # the run the figures come from
+    assert "bem_job.py stage" in stage             # the run's own stage, one design
+    assert "inputs.definition" in stage and "inputs.points" in stage
+    assert "bem-out/" in stage                    # the state.json the app merges
     # The badge asks git which commit each oracle was measured on, so the jobs that
     # compute it read the whole history instead of a shallow clone.
     assert jobs["stage"]["steps"][0]["with"]["fetch-depth"] == 0

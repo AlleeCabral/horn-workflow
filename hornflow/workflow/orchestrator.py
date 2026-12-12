@@ -487,12 +487,20 @@ class Pipeline:
         requested = bool(self.limits.get("run_3d"))
         record = {"status": "skipped", "reason": "not requested",
                   "install": registry.INSTALL_HINT}
+        # The app's check asks for a short band so one CI job finishes in its
+        # budget; a run that does not ask keeps the reference 24-point grid.
+        points = int(self.limits.get("three_d_points") or 0)
+        frequencies = None
+        if requested and points:
+            from ..physics.solvers import bempp as _adapter
+
+            frequencies = _adapter.band_frequencies(self.params, points)
         if requested:
             from ..physics import field_map
             from ..physics import oracles
 
             plan = field_map.stage_points(self.params, self.chosen_fold)
-            cases, skipped, plan = self._solve_three_d(registry, plan)
+            cases, skipped, plan = self._solve_three_d(registry, plan, frequencies)
             if not cases:
                 record = skipped
             else:
@@ -508,6 +516,7 @@ class Pipeline:
                           "mesh_sha256": ground.mesh_sha256,
                           "n_elements": ground.n_elements,
                           "max_edge_over_lambda": ground.max_edge_over_lambda,
+                          "band_points": int(len(ground.frequency_hz)),
                           "badge": oracles.badge(),
                           "state": validation["state"],
                           "validation": validation,
@@ -525,7 +534,7 @@ class Pipeline:
                      artifacts=[])
         return "passed" if record["status"] == "passed" else "skipped"
 
-    def _solve_three_d(self, registry, plan) -> tuple:
+    def _solve_three_d(self, registry, plan, frequencies=None) -> tuple:
         """The two 3.8 cases on one body mesh: ground (the reference) and free.
 
         Both solves carry every point the 3.10 map and the 3.11 event read
@@ -540,7 +549,7 @@ class Pipeline:
             run, skip = registry.solve(self.params, master=self.master,
                                        candidate=self.chosen_fold, ground=ground,
                                        observation_points=plan["points"],
-                                       body=plan["body"])
+                                       body=plan["body"], frequencies=frequencies)
             if run is None:
                 skipped = skip
                 break

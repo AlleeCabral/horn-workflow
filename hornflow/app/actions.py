@@ -26,6 +26,9 @@ from pathlib import Path
 from ..io.state_store import load_state_file, run_input_path, update_state
 from . import view as _view
 from .brief import BriefStore
+from .views.common import (CHECK3D_KINDS, CHECK3D_MOUTHS, CHECK3D_STAGE,
+                           MOUTH_CASE, STAGE_CASE, duration_words)
+from .views.common import check3d_plan as _plan
 
 # what the run-progress panel may show from logs.jsonl
 LOG_TAIL = 40
@@ -80,10 +83,9 @@ class _StateUnreadable(Exception):
     """
 
 
-CHECK3D_CASE = "mouth-ground"
-CHECK3D_CASES = ("mouth-ground",)
 CHECK3D_WORKFLOW = "bem.yml"
-
+ARTIFACT_STAGE = "bem-stage-{}"
+ARTIFACT_MOUTHS = "bem-summary-mouth-ground-{}"
 
 
 def _gh(*args: str):
@@ -92,69 +94,112 @@ def _gh(*args: str):
                           timeout=120, check=False)
 
 
-def check3d_command(case: str = CHECK3D_CASE) -> str:
+def check3d_plan(kind: str = CHECK3D_STAGE) -> dict:
+    """What one button asks CI for, or a structured refusal for an unknown kind."""
+    try:
+        return _plan(kind)
+    except KeyError:
+        raise ApiError("unknown_case",
+                       f"no such 3-D check: {kind!r}; choose one of "
+                       + ", ".join(CHECK3D_KINDS)) from None
+
+
+def check3d_kind(value=None) -> str:
+    """A kind, or the older case name for it ("mouth-ground" is the mouths)."""
+    name = str(value or CHECK3D_STAGE)
+    if name in CHECK3D_KINDS:
+        return name
+    for kind in CHECK3D_KINDS:
+        if name == _plan(kind)["case"]:
+            return kind
+    raise ApiError("unknown_case",
+                   f"no such 3-D case: {name}; choose one of "
+                   + ", ".join(_plan(kind)["case"] for kind in CHECK3D_KINDS))
+
+
+def check3d_command(kind: str = CHECK3D_STAGE) -> str:
     """The exact command a reader runs by hand when gh is not usable here."""
-    return "tools/task remote " + case
+    return "tools/task remote " + check3d_plan(kind)["case"]
+
+
+def _gh_json(*args):
+    """`gh ... --json` as data, or ``None`` when gh said no."""
+    done = _gh(*args)
+    if done.returncode != 0:
+        return None
+    try:
+        return json.loads(done.stdout or "null")
+    except ValueError:
+        return None
 
 
 def _recent_check3d():
     """The last 3-D check run, from gh itself: no state is kept here."""
-    done = _gh("run", "list", "--workflow", CHECK3D_WORKFLOW, "--limit", "1",
-               "--json", "databaseId,status,conclusion,url")
-    if done.returncode != 0:
-        return None
-    try:
-        rows = json.loads(done.stdout or "[]")
-    except ValueError:
-        return None
+    rows = _gh_json("run", "list", "--workflow", CHECK3D_WORKFLOW, "--limit", "1",
+                    "--json", "databaseId,status,conclusion,url")
     return rows[0] if rows else None
 
 
-def check3d_state() -> dict:
-    """The last 3-D check: its link and its state, or the command to run."""
-    command = check3d_command()
-    if shutil.which("gh") is None:
-        return {"state": "unavailable", "run": None, "command": command}
-    run = _recent_check3d()
-    if not run:
-        return {"state": "none", "run": None, "command": command}
-    return {"state": str(run.get("status") or "unknown"), "run": run,
-            "command": command}
+def check3d_state(kind: str = CHECK3D_MOUTHS) -> dict:
+    """The last run gh reports for one check, its link and its command.
 
-
-def start_check3d(case=None) -> dict:
-    """Start the 3-D check on GitHub with the owner's own gh login.
-
-    The app holds no credential.  It uses the `gh` the owner is already logged in
-    with; when that is missing or logged out, it starts nothing and returns the
-    exact command instead (owner decision, T16).  The CLI's ``mouth-ground``
-    command calls this same function.
+    The local host has its own, run-aware version (`AppActions.check3d_state`),
+    which downloads and merges a finished run; this one is what a CLI caller
+    reads, where there is no run on screen to merge into.
     """
-    case = str(case or CHECK3D_CASE)
-    if case not in CHECK3D_CASES:
-        raise ApiError("unknown_case", "no such 3-D case: " + case)
-    command = check3d_command(case)
+    kind = check3d_kind(kind)
+    out = {**check3d_plan(kind), "command": check3d_command(kind), "state": "none",
+           "run": None, "last": None, "message": ""}
     if shutil.which("gh") is None:
-        return {"started": False, "state": "unavailable", "run": None,
-                "command": command,
-                "message": "gh is not installed here, so run this by hand:"}
-    if _gh("auth", "status").returncode != 0:
-        return {"started": False, "state": "login_required", "run": None,
-                "command": command,
-                "message": "gh is not logged in here, so run this by hand:"}
-    busy = _recent_check3d()
-    if busy and str(busy.get("status")) != "completed":
-        return {"started": False, "state": "busy", "run": busy,
-                "command": command,
-                "message": "another 3-D check is still running."}
-    done = _gh("workflow", "run", CHECK3D_WORKFLOW, "-f", "case=" + case,
-               "--ref", "main")
+        return {**out, "state": "unavailable"}
+    run = _recent_check3d()
+    if run is None:
+        return out
+    return {**out, "state": str(run.get("status") or "unknown"), "run": run}
+
+
+def _dispatch_check3d(case: str, *, definition=None, points=None) -> dict:
+    """One `gh workflow run`: the case, and the design the stage has to build."""
+    args = ["workflow", "run", CHECK3D_WORKFLOW, "-f", "case=" + str(case)]
+    if definition:
+        args += ["-f", "definition=" + str(definition)]
+    if points:
+        args += ["-f", "points=" + str(int(points))]
+    args += ["--ref", "main"]
+    done = _gh(*args)
     if done.returncode != 0:
         raise ApiError("dispatch_failed",
                        (done.stderr or done.stdout).strip()[:300], status=502)
-    run = _recent_check3d()
-    return {"started": True, "state": str((run or {}).get("status") or "queued"),
-            "run": run, "command": command, "case": case,
+    return _recent_check3d() or {}
+
+
+def start_check3d(kind=None, *, definition=None, points=None) -> dict:
+    """Start one 3-D measurement on GitHub with the owner's own gh login.
+
+    The app holds no credential.  It uses the `gh` the owner is already logged in
+    with; when that is missing or logged out, it starts nothing and returns the
+    exact command instead (owner decision, T16).
+    """
+    kind = check3d_kind(kind)
+    plan = check3d_plan(kind)
+    command = check3d_command(kind)
+    if shutil.which("gh") is None:
+        return {"started": False, "state": "unavailable", "run": None,
+                "command": command, "case": plan["case"], "plan": plan,
+                "message": "gh is not installed here, so run this by hand:"}
+    if _gh("auth", "status").returncode != 0:
+        return {"started": False, "state": "login_required", "run": None,
+                "command": command, "case": plan["case"], "plan": plan,
+                "message": "gh is not logged in here, so run this by hand:"}
+    busy = _recent_check3d()
+    if busy and str(busy.get("status")) != "completed":
+        return {"started": False, "state": "busy", "run": busy, "command": command,
+                "case": plan["case"], "plan": plan,
+                "message": "another 3-D check is still running."}
+    run = _dispatch_check3d(plan["case"], definition=definition,
+                            points=points if points is not None else plan["points"])
+    return {"started": True, "state": str(run.get("status") or "queued"), "run": run,
+            "command": command, "case": plan["case"], "plan": plan,
             "message": "the 3-D check is running in CI."}
 
 
@@ -923,17 +968,274 @@ class AppActions:
         return {"ok": True, "note": written}
 
     # --------------------------------------------------- the 3-D check on GitHub
-    def check3d_command(self, case: str = CHECK3D_CASE) -> str:
+    def check3d_command(self, kind: str = CHECK3D_STAGE) -> str:
         """The exact command a reader runs by hand when gh is not usable here."""
-        return check3d_command(case)
+        return check3d_command(check3d_kind(kind))
 
     def check3d_state(self) -> dict:
-        """The last 3-D check: its link and its state, or the command to run."""
-        return check3d_state()
+        """Both buttons' state, settling any dispatch that has finished.
 
-    def start_check3d(self, case=None) -> dict:
-        """Start the 3-D check with the owner's own gh login (module function)."""
-        return start_check3d(case)
+        The host owns the download: an artifact is useless where it lands, so a
+        finished run is fetched with `gh run download` into this run's folder and
+        merged into its state.json once, and the page redraws the tabs from the
+        run it already has open.
+        """
+        out = {kind: self._check3d_state(kind) for kind in CHECK3D_KINDS}
+        merged = any(bool(entry.pop("_merged", False)) for entry in out.values())
+        out["view"] = self.view() if merged else None
+        return out
+
+    def start_check3d(self, kind=None) -> dict:
+        """Start one 3-D measurement for the run on screen, and record the dispatch.
+
+        The stage solves this run's own design, so the definition it was started
+        from has to be a file in the repository: CI checks out the repository and
+        nothing else, and a design that is not there would be a different horn.
+        """
+        kind = check3d_kind(kind)
+        plan = check3d_plan(kind)
+        if self.run_dir is None:
+            raise ApiError("no_run", "there is no run to check yet", status=409)
+        definition = self._definition_for_ci() if kind == CHECK3D_STAGE else None
+        started = start_check3d(kind, definition=definition, points=plan["points"])
+        if not started.get("started"):
+            return started
+        run = started.get("run") or {}
+        plan = {**plan, "definition": definition or ""}
+        self._check3d_record_dispatch(kind, plan, run)
+        return {**started, "case": plan["case"], "plan": plan,
+                "state": str(run.get("status") or "queued"),
+                "message": ("the 3-D check is running in CI; the Sound tab fills "
+                            "when it lands." if kind == CHECK3D_STAGE else
+                            "the mouth comparison is running in CI; the Build card "
+                            "records it when it lands.")}
+
+    def _check3d_record(self, kind: str) -> dict:
+        """This run's record for one check: the stage's 3-D block, or the mouths'."""
+        state = self._state()
+        validation = (_view._as_dict(state).get("validation") or {}) if state else {}
+        key = "three_d" if kind == CHECK3D_STAGE else "ground"
+        return dict(validation.get(key) or {})
+
+    def _check3d_update(self, kind: str, change) -> None:
+        """Change one record in this run's state, through the locked writer."""
+        key = "three_d" if kind == CHECK3D_STAGE else "ground"
+
+        def one(st):
+            record = dict(st.validation.get(key) or {})
+            change(record)
+            st.validation[key] = record
+
+        update_state(self.run_dir / "state.json", one)
+
+    def _check3d_last(self, kind: str) -> dict | None:
+        """The last measured run: its id, its commit and how long it took."""
+        record = self._check3d_record(kind)
+        github = record.get("github") or {}
+        if not github.get("run_id"):
+            return None
+        return {"run_id": github.get("run_id"), "commit": github.get("commit"),
+                "url": github.get("url"), "finished_utc": github.get("finished_utc"),
+                "seconds": github.get("seconds"),
+                "points": github.get("points") or record.get("band_points")}
+
+    def _check3d_state(self, kind: str) -> dict:
+        """One button's state: idle, running, failed, or merged just now."""
+        record = self._check3d_record(kind)
+        out = {**check3d_plan(kind), "command": check3d_command(kind),
+               "state": "idle", "run": None, "last": self._check3d_last(kind),
+               "message": "", "_merged": False}
+        if self.run_dir is None:
+            return {**out, "state": "no_run",
+                    "message": "there is no run to check yet."}
+        pending = record.get("pending") or {}
+        if not pending:
+            error = (record.get("error") or {}).get("text")
+            return {**out, "state": ("failed" if error else
+                                     ("done" if out["last"] else "idle")),
+                    "message": error or "", "last": self._check3d_last(kind)}
+        run_id = pending.get("run_id")
+        run = _gh_json("run", "view", str(run_id), "--json",
+                       "databaseId,status,conclusion,url")
+        if run is None:
+            return {**out, "state": "unknown",
+                    "message": f"gh could not read run {run_id}."}
+        out["run"] = run
+        status = str(run.get("status") or "")
+        if status != "completed":
+            return {**out, "state": status or "queued",
+                    "message": f"run {run_id} is {status or 'queued'}."}
+        conclusion = str(run.get("conclusion") or "no conclusion")
+        if conclusion != "success":
+            self._check3d_failed(kind, run, f"the CI run ended {conclusion}")
+            return {**out, "state": "failed",
+                    "message": f"the CI run ended {conclusion}."}
+        try:
+            message = self._check3d_merge(kind, run)
+        except ApiError as exc:
+            self._check3d_failed(kind, run, exc.message)
+            return {**out, "state": "failed", "message": exc.message}
+        return {**out, "state": "merged", "message": message, "_merged": True,
+                "last": self._check3d_last(kind)}
+
+    def _check3d_failed(self, kind: str, run: dict, text: str) -> None:
+        """Clear the pending marker and keep what went wrong on the record."""
+        def change(record):
+            record.pop("pending", None)
+            record["error"] = {"text": text, "run_id": run.get("databaseId"),
+                               "url": run.get("url"), "utc": _now()}
+        self._check3d_update(kind, change)
+
+    def _check3d_record_dispatch(self, kind: str, plan: dict, run: dict) -> None:
+        """Write the dispatch into the run's state, so a reload resumes it."""
+        pending = {"run_id": run.get("databaseId"), "url": run.get("url"),
+                   "case": plan["case"], "points": int(plan["points"]),
+                   "definition": plan.get("definition") or None,
+                   "dispatched_utc": _now()}
+
+        def change(record):
+            record["pending"] = pending
+            record.pop("error", None)
+
+        self._check3d_update(kind, change)
+
+    def _definition_for_ci(self) -> str:
+        """The definition CI can build: this run's own, when the repository holds it."""
+        state = self._state()
+        run = ((_view._as_dict(state).get("run") or {}) if state else {})
+        raw = str(run.get("input_path") or "")
+        if not raw:
+            raise ApiError("no_definition",
+                           "this run did not record the definition it was started "
+                           "from, so CI cannot rebuild its design", status=409)
+        path = Path(raw) if Path(raw).is_absolute() else self.root / raw
+        try:
+            relative = path.resolve().relative_to(self.root).as_posix()
+        except ValueError:
+            raise ApiError("definition_outside",
+                           f"the design {raw!r} lives outside the repository, so CI "
+                           "cannot build it; start a run from a definition in params/, "
+                           "or run the pipeline here with --run-3d",
+                           status=409) from None
+        inside = subprocess.run(["git", "-C", str(self.root), "rev-parse",
+                                 "--is-inside-work-tree"],
+                                capture_output=True, text=True)
+        if inside.returncode == 0:
+            tracked = subprocess.run(["git", "-C", str(self.root), "ls-files",
+                                      "--error-unmatch", relative],
+                                     capture_output=True, text=True)
+            if tracked.returncode != 0:
+                raise ApiError("definition_untracked",
+                               f"the design {relative!r} is not committed, so CI "
+                               "cannot build it; freeze it from a definition in "
+                               "params/, or run the pipeline here with --run-3d",
+                               status=409)
+        return relative
+
+    def _check3d_merge(self, kind: str, run: dict) -> str:
+        """Fetch the finished run's artifact into this run and merge its blocks."""
+        run_id = int(run.get("databaseId"))
+        folder = self.run_dir / "deliverables" / "three_d"
+        if kind == CHECK3D_STAGE:
+            payload = self._check3d_download(run_id, ARTIFACT_STAGE.format(run_id),
+                                             folder, "three_d.json")
+            return self._check3d_merge_stage(payload, run)
+        mouths = folder / "mouths"
+        summary = self._check3d_download(run_id, ARTIFACT_MOUTHS.format(run_id),
+                                         mouths, "summary.json")
+        return self._check3d_merge_mouths(summary,
+                                          self._check3d_file(mouths, "mouths.json"),
+                                          run)
+
+    def _check3d_download(self, run_id: int, name: str, folder: Path,
+                          filename: str) -> dict:
+        """`gh run download` one artifact here, and read the file it has to hold."""
+        done = _gh("run", "download", str(run_id), "--name", name, "--dir", str(folder))
+        if done.returncode != 0:
+            raise ApiError("download_failed",
+                           (done.stderr or done.stdout).strip()[:300], status=502)
+        payload = self._check3d_file(folder, filename)
+        if not payload:
+            raise ApiError("artifact_empty",
+                           f"the run's artifact carries no {filename}", status=502)
+        return payload
+
+    def _check3d_file(self, folder: Path, filename: str) -> dict:
+        """One file an artifact wrote, wherever the archive put it, as JSON."""
+        found = sorted(Path(folder).rglob(filename))
+        if not found:
+            return {}
+        try:
+            return json.loads(found[-1].read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _check3d_merge_stage(self, payload: dict, run: dict) -> str:
+        """The stage's 3-D blocks into this run, guarded by the design's own sha."""
+        three_d = dict(payload.get("three_d") or {})
+        if str(three_d.get("status") or "") != "passed":
+            raise ApiError("no_record",
+                           "the CI stage recorded no 3-D pass, so nothing is merged",
+                           status=502)
+        state = self._state()
+        mine = (((_view._as_dict(state).get("run") or {}).get("inputs") or {})
+                .get("definition_sha256"))
+        theirs = str(payload.get("design_sha256") or "")
+        if mine and theirs and str(mine) != theirs:
+            raise ApiError("design_moved",
+                           "CI built a different design than this run: "
+                           f"{str(mine)[:9]} against {theirs[:9]}", status=409)
+        github = dict(payload.get("github") or {})
+        github.update({"finished_utc": payload.get("finished_utc"),
+                       "seconds": payload.get("seconds"),
+                       "points": payload.get("points"),
+                       "definition": payload.get("definition")})
+        three_d["github"] = github
+        field = dict(payload.get("field") or {})
+        event = dict(payload.get("event") or {})
+
+        def one(st):
+            st.validation["three_d"] = three_d
+            st.validation["field"] = field
+            st.validation["event"] = event
+
+        update_state(self.run_dir / "state.json", one)
+        return (f"the 3-D check landed: run {github.get('run_id')} on "
+                f"{str(github.get('commit') or '')[:9]}, "
+                f"{duration_words(github.get('seconds'))} in CI, "
+                f"{github.get('points') or 0} band points.")
+
+    def _check3d_merge_mouths(self, summary: dict, curves: dict, run: dict) -> str:
+        """The mouth comparison into this run's Build record, with commit and date."""
+        sizes = {}
+        for row in (summary.get("result") or {}).get("sizes") or []:
+            sizes[f"{float(row.get('area_m2')):.2f}"] = {
+                "mean_db": (row.get("mean_db_60_200") or {}).get("value"),
+                "ripple_db": (row.get("ripple_db_60_200") or {}).get("value")}
+        if not sizes:
+            raise ApiError("no_record",
+                           "the mouth comparison recorded no mouth, so nothing is "
+                           "merged", status=502)
+        github = dict(curves.get("github") or {})
+        github.update({"run_id": run.get("databaseId"), "url": run.get("url"),
+                       "finished_utc": _now(), "seconds": summary.get("wall_s"),
+                       "points": int(summary.get("points") or 0),
+                       "commit": str(curves.get("measured_sha")
+                                     or github.get("commit") or "")})
+        record = {"available": True, "source": MOUTH_CASE, "github": github,
+                  "band_hz": list(curves.get("band_hz") or []),
+                  "points": int(summary.get("points") or 0), "sizes": sizes,
+                  "curves": {key: value for key, value in curves.items()
+                             if key != "github"}}
+
+        def one(st):
+            st.validation["ground"] = record
+
+        update_state(self.run_dir / "state.json", one)
+        return (f"the mouth comparison landed: {len(sizes)} mouths, run "
+                f"{github.get('run_id')} on {str(github.get('commit') or '')[:9]}, "
+                f"{duration_words(github.get('seconds'))} in CI.")
+
 
 # --------------------------------------------------------------------------- #
 #  helpers
