@@ -89,9 +89,115 @@ def test_every_joint_carries_a_strap_and_each_lap_two_cauls():
     cauls = re.findall(r'data-caul="([^"]+)"', dom)
     assert sorted(set(straps)) == ["J1", "J2", "J3", "J4", "J5", "Mouth"]
     assert sorted(set(cauls)) == ["J1", "J2", "J3", "J4", "J5"]
-    assert len(straps) == 2 * counts["straps"]
+    assert len(straps) == counts["straps"]          # one line across the horn per joint
     # two cauls are drawn per joint; the count is the model's
     assert counts["cauls"] == 5 * 4
+
+
+_SIDE_PROBE = """(function () {
+  var svg = document.querySelector('[data-playing="card"] svg');
+  var paths = svg ? svg.querySelectorAll('[data-section] path') : [];
+  var box = null;
+  Array.prototype.forEach.call(paths, function (path) {
+    var r = path.getBBox();
+    if (!box) { box = {x: r.x, y: r.y, w: 0, h: 0}; }
+    box.x = Math.min(box.x, r.x);
+    box.y = Math.min(box.y, r.y);
+    box.w = Math.max(box.w, r.x + r.width - box.x);
+    box.h = Math.max(box.h, r.y + r.height - box.y);
+  });
+  function marks(attr) {
+    var out = [];
+    Array.prototype.forEach.call(svg ? svg.querySelectorAll('rect[' + attr + ']') : [],
+      function (rect) {
+        out.push([rect.getAttribute(attr), rect.getAttribute('x'), rect.getAttribute('y'),
+                  rect.getAttribute('width'), rect.getAttribute('height')].join(' '));
+      });
+    return out.join('/');
+  }
+  document.documentElement.setAttribute('data-side',
+    (box ? box.w.toFixed(1) + ' ' + box.h.toFixed(1) : 'none') + ';' +
+    marks('data-strap') + ';' + marks('data-caul'));
+}());"""
+
+
+def _bars(rows: str) -> dict:
+    """The `label x y width height` rows the probe read, keyed by label."""
+    out: dict = {}
+    for row in rows.split("/"):
+        label, x, y, width, height = row.split()
+        out.setdefault(label, []).append(
+            (float(x), float(y), float(width), float(height)))
+    return out
+
+
+def test_the_side_view_has_one_scale_and_its_marks_sit_on_the_walls():
+    """HORN-246: the mouth is 1.00 m tall against 1.50 m long, and so is the drawing."""
+    from dom_support import render_with
+
+    dom = _dom(render_with(build_view(), _SIDE_PROBE, at_end=True), tab="build",
+               width=1440)
+    found = re.search(r'data-side="([^"]*)"', dom)
+    assert found is not None, "the drawing was not measured"
+    side, straps, cauls = found.group(1).split(";")
+    drawn_width, drawn_height = (float(value) for value in side.split())
+    side_block = block()["side"]
+
+    wanted = side_block["mouth"]["height_mm"] / side_block["length_mm"]
+    assert drawn_height / drawn_width == pytest.approx(wanted, rel=0.02), (
+        drawn_height, drawn_width)
+
+    strap = {label: bars[0] for label, bars in _bars(straps).items()}
+    assert sorted(strap) == ["J1", "J2", "J3", "J4", "J5", "Mouth"]
+    heights = [strap[label][3] for label in ("J1", "J2", "J3", "J4", "J5")]
+    assert all(height > 20 for height in heights), heights   # across the horn, not a mark
+    assert heights == sorted(heights), heights               # wider towards the mouth
+
+    caul = _bars(cauls)
+    assert "Mouth" not in caul
+    for label, pair in caul.items():
+        assert len(pair) == 2, label
+        x, y, width, height = strap[label]
+        upper, lower = sorted(pair, key=lambda bar: bar[1])
+        assert upper[1] + upper[3] <= y + 0.01, (label, upper, y)        # above the wall
+        assert lower[1] >= y + height - 0.01, (label, lower, y + height)  # below it
+        assert upper[0] + upper[2] <= x + 0.01, (label, upper, x)        # beside the strap
+        assert lower[0] >= x + width - 0.01, (label, lower, x + width)
+
+
+_OVERLAP_PROBE = """(function () {
+  var svg = document.querySelector('[data-playing="card"] svg');
+  var boxes = [];
+  Array.prototype.forEach.call(svg ? svg.querySelectorAll('text') : [], function (text) {
+    var r = text.getBoundingClientRect();
+    var body = (text.textContent || '').trim();
+    if (body && r.width && r.height) {
+      boxes.push({text: body, l: r.left, r: r.right, t: r.top, b: r.bottom});
+    }
+  });
+  var hits = [];
+  for (var i = 0; i < boxes.length; i += 1) {
+    for (var j = i + 1; j < boxes.length; j += 1) {
+      var a = boxes[i], b = boxes[j];
+      if (a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5) {
+        hits.push(a.text + ' / ' + b.text);
+      }
+    }
+  }
+  document.documentElement.setAttribute('data-overlap', hits.length + ':' + hits.join(';'));
+}());"""
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_no_two_labels_in_the_side_view_overlap(width):
+    """HORN-246: every label of the drawing sits clear of every other, at each width."""
+    from dom_support import render_with
+
+    dom = _dom(render_with(build_view(), _OVERLAP_PROBE, at_end=True), tab="build",
+               width=width)
+    found = re.search(r'data-overlap="(\d+):([^"]*)"', dom)
+    assert found is not None, "the drawing's labels were not measured"
+    assert int(found.group(1)) == 0, found.group(2)
 
 
 def test_the_legend_prints_the_six_counts_from_the_model():
@@ -204,6 +310,47 @@ def test_the_test_lap_names_one_strap_pull_and_its_parts_list():
     assert "test_lap_parts.csv" in card
     for part in ("tile end", "stiff bar", "foam strip", "caul", "strap"):
         assert part in card, part
+
+
+_ANCHOR_PROBE = """(function () {
+  var token = getComputedStyle(document.documentElement)
+    .getPropertyValue('--btn-height').trim();
+  var rows = [];
+  Array.prototype.forEach.call(
+    document.querySelectorAll('a.btn-primary, a.btn-secondary'), function (a) {
+      var box = a.getBoundingClientRect();
+      if (!box.width || !box.height) { return; }
+      var range = document.createRange();
+      range.selectNodeContents(a);
+      var text = range.getBoundingClientRect();
+      rows.push([(a.textContent || '').trim(), Math.round(box.height),
+                 getComputedStyle(a).textDecorationLine, Math.round(text.left - box.left),
+                 Math.round(box.right - text.right), Math.round(text.top - box.top),
+                 Math.round(box.bottom - text.bottom)].join('|'));
+    });
+  document.documentElement.setAttribute('data-anchors', token + ';' + rows.join(';'));
+}());"""
+
+
+def test_an_anchor_with_a_button_class_looks_like_a_button():
+    """HORN-246: Download cut files is a 44 px button, centred, with no underline."""
+    from dom_support import render_with
+
+    dom = _dom(render_with(build_view(), _ANCHOR_PROBE, at_end=True), tab="build",
+               width=1440)
+    found = re.search(r'data-anchors="([^"]*)"', dom)
+    assert found is not None, "the downloads were not measured"
+    token, rows = found.group(1).split(";", 1)
+    rows = [row for row in rows.split(";") if row]
+
+    assert token == "44px", token             # the height every button carries
+    assert len(rows) >= 2, rows               # cut files and throat prints, at least
+    for row in rows:
+        text, height, decoration, left, right, top, bottom = row.split("|")
+        assert int(height) == 44, (text, height)
+        assert decoration == "none", (text, decoration)
+        assert abs(int(left) - int(right)) <= 1 and int(left) > 0, (text, left, right)
+        assert abs(int(top) - int(bottom)) <= 1 and int(top) > 0, (text, top, bottom)
 
 
 def test_the_downloads_are_the_files_the_run_wrote():
