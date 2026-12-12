@@ -12,8 +12,8 @@ in this round, group 3 waits for the owner's ruling, group 4 stays open on purpo
 | HORN-238 UI: Build tab leftovers | To Do | 1 already done | All four items are on main and were checked on 2026-12-12: the test lap sits after Cut boards and before Mouth size (#229), one latch pull reads 12 N everywhere, the `estimate` badge measures 70 px against a 940 px card, and the Throat label test holds 4.5 to 1. Closed in Jira with a comment naming #229 and #232. |
 | HORN-248 The Build, joint and Viewer leftovers (split from HORN-247) | To Do | 2 build now | Show files toggle, larger joint drawing, straps and cauls visible in 3-D, click a section to select, "Open joint J5 (S4 to S5)". PR A. |
 | HORN-249 Diary: the timeline is missing the open run | To Do | 2 build now | The open run becomes the first row of the timeline. PR B. |
-| HORN-217 Remove the manual AKABAK import from the app | To Do | 2 build now | Owner decision of 2026-12-10, in full; HORN-212 has merged. The Workflow tab, the API routes and their tests lose the manual path; the fixtures stay. PR C. |
-| HORN-68 BEM provenance: preset the Graph_Group, check the microphone distance | To Do | 2 build now | The recipe names the expected group, and the export's own mic distance (`Data_Legend`, for example `z=2.499 m`) is checked against the run. PR C. |
+| HORN-217 Remove the manual AKABAK import from the app | To Do | 3 needs a ruling | Decided on 2026-12-10, but the 3-D evidence path has moved since: the manual block still feeds the Workflow bands, the next action, the Diary badges and the comparison evidence. Question: do I take the whole removal, rewiring that evidence to the headless check, as the next batch, or strip only the Workflow buttons and the API routes and leave the stored block read as it is? |
+| HORN-68 BEM provenance: preset the Graph_Group, check the microphone distance | To Do | 3 needs a ruling | The recipe half is small; the distance half is not. The reference exports carry `z=2.499 m` and the runs state 1.0 m, so a check would refuse every fixture in `tests/fixtures/bem_export`. Question: when the export's microphone distance differs from the run's, do I refuse the comparison, rescale the curve, or record it as a warning? |
 | HORN-247 Bench and Diary rebuilt to mockups 01 and 04 | To Do | 3 needs a ruling | A redesign, not a fix: the mockups draw five cards on the Bench and four on the Diary, the app draws one and two, and two cards (Your amplifier, Why the run was chosen) have no view-model block today. Question: do I start the rebuild as its own batch, or only the differences you named? |
 | HORN-47 Driver has no thermal rating | To Do | 3 needs a ruling | Needs a rating for the driver before any test can hold it. Question: which thermal rating (Pe) and derivation do I store for the JBL 1200B? |
 | HORN-124 Phase 3 task 3.7: irregular-frequency probe | To Do | 3 needs a ruling | The suite has no BEM solve today and this adds a 3-frequency one. Question: is a few more minutes of CI per run acceptable for that probe? |
@@ -27,7 +27,9 @@ in this round, group 3 waits for the owner's ruling, group 4 stays open on purpo
 | HORN-10 Phase 6: Consolidation and docs | In Progress | 4 leave open | Its last open child is HORN-208, which waits on your ruling. It closes when that one does. |
 | HORN-203 Phase 8: Build and sound | To Do | 4 leave open | Epic container with no work of its own; it closes when its children close. |
 
-Counts: group 1 = 2 (HORN-244, HORN-238), group 2 = 4 (HORN-248, HORN-249, HORN-217,
-HORN-68), group 3 = 9 (HORN-247, HORN-47, HORN-124, HORN-140, HORN-153, HORN-167, HORN-169,
-HORN-208, HORN-213), group 4 = 3 (HORN-11, HORN-10, HORN-203). Total 18 rows for the 16 open
-issues plus the two split out of HORN-247 today.
+Counts: group 1 = 2 (HORN-244, HORN-238), group 2 = 2 (HORN-248, HORN-249), group 3 = 11
+(HORN-247, HORN-47, HORN-124, HORN-140, HORN-153, HORN-167, HORN-169, HORN-208, HORN-213,
+HORN-217, HORN-68), group 4 = 3 (HORN-11, HORN-10, HORN-203). Total 18 rows for the 16 open
+issues plus the two split out of HORN-247 today. HORN-217 and HORN-68 moved from group 2 to
+group 3 while the round was built: the evidence path and the reference exports turned the two
+short changes into scope questions (see their rows).
