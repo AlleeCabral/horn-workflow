@@ -479,7 +479,11 @@
     var side = el('aside', { class: 'diary-side', 'aria-label': 'Timeline' });
     side.appendChild(el('h2', { class: 'card-title', text: 'Timeline' }));
     var list = el('div', { class: 'diary-list' });
-    var rows = (state.data && state.data.timeline) || ((view || {}).diary || {}).timeline || [];
+    // The host's list when it has arrived; until then the view's own run, so the
+    // screen never says it carries no run while the run is on it (HORN-249).
+    var loaded = (state.data && (state.data.timeline || []).length)
+      ? state.data.timeline : null;
+    var rows = loaded || ((view || {}).diary || {}).timeline || [];
     rows.forEach(function (row) {
       list.appendChild(timelineRow(row, (view || {}).host === 'local'));
     });
