@@ -149,9 +149,10 @@
     series.forEach(function (s) {
       data.push(s.y || []);
       var stroke = strokeFor(s.style, s.tone);
-      rows.push({ label: s.name, stroke: stroke.stroke, dash: stroke.dash,
+      var name = s.name || s.label || '';
+      rows.push({ label: name, stroke: stroke.stroke, dash: stroke.dash,
                   width: 1.8, points: { show: false } });
-      entries.push({ name: s.name, tone: stroke.tone, dash: stroke.dash });
+      entries.push({ name: name, tone: stroke.tone, dash: stroke.dash });
     });
     var limit = null;
     limits.forEach(function (h) {
@@ -283,8 +284,11 @@
         d += (d ? ' L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1);
       }
       if (d) {
-        svg.appendChild(el('path', { d: d + ' Z', class: 'polar-series',
-                                     'stroke-opacity': (1 - 0.12 * i).toFixed(2) }));
+        // One tone per curve, read from the token the CSS class names; the old
+        // stroke-opacity step made every curve the same colour on the dark panel.
+        var tone = series.tone ? String(series.tone) : 'polar-' + ((i % 6) + 1);
+        svg.appendChild(el('path', { d: d + ' Z',
+                                     class: 'polar-series ' + tone }));
       }
     });
     node.appendChild(svg);

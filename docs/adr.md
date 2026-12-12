@@ -1201,6 +1201,17 @@ throat resonance, so the row states what it measured and the study belongs to HO
 | `signal-3.8` | 24 | fail | worst delay 13.594 ms and worst level 10.63 dB, both at 77.951 Hz, the 82 Hz throat resonance; 18 of the 24 points fail (60 to 124.861 Hz, then 153.943, 162.216 and 170.934 Hz); delay to study in HORN-153 | run 48783941277 | d334239 |
 
 
+**The app's 3-D check at 32 points, one job per point (2026-12-13, HORN-253).** The
+owner's default check is the mouth check's own grid (32 log-spaced points, 50 to
+200 Hz), not a 16-point band; 16 was a prompt's number and the owner never asked for
+it. `bem.yml` runs the check as a plan, one solve job per frequency and a collect,
+the same shape as every other case: each solve job rebuilds the design from the
+definition and measures both placements at its own frequency, and the collect
+merges the two band runs and writes `three_d.json` into `bem-stage-<run id>`, so
+the app's artifact and merge do not change. The duration the button prints is the
+plan's start to the collect's end. The Sound tab's map, key and polars take the five
+band and six curve tones from mockup 03; no band or curve differs by opacity.
+
 ## ADR-0019 - The app shows the design the owner chose: straight, or a saved fold
 
 Accepted 2026-12-10 (owner ruling, HORN-212).

@@ -102,6 +102,15 @@
     if (f.polar) {
       box.appendChild(el('div', { class: 'muted', 'data-field': 'polar-legend',
                                   text: f.polar.legend || '' }));
+      if ((f.polar.legend_rows || []).length) {
+        var polarKey = el('div', { class: 'heat-key', 'data-polar': 'legend' }, []);
+        f.polar.legend_rows.forEach(function (row) {
+          polarKey.appendChild(el('span', { class: 'heat-stop' }, [
+            el('span', { class: 'polar-swatch ' + row.tone }),
+            el('span', { text: row.label })]));
+        });
+        box.appendChild(polarKey);
+      }
       if (f.polar.condition) {
         box.appendChild(el('div', { class: 'muted', 'data-polar': 'conditions',
                                     text: f.polar.condition }));

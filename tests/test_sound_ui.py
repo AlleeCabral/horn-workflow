@@ -12,6 +12,7 @@ Run:  python3 -m pytest tests/test_sound_ui.py -q
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -20,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from dom_support import (dom as _dom, render as _render,                    # noqa: E402
+                         render_with as _render_with,
                          skip_unless_available as _skip_without_browser)
 
 from hornflow.app import view as V                                          # noqa: E402
@@ -53,7 +55,8 @@ def _view():
     }
     state["validation"]["field"] = {
         "available": True, "case": "ground", "badge": "3-D BEM, not validated",
-        "frequencies_hz": [63.0, 200.0], "frequency_hz": 63.0, "radius_m": 3.0,
+        "frequencies_hz": [60.0, 75.0, 95.0, 126.0, 158.0, 200.0],
+        "frequency_hz": 63.0, "radius_m": 3.0,
         "drive_v": 2.83,
         "conditions": ("standing on the ground, 3 m from the mouth, the mouth grid "
                        "is on the mouth plane, 2.83 V drive"),
@@ -61,8 +64,8 @@ def _view():
         "angles_deg": [0.0, 120.0, 240.0],
         "mouth": {"shape": [2, 2], "spl_db": [[100.0, 101.0, 102.0, 103.0]] * 2,
                   "min_db": 100.0, "max_db": 110.0},
-        "horizontal": [[100.0, 103.0, 99.0]] * 2,
-        "vertical": [[101.0, 104.0, 98.0]] * 2,
+        "horizontal": [[100.0, 103.0, 99.0]] * 6,
+        "vertical": [[101.0, 104.0, 98.0]] * 6,
         "n_elements": 2848, "max_edge_over_lambda": 0.35}
     state["validation"]["event"] = {
         "available": True, "badge": "3-D BEM, not validated", "frequency_hz": 80.0,
@@ -134,9 +137,10 @@ def test_the_sound_tab_prints_the_field_key_and_both_polars(tmp_path):
     assert 'data-field="map"' in dom
     assert 'data-field="legend"' in dom
     assert dom.count('class="heat-swatch ') >= 5
+    assert dom.count('class="polar-swatch ') == 6           # and each curve's key
     assert 'data-polar="horizontal"' in dom
     assert 'data-polar="vertical"' in dom
-    assert dom.count('class="polar-series"') >= 4          # two curves per plot
+    assert dom.count('class="polar-series ') >= 4          # two curves per plot
     assert "The mouth grid is the mouth plane itself" in dom
     assert "3-D BEM, not validated" in dom
 
@@ -181,3 +185,87 @@ def test_a_region_without_data_says_not_run_yet_and_what_produces_it(tmp_path):
     assert "about 2 minutes" not in dom
     assert "headless" not in dom
     assert "The field from above" in dom
+_COLOUR_PROBE = """(function () {
+  function values(selector, prop) {
+    return Array.prototype.map.call(document.querySelectorAll(selector),
+      function (el) { return getComputedStyle(el)[prop]; });
+  }
+  function unique(list) {
+    var out = [];
+    list.forEach(function (v) { if (out.indexOf(v) < 0) { out.push(v); } });
+    return out;
+  }
+  var fills = values('[data-event="map"] .field-cell', 'fill');
+  var strokes = values('[data-field="map"] [data-polar="horizontal"] .polar-series',
+                       'stroke');
+  var polarSwatches = values('[data-polar="legend"] .polar-swatch',
+                             'backgroundColor');
+  var tones = Array.prototype.map.call(
+    document.querySelectorAll('[data-event="distance"] .legend-swatch'),
+    function (sw) { return sw.getAttribute('data-tone'); });
+  var probe = document.createElement('span');
+  document.body.appendChild(probe);
+  var distance = tones.map(function (tone) {
+    probe.style.color = getComputedStyle(document.documentElement)
+      .getPropertyValue('--' + tone).trim();
+    return getComputedStyle(probe).color;
+  });
+  var root = document.documentElement;
+  root.setAttribute('data-fills', fills.join(';'));
+  root.setAttribute('data-fills-unique', unique(fills).join(';'));
+  root.setAttribute('data-strokes', strokes.join(';'));
+  root.setAttribute('data-strokes-unique', unique(strokes).join(';'));
+  root.setAttribute('data-polar-swatches', polarSwatches.join(';'));
+  root.setAttribute('data-distance', distance.join(';'));
+}());"""
+
+
+def _probe(dom: str, name: str) -> list[str]:
+    found = re.search(r'%s="([^"]*)"' % re.escape(name), dom)
+    assert found is not None, f"the probe wrote no {name}"
+    return [part for part in found.group(1).split(";") if part]
+
+
+def test_the_sound_tab_paints_every_band_and_series_a_different_colour(tmp_path):
+    """Mockup 03: five bands, a colour per polar and two distance tones (HORN-253).
+
+    Opacity is not a colour: the five map bands, the polar curves and the two
+    distance series each compute to a different paint.  Before this change the
+    bands shared one fill and the curves one stroke, and only their opacity
+    differed, which reads as one band and one curve on the dark panel.
+    """
+    _skip_without_browser()
+    page = _render_with(_view(), _COLOUR_PROBE, at_end=True)
+    dom = _dom(page, tab="sound", budget=8000)
+
+    fills = _probe(dom, "data-fills")
+    assert len(fills) == 9                       # the sample event map's cells
+    assert len(set(_probe(dom, "data-fills-unique"))) == 5
+
+    strokes = _probe(dom, "data-strokes")
+    assert len(strokes) == 6                     # one per band row in the plot
+    assert len(set(strokes)) == len(strokes)
+    assert len(set(_probe(dom, "data-strokes-unique"))) == len(strokes)
+    swatches = _probe(dom, "data-polar-swatches")
+    assert len(swatches) == 6
+    assert set(swatches) == set(strokes)         # the key paints its curve's tone
+
+    distance = _probe(dom, "data-distance")
+    assert len(distance) == 2                    # on the ground, free-standing
+    assert len(set(distance)) == 2
+
+
+def test_the_sound_tokens_are_the_mockups_own_hex_values():
+    """The five bands and the 63 Hz cyan and 125 Hz orange come from mockup 03."""
+    css = (ROOT / "hornflow" / "viz" / "viewer" / "ui" / "app.css").read_text(
+        encoding="utf-8")
+    block = css.split(":root {", 1)[1].split("}", 1)[0]
+    tokens = dict(re.findall(r"--([a-z0-9-]+):\s*(#[0-9A-Fa-f]{6})", block))
+    assert [tokens[f"heat-{i}"].upper() for i in range(5)] == [
+        "#E7A33E", "#B9863A", "#3F7F8F", "#2B5570", "#1E3550"]
+    # The first curve is the mockup's 63 Hz cyan; the fourth is its 125 Hz
+    # orange (the 32-point 50 to 200 Hz grid's nearest selected rows are 60
+    # and 117 Hz, and the tone is the mockup's, not the row's exact frequency).
+    assert tokens["polar-1"].upper() == "#4FC3E8"
+    assert tokens["polar-4"].upper() == "#F2A33A"
+

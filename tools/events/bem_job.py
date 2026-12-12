@@ -9,6 +9,8 @@ and nothing merges.
     python3 tools/events/bem_job.py plan <case>
     python3 tools/events/bem_job.py point <case> <frequency> [out_dir]
     python3 tools/events/bem_job.py collect <case> [out_dir]
+    python3 tools/events/bem_job.py stage-point <definition> <frequency> [out_dir]
+    python3 tools/events/bem_job.py stage-collect <definition> [out_dir]
     python3 tools/events/bem_job.py pipe|irregular|convergence|jbl-default [out_dir]
 """
 
@@ -57,11 +59,13 @@ CASES = ("pipe-20x32", "pipe-32x64", "pipe-closed", "model-check", "walls-120",
          # 10 304 elements, so the mesh half of the 96.1 Hz question is read beside the
          # standard rows of run 46970203804 (HORN-152).
          "mc-level2",
-         # The whole 3-D stage in one job, with no frequency matrix: the field map and the
-         # event figures with the badge of the day (the workflow's `stage` job).
+         # The whole 3-D stage, one band point per job: each solve job measures both
+         # placements at its own frequency and the collect job assembles the field,
+         # the event and the badge of the day (the workflow's plan/solve/collect).
          STAGE_CASE)
 LEGACY = ("pipe", "irregular", "convergence", "jbl-default")
-COMMANDS = ("plan", "point", "collect", "stage", *LEGACY)
+COMMANDS = ("plan", "point", "collect", "stage", "stage-point", "stage-collect",
+            *LEGACY)
 
 
 
@@ -382,9 +386,21 @@ def _jbl_default() -> dict:
                        "offset": comparison.get("offset")}}
 
 
-# One design at 16 band points at most: a CI job has to finish inside its timeout,
-# and the field map, the polars and the event all read the same band.
-STAGE_POINTS_MAX = 16
+# The stage's grid is the mouth check's 32 points, one solve job each (HORN-253).
+STAGE_POINTS_MAX = 32
+
+
+def _stage_definition(definition) -> tuple[Path, str]:
+    """The definition CI can build, and its repository-relative path."""
+    path = (ROOT / str(definition)).resolve()
+    try:
+        relative = path.relative_to(ROOT).as_posix()
+    except ValueError:
+        raise Refused(f"{definition!r} is outside this repository, so CI cannot "
+                      "build it") from None
+    if not path.is_file():
+        raise Refused(f"no definition at {relative}")
+    return path, relative
 
 
 def stage(definition, out_dir, *, points: int = STAGE_POINTS_MAX, env=None,
@@ -395,7 +411,8 @@ def stage(definition, out_dir, *, points: int = STAGE_POINTS_MAX, env=None,
     ``validation.three_d``, ``field`` and ``event``, because the stage needs the
     architecture and fold stages that choose the design.  Only those three blocks,
     with the design's own sha and this run's commit, go into ``three_d.json``, so the
-    app merges a block and never another run's state.
+    app merges a block and never another run's state.  The split stage's plan, solve
+    and collect jobs use :func:`stage_point` and :func:`stage_collect` instead.
     """
     import tempfile
 
@@ -407,19 +424,13 @@ def stage(definition, out_dir, *, points: int = STAGE_POINTS_MAX, env=None,
     if not 1 <= points <= STAGE_POINTS_MAX:
         raise Refused(f"the 3-D check solves at most {STAGE_POINTS_MAX} band points; "
                       f"asked for {points}")
-    path = (ROOT / str(definition)).resolve()
-    try:
-        relative = path.relative_to(ROOT).as_posix()
-    except ValueError:
-        raise Refused(f"{definition!r} is outside this repository, so CI cannot "
-                      "build it") from None
-    if not path.is_file():
-        raise Refused(f"no definition at {relative}")
+    path, relative = _stage_definition(definition)
     started = time.time()
     root = Path(tempfile.mkdtemp(prefix="bem-stage-", dir=str(ROOT)))
     summary = (runner or run_pipeline)(str(path), out_root=str(root),
                                        limits={"run_3d": True,
-                                               "three_d_points": points})
+                                               "three_d_frequencies":
+                                                   case_frequencies(STAGE_CASE)[:points]})
     state_path = Path(summary["run_dir"]) / "state.json"
     state = json.loads(state_path.read_text(encoding="utf-8"))
     validation = state.get("validation") or {}
@@ -447,6 +458,220 @@ def _file_sha256(path: Path) -> str:
     import hashlib
 
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+# A split stage's point file is one frequency of both placements: its own
+# ``SimulationRun`` for the ground and one for free-standing, as ``to_dict`` wrote
+# them.  Collect concatenates the rows back into the two band runs.
+_RUN_ARRAYS = ("frequency_hz", "spl_db", "impedance_real_ohm", "impedance_imag_ohm",
+               "excursion_rms_m", "phase_deg", "excursion_peak_m",
+               "throat_velocity_m_s", "mouth_velocity_m_s", "group_delay_s",
+               "input_power_w", "z_throat", "p_obs")
+_COMPLEX_ARRAYS = ("z_throat", "p_obs")
+_RUN_SCALARS = ("candidate_id", "architecture_id", "solver", "solver_version",
+                "fidelity", "drive_voltage_v", "radiation_angle_sr", "fold_id",
+                "manufacturing_variant_id", "grid", "boundary", "validity_flags",
+                "metrics", "warnings", "created_utc", "mesh_sha256", "n_elements",
+                "max_edge_over_lambda", "formulation", "radiation_condition",
+                "observation_points", "c", "rho", "settings_hash")
+_RUN_MATCH = ("mesh_sha256", "n_elements", "settings_hash", "solver",
+              "solver_version", "formulation", "radiation_condition")
+
+
+def _stage_design(definition):
+    """The design the split jobs rebuild, from the definition alone.
+
+    The stages before the solve are deterministic and fast (well under a second
+    on the shipped example), so plan, solve and collect each build the same fold
+    and body mesh instead of passing a mesh between jobs.
+    """
+    import tempfile
+
+    from hornflow.workflow.orchestrator import Pipeline
+
+    path, _relative = _stage_definition(definition)
+    root = Path(tempfile.mkdtemp(prefix="bem-stage-", dir=str(ROOT)))
+    pipeline = Pipeline(str(path), out_root=str(root), limits={})
+    try:
+        pipeline.prepare_design()
+    except Exception as exc:                       # noqa: BLE001 - refused, not hidden
+        raise Refused(f"the design did not pass its stages: {exc}") from None
+    return pipeline
+
+
+def _stage_solve(design, plan, frequency):
+    return design.solve_three_d_point(plan, frequency)
+
+
+def stage_point(definition, frequency, out_dir, *, design=None, solve=None,
+                env=None) -> tuple[int, dict]:
+    """One band point of the 3-D stage: both placements, on the design's mesh."""
+    from hornflow.domain.evidence import now_utc
+
+    path, relative = _stage_definition(definition)
+    design = design if design is not None else _stage_design(definition)
+    started_utc = now_utc()
+    started = time.time()
+    plan, _ = design.three_d_plan([float(frequency)])
+    cases, skipped = (solve or _stage_solve)(design, plan, float(frequency))
+    if not cases:
+        reason = (skipped or {}).get("reason") or "the solver returned no run"
+        raise Refused(f"the 3-D solver did not run at {float(frequency):g} Hz: {reason}")
+    payload = {"case": STAGE_CASE, "frequency": round(float(frequency), 3),
+               "definition": relative, "design_sha256": _file_sha256(path),
+               "measured_sha": _measured_sha(), "started_utc": started_utc,
+               "finished_utc": now_utc(),
+               "seconds": round(time.time() - started, 1),
+               "ground": cases["ground"].to_dict(),
+               "free": cases["free"].to_dict()}
+    out = Path(out_dir) / STAGE_CASE
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"{float(frequency):.3f}.json").write_text(
+        json.dumps(payload, indent=2, default=str), encoding="utf-8")
+    return 0, payload
+
+
+def _run_array(payload: dict, key: str):
+    """One run column back from the JSON pair list ``to_dict`` wrote."""
+    import numpy as np
+
+    value = payload.get(key)
+    if value is None:
+        return None
+    if key in _COMPLEX_ARRAYS:
+        array = np.asarray([complex(real, imag) for real, imag in value],
+                           dtype=complex)
+        shape = payload.get(key + "_shape")
+        if shape:
+            array = array.reshape(tuple(int(size) for size in shape))
+        return array
+    return np.asarray(value, dtype=float)
+
+
+def _merged_run(parts: list[dict], name: str):
+    """The one band run from its per-frequency ``SimulationRun.to_dict`` parts."""
+    import numpy as np
+
+    from hornflow.physics.solvers.base import SimulationRun
+
+    if not parts:
+        raise ValueError(f"no {name} points")
+    fields = {}
+    for key in _RUN_ARRAYS:
+        values = [_run_array(part, key) for part in parts]
+        if all(value is None for value in values):
+            fields[key] = None
+        elif any(value is None for value in values):
+            raise ValueError(f"the {name} points disagree about {key}")
+        else:
+            fields[key] = np.concatenate(values, axis=0)
+    first = parts[0]
+    for key in _RUN_MATCH:
+        if len({str(part.get(key)) for part in parts}) > 1:
+            raise ValueError(f"the {name} points disagree about {key}")
+    for key in _RUN_SCALARS:
+        fields[key] = first.get(key)
+    return SimulationRun(**fields)
+
+
+def _parse_utc(text):
+    import datetime as _dt
+
+    return _dt.datetime.fromisoformat(str(text))
+
+
+def _stage_started(out, points: list) -> str | None:
+    """The moment the fan-out started: the plan's stamp, else the first point's."""
+    starts = []
+    for path in sorted(Path(out).rglob("plan.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if str(data.get("case") or "") == STAGE_CASE and data.get("started_utc"):
+            starts.append(str(data["started_utc"]))
+    if starts:
+        return min(starts)          # the plan job starts before every solve job
+    starts = [str(point["started_utc"]) for point in points
+              if point.get("started_utc")]
+    return min(starts) if starts else None
+
+
+
+
+def stage_collect(definition, out_dir, *, design=None, env=None,
+                  now=None) -> tuple[int, dict]:
+    """The 32 point files into the artifact the host already downloads.
+
+    It refuses a gap, a point from another definition or commit, and two points
+    at one frequency; then it merges the two band runs and writes the record, the
+    field and the event into ``three_d.json``.  The duration is the plan's start
+    to this collect's end, so the button prints the real fan-out, not a promise.
+    """
+    from hornflow.domain.evidence import now_utc
+
+    path, relative = _stage_definition(definition)
+    design = design if design is not None else _stage_design(definition)
+    env = dict(os.environ if env is None else env)
+    out = Path(out_dir)
+    expected = [round(float(f), 3) for f in case_frequencies(STAGE_CASE)]
+    found = {}
+    for target in sorted(out.rglob(f"{STAGE_CASE}/*.json")):
+        try:
+            payload = json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise Refused(f"{target.name} is not a readable point") from None
+        if str(payload.get("case") or "") != STAGE_CASE:
+            continue
+        try:
+            frequency = round(float(payload.get("frequency")), 3)
+        except (TypeError, ValueError):
+            raise Refused(f"{target.name} names no frequency") from None
+        if frequency in found:
+            raise Refused(f"{STAGE_CASE} has two points at {frequency:g} Hz")
+        found[frequency] = payload
+    missing = [frequency for frequency in expected if frequency not in found]
+    if missing:
+        raise Refused(f"{STAGE_CASE} is missing {len(missing)} of {len(expected)} "
+                      "points: " + ", ".join(f"{f:g}" for f in missing[:6]))
+    extra = sorted(set(found) - set(expected))
+    if extra:
+        raise Refused(f"{STAGE_CASE} has {len(extra)} points off its grid: "
+                      + ", ".join(f"{f:g}" for f in extra[:6]))
+    mine = _file_sha256(path)
+    for frequency in expected:
+        payload = found[frequency]
+        if str(payload.get("definition") or "") != relative:
+            raise Refused(f"the {frequency:g} Hz point solved "
+                          f"{payload.get('definition')!r}, not {relative!r}")
+        if str(payload.get("design_sha256") or "") != mine:
+            raise Refused(f"the {frequency:g} Hz point measured a different design")
+    shas = {str(payload.get("measured_sha") or "") for payload in found.values()}
+    if len(shas) != 1 or "" in shas:
+        raise Refused("the points name different commits: "
+                      + ", ".join(sorted(sha[:9] for sha in shas)))
+    plan, _ = design.three_d_plan(expected)
+    try:
+        cases = {"ground": _merged_run([found[f]["ground"] for f in expected],
+                                       "ground"),
+                 "free": _merged_run([found[f]["free"] for f in expected], "free")}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise Refused(f"the points cannot be merged: {exc}") from None
+    record = design.three_d_record(cases, plan)
+    validation = design.state.validation
+    finished_utc = str(now or now_utc())
+    started = _stage_started(out, list(found.values()))
+    seconds = (round(max(0.0, (_parse_utc(finished_utc)
+                               - _parse_utc(started)).total_seconds()), 1)
+               if started else None)
+    payload = {"kind": "stage", "case": STAGE_CASE, "definition": relative,
+               "design_sha256": mine, "points": len(expected),
+               "github": _github(env), "finished_utc": finished_utc,
+               "seconds": seconds, "three_d": record,
+               "field": validation.get("field") or {},
+               "event": validation.get("event") or {}}
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "three_d.json").write_text(json.dumps(payload, indent=2, default=str),
+                                      encoding="utf-8")
+    return 0, payload
 
 
 TABLE = {"pipe": _pipe, "irregular": _irregular, "convergence": _convergence,
@@ -505,6 +730,32 @@ def main(command: str, out, *, table=None, env=None, case: str | None = None,
             return 2
         print(f"bem_job: stage {payload['definition']}, {payload['points']} points, "
               f"{payload['seconds']} s, run {payload['github'].get('run_id')}")
+        return status
+    if command == "stage-point":
+        if not definition or frequency is None:
+            print("bem_job: stage-point <definition> <frequency> [out_dir]",
+                  file=sys.stderr)
+            return 2
+        try:
+            status, payload = stage_point(definition, float(frequency), out, env=env)
+        except Refused as exc:
+            print(f"bem_job: stage-point refused: {exc}", file=sys.stderr)
+            return 2
+        print(f"bem_job: stage-point {payload['definition']}, "
+              f"{payload['frequency']:g} Hz, {payload['seconds']} s")
+        return status
+    if command == "stage-collect":
+        if not definition:
+            print("bem_job: stage-collect <definition> [out_dir]", file=sys.stderr)
+            return 2
+        try:
+            status, payload = stage_collect(definition, out, env=env)
+        except Refused as exc:
+            print(f"bem_job: stage-collect refused: {exc}", file=sys.stderr)
+            return 2
+        print(f"bem_job: stage-collect {payload['definition']}, "
+              f"{payload['points']} points, {payload['seconds']} s, "
+              f"run {payload['github'].get('run_id')}")
         return status
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -686,6 +937,19 @@ def _cli(argv: list[str]) -> int:
     elif command == "stage":
         if not rest:
             print("bem_job: stage <definition> [out_dir] [--points N]", file=sys.stderr)
+            return 2
+        definition, rest = rest[0], rest[1:]
+    elif command == "stage-point":
+        if len(rest) < 2:
+            print("bem_job: stage-point <definition> <frequency> [out_dir]",
+                  file=sys.stderr)
+            return 2
+        definition, rest = rest[0], rest[1:]
+        frequency = float(rest[0])
+        rest = rest[1:]
+    elif command == "stage-collect":
+        if not rest:
+            print("bem_job: stage-collect <definition> [out_dir]", file=sys.stderr)
             return 2
         definition, rest = rest[0], rest[1:]
     if rest:

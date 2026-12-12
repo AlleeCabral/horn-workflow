@@ -116,15 +116,21 @@ def field_view(state: dict) -> dict:
     labels = [f"{float(v):.0f} Hz" for v in field.get("frequencies_hz") or []]
     angles = field.get("angles_deg") or []
     conditions = field.get("conditions") or ""
+
+    def _polar_series(rows):
+        """The plot's curves, each with the tone its legend swatch paints."""
+        return [{"label": label, "db": row, "tone": f"polar-{(i % 6) + 1}"}
+                for i, (label, row) in enumerate(zip(labels, rows))]
+
+    horizontal = _polar_series(field.get("horizontal") or [])
+    vertical = _polar_series(field.get("vertical") or [])
     polar = {"angles_deg": angles,
              "legend": f"{labels[0]} to {labels[-1]}, {len(labels)} curves" if labels else "",
+             "legend_rows": [{"label": row["label"], "tone": row["tone"]}
+                             for row in horizontal],
              "condition": conditions,
-             "horizontal": {"title": "Horizontal", "series": [
-                 {"label": label, "db": row} for label, row
-                 in zip(labels, field.get("horizontal") or [])]},
-             "vertical": {"title": "Vertical", "series": [
-                 {"label": label, "db": row} for label, row
-                 in zip(labels, field.get("vertical") or [])]}}
+             "horizontal": {"title": "Horizontal", "series": horizontal},
+             "vertical": {"title": "Vertical", "series": vertical}}
     bands = [v for key in ("horizontal", "vertical") for row in field.get(key) or []
              for v in row if v is not None]
     polar["min_db"] = round(min(bands), 1) if bands else 0.0
@@ -160,8 +166,13 @@ def event_view(state: dict) -> dict:
     freq = float(event.get("frequency_hz") or 0.0)
     ear = event.get("ear_height_m")
     conditions = event.get("conditions") or ""
-    series = [{"label": "on the ground", "y": distance.get("ground_db") or []},
-              {"label": "free-standing", "y": distance.get("free_db") or []}]
+    # Mockup 03: the ground line is solid accent, free-standing is dashed ghost.
+    series = [{"label": "on the ground", "name": "on the ground",
+               "y": distance.get("ground_db") or [],
+               "style": "solid", "tone": "accent"},
+              {"label": "free-standing", "name": "free-standing",
+               "y": distance.get("free_db") or [],
+               "style": "ghost", "tone": "ghost"}]
     field = field_view(state)
     polar = field.get("polar")
     if polar is not None:
