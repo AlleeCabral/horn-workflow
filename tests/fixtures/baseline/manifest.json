@@ -27,6 +27,6 @@
   "checksums": {
     "jbl_1200b_curves.csv": "2911e48bc2949cf9228dafd047d661101d0beb00ca7a6c870d27c457e6d36f15",
     "params/horn_jbl_1200b.yaml": "d69c246015616b743e4c60dcf0d9e6b7676ad12c18df76dea7abd9d09c9ef071",
-    "params/drivers/jbl_1200b.yaml": "c43ad54c804970cbbfa5af1e8057cfab6a989f557520056e7c1f7bfe8a687c01"
+    "params/drivers/jbl_1200b.yaml": "619ce5e33d4835dab333e668523dbf4e0b5611ccd02d78327e8406b530a52977"
   }
 }
