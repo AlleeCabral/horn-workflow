@@ -10,13 +10,12 @@
   not add to it. A phase ledger is local while the phase is open and copied into
   `docs/superpowers/plans/` when it closes: it records why, never what is left to do.
 
-## One task = one Jira issue = one branch = one pull request
+## One round = one branch = one pull request
 - Start, ship and land every task with `tools/task` (doctor at the start of each Cline
   task). Never call `gh pr merge`, `git worktree` or `jira.py` directly: the tool is the
   only path, so the cap, the branch key, the clean tree and the merge order are checked once.
 - Issue first. `tools/task start HORN-<n> <type> <slug>` fetches, branches
-  `<type>/HORN-<n>-<slug>` from `origin/main` and prints the worktree path. A stack inside
-  one batch is at most two deep, and the pull request says which branch it is based on.
+  `<type>/HORN-<n>-<slug>` from `origin/main` and prints the worktree path.
 - The board follows the code: `.github/workflows/jira.yml` moves the issue to In Progress
   on the branch's first push, to In Review when the pull request opens, and to Done (or
   back to In Progress for an unmerged close) when it closes. `tools/task` makes no Jira
@@ -27,8 +26,18 @@
 - Never commit to `main` (`.githooks/pre-commit`). Enable both with
   `git config core.hooksPath .githooks`; `tools/task doctor --fix` does the same.
 - A batch ends when its PRs are merged into `main`, and the next batch branches from
-  `main`. `tools/task land --batch` runs the checks once, rebases a stack onto main, arms
-  auto-merge bottom-up and drops each worktree.
+  `main`. `tools/task land --batch` runs the checks once, arms auto-merge and drops each
+  worktree.
+
+## Batching (owner, 2026-12-12)
+- Collect, then check: make every change of a round, run only the changed test files
+  locally, then push ONCE and wait for CI ONCE. Never wait for CI between two changes.
+- One PR may close several tickets when they touch the same screen or the same files.
+  Name all of them in the title and the description.
+- No stacked PRs. If two changes touch the same file, they go in the same PR.
+- Several PRs at once: open them all, then wait for their CI runs together (they run in
+  parallel), not one after another.
+- Red CI: fix every failure found in that run in one push, not one push per failure.
 
 ## Checks and reviews
 Three layers, no duplicates:
@@ -56,9 +65,9 @@ Three layers, no duplicates:
   OPENBLAS_NUM_THREADS=2, one process at a time.
 - Never write green, pass or validated before the result line exists.
 - No ' - ' used as a dash either.
-- After ship, start the next task that does not need the open PR. When nothing else
-  can be done, wait for CI with `tools/task status` and the detached watcher, then land.
-  Ending your turn is never a way to wait.
+- After the round's one push, start the next step that does not need the open PR. When
+  nothing else can be done, wait for CI with `tools/task status` and the detached
+  watcher, then land. Ending your turn is never a way to wait.
 - The guard enforces what used to be prose (`tools/events/agent_guard.py`): the raw
   forms of the commands this tool owns, a full suite in the foreground and the third
   identical command in a row are blocked, each with the fix in the message.
