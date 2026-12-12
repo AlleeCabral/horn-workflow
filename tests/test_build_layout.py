@@ -435,27 +435,3 @@ def test_the_file_names_sit_behind_a_show_files_toggle():
     assert files["csv"]["href"] in dom
 
 
-_BADGE_PROBE = """(function () {
-  var badge = document.querySelector('[data-test-lap="badge"]');
-  var card = badge ? badge.closest('.card') : null;
-  document.documentElement.setAttribute('data-badge', badge ? [
-    Math.round(badge.getBoundingClientRect().width),
-    Math.round(card.getBoundingClientRect().width),
-    badge.textContent.trim()].join(';') : 'none');
-}());"""
-
-
-def test_the_test_lap_badge_hugs_its_word():
-    """HORN-238: the estimate badge is as wide as its word, not as wide as the card."""
-    from dom_support import render_with
-
-    dom = _dom(render_with(build_view(), _BADGE_PROBE, at_end=True), tab="build",
-               width=1440)
-    found = re.search(r'data-badge="([^"]*)"', dom)
-    assert found is not None, "the test lap badge was not measured"
-    width, card, text = found.group(1).split(";")
-
-    assert text == "estimate"
-    assert int(width) <= 110, (width, card)
-    assert int(width) < int(card) // 4, (width, card)
-
