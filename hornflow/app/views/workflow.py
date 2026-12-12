@@ -222,6 +222,16 @@ WORKFLOW_STAGES = (
 # the pipeline records an optional stage it deliberately did not run.
 GATE_OK_STATES = ("passed", "skipped")
 
+# What the open answers are once there is no stage left to hold them: a run that
+# passed every stage is not blocked by its brief, and the answers belong to the
+# revision that follows it.
+ANSWERS_FOR_NEXT_REVISION = "Answers for the next brief revision"
+
+
+def every_stage_passed(gates: list) -> bool:
+    """True when no stage is left to run: every gate passed or was skipped."""
+    return bool(gates) and all(g["status"] in GATE_OK_STATES for g in gates)
+
 
 def _workflow_stages(questions: list, gates: list, *, run_exists: bool,
                      decided: bool = False, three_d_ran: bool = True) -> list:
@@ -336,6 +346,18 @@ def brief_actions_for(completion: dict, *, editable: bool = False,
                        "frozen revision stays as it is.")
     else:
         save_reason = "Nothing to save yet: no draft value has changed."
+    if can_freeze:
+        freeze_reason = ("Every required answer is present; freezing writes the "
+                         "definition file and records the revision and its input hash.")
+    elif completion.get("blocking") is False:
+        # The run passed every stage: its open answers are the next brief
+        # revision's, so the freeze reason names that instead of a blocker.
+        freeze_reason = ("Every stage has passed; the next brief revision is "
+                         f"missing {blockers} required "
+                         + ("answer." if blockers == 1 else "answers."))
+    else:
+        freeze_reason = (f"{blockers} required answer"
+                         f"{'' if blockers == 1 else 's'} still missing.")
     return {
         "save_draft": {
             "label": "Save draft", "enabled": bool(editable and changed),
@@ -343,11 +365,7 @@ def brief_actions_for(completion: dict, *, editable: bool = False,
         },
         "freeze_brief": {
             "label": "Freeze brief", "enabled": bool(editable and can_freeze),
-            "reason": ("Every required answer is present; freezing writes the "
-                       "definition file and records the revision and its input hash."
-                       if can_freeze else
-                       f"{blockers} required answer"
-                       f"{'' if blockers == 1 else 's'} still missing."),
+            "reason": freeze_reason,
         },
     }
 def _brief_actions(completion: dict) -> dict:
@@ -428,13 +446,19 @@ def _questions(state: dict, first_run: bool, brief: dict | None = None) -> list:
     return out
 
 
-def _completion(questions: list, *, run_exists: bool) -> dict:
+def _completion(questions: list, *, run_exists: bool,
+                stages_done: bool = False) -> dict:
     """Completion and blocker counts - the single source the UI renders.
 
     Rules (docs/app-local-multitab.md §7): a group is COMPLETE only when every
     *required* field is accepted; a wave is COMPLETE only when every required
     group in it is complete; empty optional fields never block; UNKNOWN never
     counts as answered.
+
+    ``stages_done`` says the run passed every stage.  Its unanswered fields are
+    still counted (the freeze rule needs the honest number), but they no longer
+    block anything, so the Workflow tab titles them for the next brief revision
+    instead of counting them (owner, 2026-12-12).
     """
     waves: dict = {}
     for wave in sorted({q["wave"] for q in questions}):
@@ -461,6 +485,10 @@ def _completion(questions: list, *, run_exists: bool) -> dict:
         "required_fields_answered": sum(1 for f in req_fields if f["accepted"]),
         "blockers": blockers,
         "blocker_count": len(blockers),
+        # Does the unanswered set still hold this run back?  Not once every stage
+        # has passed: then these are the next brief revision's answers.
+        "blocking": not stages_done,
+        "open_answers_title": (ANSWERS_FOR_NEXT_REVISION if stages_done else None),
         "next_required_field": (blockers[0] if blockers else None),
         "complete": bool(req_fields) and not blockers,
     }

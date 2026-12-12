@@ -41,7 +41,8 @@ from .views.workflow import (FIRST_RUN_QUESTIONS, WORKFLOW_STAGES,
                              _brief_actions, _completion, _current_state,
                              _decided, _gates, _mode, _next_action, _outcome,
                              _questions, _rerun, _three_d_block,
-                             _workflow_stages, brief_actions_for, internal_names)
+                             _workflow_stages, brief_actions_for, every_stage_passed,
+                             internal_names)
 
 __all__ = ["VIEW_SCHEMA", "FIRST_RUN_QUESTIONS", "WORKFLOW_STAGES",
            "build_view", "first_run_view", "annotations_for", "to_json",
@@ -88,7 +89,10 @@ def build_view(state, *, run_dir=None, brief=None, now=None, export_dir=None,
     gates = _gates(s.get("stages") or {}, log_map)
     brief_in = brief if brief is not None else (s.get("requirements") or {})
     questions = _questions(s, first_run, brief_in)
-    completion = _completion(questions, run_exists=not first_run)
+    # A run with no stage left to run is not held back by its brief: what its
+    # questions still lack becomes the next brief revision's answers.
+    stages_done = every_stage_passed(gates)
+    completion = _completion(questions, run_exists=not first_run, stages_done=stages_done)
     stages = _workflow_stages(questions, gates, run_exists=not first_run,
                               decided=_decided(s), three_d_ran=check["ran"])
     brief_actions = _brief_actions(completion)

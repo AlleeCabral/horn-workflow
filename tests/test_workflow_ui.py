@@ -178,6 +178,37 @@ def test_stage_answer_counts_match_the_groups_they_own():
     assert total_blockers == label["completion"]["blocker_count"]
 
 
+def test_a_run_that_passed_every_stage_titles_its_open_answers_for_the_next_revision():
+    """A finished run is not held back by its brief: those answers come later.
+
+    The count stays the model's own (the freeze rule still needs it); what the
+    Workflow tab prints is the model's title instead of "N blocking".
+    """
+    label = _run_view()
+    assert all(g["status"] in ("passed", "skipped") for g in label["gates"])
+    comp = label["completion"]
+    assert comp["blocker_count"] > 0
+    assert comp["blocking"] is False
+    assert comp["open_answers_title"] == "Answers for the next brief revision"
+
+
+def test_a_run_with_a_stage_still_to_run_counts_its_open_answers_as_blocking():
+    state = _state()
+    state["stages"]["REPORT_AND_EXPORT"]["status"] = "pending"
+
+    comp = V.build_view(state, now=FIXED_NOW)["completion"]
+
+    assert comp["blocker_count"] > 0
+    assert comp["blocking"] is True
+    assert comp["open_answers_title"] is None
+
+
+def test_a_first_run_has_no_answers_title():
+    comp = _first_run()["completion"]
+    assert comp["blocking"] is True
+    assert comp["open_answers_title"] is None
+
+
 def test_each_stage_reports_only_the_gates_it_owns():
     label = _run_view()
     gate_status = {g["stage"]: g["status"] for g in label["gates"]}
@@ -405,6 +436,25 @@ def _pipeline_view(pipeline_run):
 
     state = load_state_file(pipeline_run / "state.json")
     return V.build_view(state, run_dir=pipeline_run, now=FIXED_NOW)
+
+
+def test_the_workflow_tab_titles_the_open_answers_instead_of_counting_blockers():
+    """The tab prints the model's title, and no blocking count, on a passed run."""
+    pane = _rendered_pane(_dom(_render(_run_view()), tab="workflow"))
+
+    assert "Answers for the next brief revision" in pane
+    assert "still missing" not in pane
+    assert "blocking)" not in pane
+
+
+def test_the_workflow_tab_still_counts_blockers_on_a_run_that_has_stages_left():
+    state = _state()
+    state["stages"]["REPORT_AND_EXPORT"]["status"] = "pending"
+    pane = _rendered_pane(_dom(_render(V.build_view(state, now=FIXED_NOW)),
+                               tab="workflow"))
+
+    assert "still missing" in pane
+    assert "Answers for the next brief revision" not in pane
 
 
 

@@ -200,6 +200,50 @@ def test_no_two_labels_in_the_side_view_overlap(width):
     assert int(found.group(1)) == 0, found.group(2)
 
 
+_RIB_PROBE = """(function () {
+  var svg = document.querySelector('[data-playing="card"] svg');
+  var notes = [], names = {};
+  Array.prototype.forEach.call(svg ? svg.querySelectorAll('text') : [], function (text) {
+    var r = text.getBoundingClientRect();
+    var centre = (r.left + r.right) / 2;
+    if (text.getAttribute('data-rib-note') !== null) {
+      notes.push({key: text.getAttribute('data-rib-note'), centre: centre,
+                  text: (text.textContent || '').trim()});
+    }
+    var sec = text.getAttribute('data-section-label');
+    if (sec !== null) { names[sec] = centre; }
+  });
+  document.documentElement.setAttribute('data-ribs', [
+    notes.length,
+    names['4'] === undefined ? '' : names['4'].toFixed(2),
+    names['5'] === undefined ? '' : names['5'].toFixed(2),
+    notes.map(function (note) { return note.centre.toFixed(2); }).join(','),
+    notes.length ? notes[0].text : ''
+  ].join(';'));
+}());"""
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_the_ribs_are_named_once_over_the_sections_that_carry_them(width):
+    """One 'ribs, each side' note over S4 and S5, not one copy per section.
+
+    The same words drawn under each of two neighbouring ribbed sections ran into
+    each other where the sections are narrower than the note, which is why the
+    drawing names the ribs once, centred over the span they sit on.
+    """
+    from dom_support import render_with
+
+    dom = _dom(render_with(build_view(), _RIB_PROBE, at_end=True), tab="build",
+               width=width)
+    found = re.search(r'data-ribs="([^"]*)"', dom)
+    assert found is not None, "the drawing's rib notes were not measured"
+    count, s4, s5, centres, text = found.group(1).split(";")
+    assert int(count) == 1, f"{count} rib notes: {found.group(1)}"
+    assert text == "ribs, each side", text
+    centre = float(centres.split(",")[0])
+    assert abs(centre - (float(s4) + float(s5)) / 2) <= 2.0, (centre, s4, s5)
+
+
 def test_the_legend_prints_the_six_counts_from_the_model():
     view = build_view()
     counts = block()["counts"]

@@ -658,8 +658,9 @@
     };
   }
 
-  // The labels the drawing prints for one section: its name, the weight of its
-  // heaviest tile, and the rib note where the plan puts one (drawing 13).
+  // The labels the drawing prints inside one section: its name and the weight of
+  // its heaviest tile.  The ribs are named once for the sections that carry them
+  // (ribNotes), not once per section (drawing 13).
   function sectionLabels(row, x, mid) {
     var kids = [];
     var name = row.index === 0 ? 'printed' : (row.label === 'Printed throat' ? 'print'
@@ -673,13 +674,33 @@
     } else if (row.index === 0) {
       kids.push(textAt(x, mid + 12, 'PETG', 'build-draw-label muted', 'middle'));
     }
-    if (row.ribs) {
-      var note = textAt(x, mid + 32, 'ribs, each side', 'build-draw-label muted',
-                        'middle');
-      note.setAttribute('data-rib-note', String(row.index));
-      kids.push(note);
-    }
     return kids;
+  }
+
+  // The ribs named once over the sections that carry them, never once per
+  // section: the same words under both S4 and S5 ran into each other where the
+  // two sections are narrower than the note, so neighbours share one note drawn
+  // over their span (drawing 13).
+  function ribNotes(side, rows, at, y) {
+    var groups = [];
+    (side.sections || []).forEach(function (section) {
+      if (!(rows[section.index] || {}).ribs) { return; }
+      var last = groups[groups.length - 1];
+      if (last && last.to === section.index - 1) {
+        last.to = section.index;
+        last.to_mm = section.to_mm;
+      } else {
+        groups.push({ from: section.index, to: section.index,
+                      from_mm: section.from_mm, to_mm: section.to_mm });
+      }
+    });
+    return groups.map(function (group) {
+      var note = textAt(at((group.from_mm + group.to_mm) / 2, 0)[0], y,
+                        'ribs, each side', 'build-draw-label muted', 'middle');
+      note.setAttribute('data-rib-note', group.from === group.to
+                        ? String(group.from) : group.from + '-' + group.to);
+      return note;
+    });
   }
 
   // The legend under the drawing: the six counts the model gives, each with its
@@ -754,6 +775,7 @@
       sectionLabels(rows[section.index] || { index: section.index },
                     mid, scale.mid).forEach(function (kid) { labels.push(kid); });
     });
+    ribNotes(side, rows, px, scale.mid + 32).forEach(function (kid) { labels.push(kid); });
     // Every joint: the bigger section's tile lapping over the one before, the foam
     // strip in the overlap, its strap above and below, its two cauls and its label;
     // the mouth's strap holds the corners and has no caul (drawing 13).

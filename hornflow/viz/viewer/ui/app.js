@@ -483,7 +483,8 @@
       ? String(cs.input_hash).slice(0, 24) + '\u2026' : '-');
     row('required answers', (comp.required_fields_answered || 0) + ' of '
         + (comp.required_fields_total || 0)
-        + '  (' + (comp.blocker_count || 0) + ' blocking)');
+        + (comp.blocking === false ? ''
+           : '  (' + (comp.blocker_count || 0) + ' blocking)'));
     row('validation warnings', String(cs.warnings || 0));
     row('3-D check', cs.three_d_label || 'not started');
     b.body.appendChild(kv);
@@ -821,7 +822,7 @@
       text: stage.required_total
         ? (stage.required_answered + ' of ' + stage.required_total + ' required')
         : 'report only' }));
-    if (stage.blocker_count) {
+    if (stage.blocker_count && (view.completion || {}).blocking !== false) {
       btn.appendChild(h('span', { class: 'chip attention',
         text: stage.blocker_count + ' blocker'
               + (stage.blocker_count === 1 ? '' : 's') }));
@@ -967,7 +968,11 @@
     wireAccordionKeys(heads);
 
     var comp = view.completion || {};
-    if (comp.blocker_count) {
+    if (comp.blocker_count && comp.blocking === false && comp.open_answers_title) {
+      // The run passed every stage: the answers it still lacks are the next
+      // brief revision's, and the model says so in one line.
+      pane.appendChild(h('div', { class: 'muted stamp' }, [comp.open_answers_title]));
+    } else if (comp.blocker_count) {
       pane.appendChild(h('div', { class: 'muted stamp' },
         [String(comp.blocker_count) + ' required answer'
          + (comp.blocker_count === 1 ? '' : 's') + ' still missing: '
