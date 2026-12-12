@@ -578,53 +578,60 @@
   }
 
   // Drawing 13: the whole horn from the side, to scale, with the laps drawn larger
-  // than they are so a reader can see them (owner's target of 2026-12-11).  A joint
-  // carries its strap above and below the duct and its cauls over the lap, the mouth
-  // carries the one strap that only holds the corners, and every section prints its
-  // own label with the weight of its heaviest tile.
-  var SIDE_SPAN = 760;          // px from the throat (0 m) to the mouth
-  var SIDE_LEFT = 40;           // px where the duct starts, after the driver
-  var SIDE_RISE = 130;          // px for the mouth's full height
-  var SIDE_MID = 128;           // px of the duct's centre line
+  // than they are so a reader can see them (owner's rulings of 2026-12-11 and
+  // 2026-12-12).  One scale for both axes, so the drawing is the horn's own shape: a
+  // joint carries one strap across the duct and its two cauls outside the walls, the
+  // mouth carries the one strap that only holds the corners, and every section prints
+  // its own label with the weight of its heaviest tile.
+  var SIDE_SCALE = 500;         // px per metre, the same on both axes
+  var SIDE_LEFT = 60;           // px where the duct starts, after the driver
+  var SIDE_TOP = 46;            // px above the duct's highest point, for its label
   var LAP_PX = 34;              // a 40 mm lap, drawn larger than it is
-  var STRAP_PX = 26;
-  var LABEL_PX = 15;            // every label in the drawing
+  var STRAP_PX = 12;            // a strap, one line across the duct
+  var CAUL_PX = 34;             // a caul, a bar outside a wall, as long as the lap
+  var CAUL_H = 7;
+  var CAUL_GAP = 3;
 
-  function sidePx(side) {
-    var half = Math.max.apply(null, side.outline.map(function (point) {
+  // One scale for both axes: `at` maps a station and a half height to the drawing,
+  // `mid` is the centre line and `bottom` the lowest wall.
+  function sideScale(side) {
+    var half = Math.max(1, Math.max.apply(null, (side.outline || []).map(function (point) {
       return Math.abs(point[1]);
-    }));
-    var sx = SIDE_SPAN / side.length_mm;
-    var sy = SIDE_RISE / (2 * Math.max(1, half));
-    return function (x_mm, half_mm) {
-      return [SIDE_LEFT + x_mm * sx, SIDE_MID - half_mm * sy];
+    })));
+    var s = SIDE_SCALE / 1000;
+    var mid = SIDE_TOP + half * s;
+    return {
+      s: s,
+      mid: mid,
+      bottom: mid + half * s,
+      at: function (x_mm, half_mm) { return [SIDE_LEFT + x_mm * s, mid - half_mm * s]; }
     };
   }
 
-  // A strap and its two cauls at one joint, the mouth's own when `seal` is false.
-  function jointMarks(lap, px, halfAt, label) {
+  // A strap and its two cauls at one joint, the mouth's own having no caul.
+  function jointMarks(lap, scale, wallAt, label) {
     var kids = [];
-    var x = px(lap.joint_mm, 0)[0];
-    var half = halfAt(lap.joint_mm);
-    var top = px(lap.joint_mm, half)[1];
-    var low = px(lap.joint_mm, -half)[1];
-    var strap = { x: (x - STRAP_PX / 2).toFixed(1), width: String(STRAP_PX), rx: '2',
-                  class: 'build-strap', 'data-strap': label };
-    kids.push(shape('rect', Object.assign({ y: (top - 13).toFixed(1), height: '7' }, strap)));
-    kids.push(shape('rect', Object.assign({ y: (low + 6).toFixed(1), height: '7' }, strap)));
-    kids.push(shape('line', { x1: x.toFixed(1), y1: top.toFixed(1), x2: x.toFixed(1),
-                              y2: low.toFixed(1), class: 'build-joint-line',
+    var at = scale.at;
+    var x = at(lap.joint_mm, 0)[0];
+    var half = wallAt(lap.joint_mm);
+    var top = at(lap.joint_mm, half)[1];
+    var low = at(lap.joint_mm, -half)[1];
+    // The strap is one line across the horn, not a bar on each wall.
+    kids.push(shape('rect', { x: (x - STRAP_PX / 2).toFixed(1), y: top.toFixed(1),
+                              width: String(STRAP_PX), height: (low - top).toFixed(1),
+                              rx: '2', class: 'build-strap', 'data-strap': label,
                               'data-joint': label,
                               'data-joint-m': (lap.joint_mm / 1000).toFixed(3) }));
     if (lap.seal) {
-      // The two cauls of this joint sit over the lap, one on the top wall and one on
-      // the bottom, as the drawing shows them.
-      kids.push(shape('rect', { x: (x - LAP_PX).toFixed(1), y: (top - 6).toFixed(1),
-                                width: String(LAP_PX), height: '6', rx: '2',
-                                class: 'build-caul', 'data-caul': label }));
-      kids.push(shape('rect', { x: (x + 0).toFixed(1), y: (low).toFixed(1),
-                                width: String(LAP_PX), height: '6', rx: '2',
-                                class: 'build-caul', 'data-caul': label }));
+      // Each caul is a bar outside a wall, one per wall, beside the strap.
+      kids.push(shape('rect', { x: (x - STRAP_PX / 2 - CAUL_PX).toFixed(1),
+                                y: (top - CAUL_GAP - CAUL_H).toFixed(1),
+                                width: String(CAUL_PX), height: String(CAUL_H),
+                                rx: '2', class: 'build-caul', 'data-caul': label }));
+      kids.push(shape('rect', { x: (x + STRAP_PX / 2).toFixed(1),
+                                y: (low + CAUL_GAP).toFixed(1),
+                                width: String(CAUL_PX), height: String(CAUL_H),
+                                rx: '2', class: 'build-caul', 'data-caul': label }));
     }
     var text = textAt(x, (top - 27).toFixed(1), label, 'build-draw-label', 'middle');
     text.setAttribute('data-joint-label', label);
@@ -632,12 +639,23 @@
     return kids;
   }
 
-  function halfSizeAt(side, x_mm) {
-    var best = 1;
-    (side.outline || []).forEach(function (point) {
-      if (Math.abs(point[0] - x_mm) < 6) { best = Math.max(best, Math.abs(point[1])); }
-    });
-    return best;
+  // The duct's half height at a station: the outline samples every 37 mm and a joint
+  // lands between two of them, so interpolate rather than snap to a sample.
+  function sideWall(side) {
+    var top = (side.outline || []).filter(function (point) { return point[1] >= 0; })
+      .map(function (point) { return [point[0], Math.abs(point[1])]; });
+    if (!top.length) { return function () { return 1; }; }
+    return function (x_mm) {
+      var before = top[0];
+      var after = top[top.length - 1];
+      top.forEach(function (point) {
+        if (point[0] <= x_mm && point[0] >= before[0]) { before = point; }
+        if (point[0] >= x_mm && point[0] <= after[0]) { after = point; }
+      });
+      if (after[0] === before[0]) { return before[1]; }
+      var t = (x_mm - before[0]) / (after[0] - before[0]);
+      return before[1] + t * (after[1] - before[1]);
+    };
   }
 
   // The labels the drawing prints for one section: its name, the weight of its
@@ -646,17 +664,17 @@
     var kids = [];
     var name = row.index === 0 ? 'printed' : (row.label === 'Printed throat' ? 'print'
       : 'S' + row.index);
-    var one = textAt(x, mid - 8, name, 'build-draw-label', 'middle');
+    var one = textAt(x, mid - 10, name, 'build-draw-label', 'middle');
     one.setAttribute('data-section-label', String(row.index === null ? 'bars' : row.index));
     kids.push(one);
     if (row.heaviest_tile_kg !== null && row.heaviest_tile_kg !== undefined) {
-      kids.push(textAt(x, mid + 9, num(row.heaviest_tile_kg, 1) + ' kg max',
+      kids.push(textAt(x, mid + 12, num(row.heaviest_tile_kg, 1) + ' kg max',
                        'build-draw-label muted', 'middle'));
     } else if (row.index === 0) {
-      kids.push(textAt(x, mid + 9, 'PETG', 'build-draw-label muted', 'middle'));
+      kids.push(textAt(x, mid + 12, 'PETG', 'build-draw-label muted', 'middle'));
     }
     if (row.ribs) {
-      var note = textAt(x, mid + 26, 'rib on each side wall', 'build-draw-label muted',
+      var note = textAt(x, mid + 32, 'ribs, each side', 'build-draw-label muted',
                         'middle');
       note.setAttribute('data-rib-note', String(row.index));
       kids.push(note);
@@ -702,8 +720,9 @@
                    (side.printed_to_mm / 1000).toFixed(2) + ' m, then ' + sk.sections +
                    ' plywood sections that lap 40 mm over one another');
     box.setAttribute('data-playing', 'card');
-    var px = sidePx(side);
-    var halfAt = function (x_mm) { return halfSizeAt(side, x_mm); };
+    var scale = sideScale(side);
+    var px = scale.at;
+    var wallAt = sideWall(side);
     var kids = [];
     var labels = [];   // the sections' own labels, drawn over the laps
     // The driver, a plain box on the throat's axis, as drawing 13 puts it.
@@ -733,7 +752,7 @@
       kids.push(group);
       var mid = px((section.from_mm + section.to_mm) / 2, 0)[0];
       sectionLabels(rows[section.index] || { index: section.index },
-                    mid, SIDE_MID).forEach(function (kid) { labels.push(kid); });
+                    mid, scale.mid).forEach(function (kid) { labels.push(kid); });
     });
     // Every joint: the bigger section's tile lapping over the one before, the foam
     // strip in the overlap, its strap above and below, its two cauls and its label;
@@ -741,7 +760,7 @@
     (side.laps || []).forEach(function (lap) {
       if (lap.seal) {
         var x = px(lap.joint_mm, 0)[0];
-        var half = halfAt(lap.joint_mm);
+        var half = wallAt(lap.joint_mm);
         var top = px(lap.joint_mm, half)[1];
         var low = px(lap.joint_mm, -half)[1];
         var next = 'build-sec-' + (Number(String(lap.label).replace('J', '')) || 1);
@@ -753,33 +772,37 @@
                                   width: '3', height: (low - top + 4).toFixed(1),
                                   class: 'build-foam', 'data-foam': lap.label }));
       }
-      jointMarks(lap, px, halfAt, lap.label).forEach(function (kid) { kids.push(kid); });
+      jointMarks(lap, scale, wallAt, lap.label).forEach(function (kid) { kids.push(kid); });
     });
     labels.forEach(function (kid) { kids.push(kid); });
-    kids.push(shape('line', { x1: String(SIDE_LEFT), y1: '212',
-                              x2: String(SIDE_LEFT + SIDE_SPAN), y2: '212',
-                              class: 'build-axis' }));
+    var axis = scale.bottom + 24;
+    kids.push(shape('line', { x1: String(SIDE_LEFT), y1: axis.toFixed(1),
+                              x2: (SIDE_LEFT + side.length_mm * scale.s).toFixed(1),
+                              y2: axis.toFixed(1), class: 'build-axis' }));
     [[0, '0.0 m'], [0.5, '0.5 m'], [1.0, '1.0 m'], [1.5, '1.5 m']].forEach(function (tick) {
       if (tick[0] * 1000 > side.length_mm) { return; }
-      var x = SIDE_LEFT + tick[0] * 1000 * SIDE_SPAN / side.length_mm;
-      kids.push(shape('line', { x1: x.toFixed(1), y1: '206', x2: x.toFixed(1), y2: '218',
+      var x = SIDE_LEFT + tick[0] * 1000 * scale.s;
+      kids.push(shape('line', { x1: x.toFixed(1), y1: (axis - 6).toFixed(1),
+                                x2: x.toFixed(1), y2: (axis + 6).toFixed(1),
                                 class: 'build-axis' }));
-      kids.push(textAt(x, 232, tick[1], 'build-draw-label muted', 'middle'));
+      kids.push(textAt(x, axis + 20, tick[1], 'build-draw-label muted', 'middle'));
     });
-    var mouthX = SIDE_LEFT + SIDE_SPAN;
-    var mouth = textAt(mouthX + 8, SIDE_MID - 8, 'mouth', 'build-draw-label', 'start');
+    var mouthX = SIDE_LEFT + side.length_mm * scale.s;
+    var mouth = textAt(mouthX + 8, scale.mid - 8, 'mouth', 'build-draw-label', 'start');
     mouth.setAttribute('data-mouth-label', 'true');
     kids.push(mouth);
-    kids.push(textAt(mouthX + 8, SIDE_MID + 10,
+    kids.push(textAt(mouthX + 8, scale.mid + 10,
                      (side.mouth.width_mm / 1000).toFixed(2) + ' x ' +
                      (side.mouth.height_mm / 1000).toFixed(2) + ' m',
                      'build-draw-label muted', 'start'));
     var draw = el('div', { class: 'build-playing' });
-    draw.appendChild(svg('0 0 ' + (SIDE_LEFT + SIDE_SPAN + 150) + ' 244', kids,
-      'Side view of the skeleton horn: the driver, the printed throat to ' +
-      (side.printed_to_mm / 1000).toFixed(2) + ' m, then ' + sk.sections +
-      ' plywood sections that lap 40 mm over one another to the mouth, a strap and ' +
-      'two cauls at every joint, and one strap at the mouth'));
+    draw.appendChild(svg('0 0 ' + Math.round(mouthX + 140) + ' ' + Math.round(axis + 26),
+      kids, 'Side view of the skeleton horn, drawn to one scale on both axes: the driver, ' +
+      'the printed throat to ' + (side.printed_to_mm / 1000).toFixed(2) + ' m, then ' +
+      sk.sections + ' plywood sections that lap 40 mm over one another to the ' +
+      (side.mouth.width_mm / 1000).toFixed(2) + ' x ' +
+      (side.mouth.height_mm / 1000).toFixed(2) + ' m mouth, a strap across the horn and ' +
+      'two cauls outside the walls at every joint, and one strap at the mouth'));
     box.appendChild(draw);
     box.appendChild(el('p', { class: 'note muted', 'data-playing': 'note', text:
       'Laps and the ' + num((side.step_mm || 0), 1) + ' mm steps are drawn larger than ' +

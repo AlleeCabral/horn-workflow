@@ -711,14 +711,23 @@ table.data .num {
 /* One primary action per screen, in accent; secondary actions are outlined. */
 .btn-primary {
   min-height: var(--btn-height); padding: 0 18px; border: 0;
+  box-sizing: border-box;
   border-radius: var(--radius-control); background: var(--accent);
   color: var(--accent-ink); font: 600 14px "Inter", sans-serif; cursor: pointer;
 }
 .btn-secondary {
   min-height: var(--btn-height); padding: 0 18px;
+  box-sizing: border-box;
   border: 1px solid var(--border); border-radius: var(--radius-control);
   background: transparent; color: var(--text);
   font: 500 14px "Inter", sans-serif; cursor: pointer;
+}
+/* An anchor that carries a button class is a button: the same box, centred text and
+   no underline, so Download cut files and Export scene read like the buttons beside
+   them (HORN-246). */
+a.btn-primary, a.btn-secondary {
+  display: inline-flex; align-items: center; justify-content: center;
+  text-decoration: none;
 }
 .btn-primary:disabled, .btn-secondary:disabled {
   opacity: .45; cursor: not-allowed;
@@ -888,7 +897,6 @@ dialog[data-import] form { display: flex; flex-direction: column; gap: 10px;
    amber, the stiff bar tan. */
 .build-strap { fill: var(--text); stroke: var(--text); }
 .build-caul { fill: var(--accent); stroke: var(--accent); }
-.build-joint-line { stroke: var(--text); stroke-width: 1; }
 .build-lap { fill-opacity: .55; stroke-width: 2; }
 .build-foam { fill: var(--model); }
 .build-driver { fill: var(--panel-2); stroke: var(--ghost); }
