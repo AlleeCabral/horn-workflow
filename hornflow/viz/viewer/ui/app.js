@@ -1414,7 +1414,15 @@
     renderSound();
     if (window.HornflowBench) { window.HornflowBench.render(
       document.getElementById('pane-bench'), view); }
-    if (window.HornflowDiary) { window.HornflowDiary.render(view); }
+    if (window.HornflowDiary) {
+      window.HornflowDiary.render(view);
+      // The timeline and the comparisons come from the host, not from the view the
+      // page was written with, so a live page asks for them once at boot: without
+      // this the Diary lists no run at all (HORN-249).
+      if (view.host === 'local' && window.HornflowDiary.load) {
+        window.HornflowDiary.load();
+      }
+    }
     if (window.HornflowBend) { window.HornflowBend.render(view); }
     showStateError();
     paintDesign();
