@@ -204,10 +204,12 @@ def test_a_finished_stage_run_is_downloaded_and_merged(tmp_path, monkeypatch,
         "kind": "stage", "case": "jbl-stage",
         "definition": "params/horn_jbl_1200b.yaml",
         "design_sha256": state.run["inputs"]["definition_sha256"],
+        "inputs": state.run["inputs"],
         "points": 32, "github": {"run_id": 12345, "commit": "deadbeef" * 5,
                                  "url": DONE["url"]},
         "finished_utc": "2026-12-12T22:00:00+00:00", "seconds": 640.0,
         "three_d": {"status": "passed", "state": "BEM_UNVALIDATED",
+                    "geometry_sha256": state.validation["design"]["geometry_sha256"],
                     "badge": "3-D BEM, not validated", "cases": {"ground": {}},
                     "band_points": 32, "drive_v": 2.83, "distance_m": 1.0,
                     "comparison": {"band_hz": [60.0, 200.0], "offset": {},
@@ -248,6 +250,76 @@ def test_a_finished_stage_run_is_downloaded_and_merged(tmp_path, monkeypatch,
     assert "last measured 10 min 40 s" in button["last_text"]
 
 
+def test_stage_result_without_definition_fingerprint_is_not_merged(
+        tmp_path, monkeypatch, pipeline_run):
+    run = _copy_run(tmp_path, pipeline_run, monkeypatch)
+    actions = _run_actions(tmp_path, monkeypatch, run)
+    with pytest.raises(ApiError) as error:
+        actions._check3d_merge_stage({"three_d": {"status": "passed"}}, {})
+    assert error.value.code == "design_unverified"
+
+
+@pytest.mark.parametrize("key", ["drive_v", "distance_m"])
+def test_stage_result_with_different_operating_conditions_is_not_merged(
+        tmp_path, monkeypatch, pipeline_run, key):
+    run = _copy_run(tmp_path, pipeline_run, monkeypatch)
+    state = load_state_file(run / "state.json")
+    actions = _run_actions(tmp_path, monkeypatch, run)
+    record = {"status": "passed",
+              "geometry_sha256": state.validation["design"]["geometry_sha256"],
+              "drive_v": 2.83, "distance_m": 1.0}
+    record[key] *= 2
+    with pytest.raises(ApiError, match="does not match"):
+        actions._check3d_merge_stage(
+            {"design_sha256": state.run["inputs"]["definition_sha256"],
+             "inputs": state.run["inputs"], "three_d": record}, {})
+
+
+def test_legacy_3d_result_is_not_attributed_to_the_current_design(pipeline_run):
+    state = load_state_file(pipeline_run / "state.json").to_dict()
+    state["validation"]["three_d"] = {
+        "status": "passed", "state": "BEM_VALIDATED",
+        "comparison": {"mean_spl_diff_db": 42}}
+    state["validation"]["field"] = {"available": True}
+    state["validation"]["event"] = {"available": True}
+
+    view = V.build_view(state, include_diary=False)
+
+    assert view["three_d"]["ran"] is False
+    assert view["three_d"]["state_label"] == "design not verified"
+    assert not view["ground"]["available"]
+    assert not view["field"]["available"]
+    assert not view["event"]["available"]
+    assert "cannot be matched" in view["sound"]["regions"][1]["empty"]
+
+
+@pytest.mark.parametrize("part", ["driver", "missing_driver", "null_driver",
+                                  "geometry", "missing_geometry"])
+def test_stage_result_with_unverified_design_is_not_merged(
+        tmp_path, monkeypatch, pipeline_run, part):
+    run = _copy_run(tmp_path, pipeline_run, monkeypatch)
+    state = load_state_file(run / "state.json")
+    actions = _run_actions(tmp_path, monkeypatch, run)
+    inputs = dict(state.run["inputs"])
+    three_d = {"status": "passed",
+               "geometry_sha256": state.validation["design"]["geometry_sha256"]}
+    if part == "driver":
+        inputs["driver_sha256"] = "different-driver"
+    elif part == "missing_driver":
+        inputs.pop("driver_sha256")
+    elif part == "null_driver":
+        inputs["driver_sha256"] = None
+    elif part == "geometry":
+        three_d["geometry_sha256"] = "different-geometry"
+    else:
+        three_d.pop("geometry_sha256")
+    payload = {"design_sha256": state.run["inputs"]["definition_sha256"],
+               "inputs": inputs, "three_d": three_d}
+    with pytest.raises(ApiError) as error:
+        actions._check3d_merge_stage(payload, {})
+    assert error.value.code == "design_unverified"
+
+
 def test_a_finished_mouth_run_lands_in_the_build_record(tmp_path, monkeypatch,
                                                         pipeline_run):
     run = Path(tmp_path / "runs" / pipeline_run.name)
@@ -279,7 +351,7 @@ def test_a_finished_mouth_run_lands_in_the_build_record(tmp_path, monkeypatch,
     assert ground["github"]["finished_utc"]
     assert ground["sizes"]["1.60"]["mean_db"] == 97.8
     record = out["view"]["tables"]["portable"]["mouth_decision"]["three_d_record"]
-    assert "3-D ground measured" in record["text"]
+    assert "JBL 3-D mouth example, not the current design" in record["text"]
     assert "12345" in record["text"] and "deadbeef" in record["text"]
 
 

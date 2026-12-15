@@ -15,6 +15,11 @@ from __future__ import annotations
 from ..domain.evidence import EvidenceLabel
 from ..physics import oracles
 from ..physics.field_map import LEGEND_STOPS
+from .views.common import three_d_matches_design
+
+
+UNVERIFIED = ("The stored 3-D result cannot be matched to the displayed design; "
+              "start a new design run and check it again.")
 
 
 def ground_view(state: dict) -> dict:
@@ -27,10 +32,10 @@ def ground_view(state: dict) -> dict:
     """
     three_d = ((state.get("validation") or {}).get("three_d") or {})
     comparison = three_d.get("comparison") or {}
-    if not comparison:
+    if not comparison or not three_d_matches_design(state.get("validation")):
         return {"available": False, "label": None, "badge": None,
                 "badge_class": None, "difference": None, "verdict": None,
-                "cases": []}
+                "cases": [], "reason": UNVERIFIED if comparison else None}
     band = comparison.get("band_hz") or [0.0, 0.0]
     offset = comparison.get("offset") or {}
     drive = three_d.get("drive_v")
@@ -97,10 +102,11 @@ def field_view(state: dict) -> dict:
     label cannot drift apart.  The badge is on all of it until HORN-142 closes.
     """
     field = (state.get("validation") or {}).get("field") or {}
-    if not field.get("available"):
+    if not field.get("available") or not three_d_matches_design(state.get("validation")):
         return {"available": False, "label": None, "badge": None,
                 "frequency_hz": None, "legend": [], "polar": None, "note": None,
-                "key": None, "conditions": None}
+                "key": None, "conditions": None,
+                "reason": UNVERIFIED if field.get("available") else None}
     mouth = field.get("mouth") or {}
     scale = field.get("scale") or {}
     lo = float(scale.get("min_db") if scale.get("min_db") is not None
@@ -159,9 +165,10 @@ def event_view(state: dict) -> dict:
     (`physics.field_map.event`); the page draws them and computes nothing.
     """
     event = (state.get("validation") or {}).get("event") or {}
-    if not event.get("available"):
+    if not event.get("available") or not three_d_matches_design(state.get("validation")):
         return {"available": False, "label": None, "badge": None, "legend": [],
-                "map": None, "distance": None, "figures": [], "polar": None}
+                "map": None, "distance": None, "figures": [], "polar": None,
+                "reason": UNVERIFIED if event.get("available") else None}
     distance = event.get("distance") or {}
     freq = float(event.get("frequency_hz") or 0.0)
     ear = event.get("ear_height_m")

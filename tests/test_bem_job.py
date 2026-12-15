@@ -483,7 +483,8 @@ class _StageDesign:
     """The design the split jobs rebuild: plan, record and its two blocks."""
 
     def __init__(self):
-        self.state = type("State", (), {"validation": {}})()
+        self.state = type("State", (), {"validation": {"design": {"geometry_sha256": "geometry"}},
+                                        "run": {"inputs": {"driver_sha256": "driver"}}})()
 
     def three_d_plan(self, frequencies):
         return {"field": {}, "event": {}, "points": []}, list(frequencies)
@@ -519,6 +520,8 @@ def test_a_stage_point_writes_the_two_cases_for_one_frequency(tmp_path):
     assert payload["free"]["p_obs_shape"] == [1, 5]
     assert payload["design_sha256"] == bem_job._file_sha256(
         ROOT / "params" / "horn_jbl_1200b.yaml")
+    assert payload["driver_sha256"] == "driver"
+    assert payload["geometry_sha256"] == "geometry"
     written = json.loads((tmp_path / "jbl-stage" / "80.000.json")
                          .read_text(encoding="utf-8"))
     assert written["ground"]["solver"] == "bempp"
@@ -540,6 +543,7 @@ def test_a_stage_collect_merges_the_32_points_and_writes_three_d(tmp_path):
     assert payload["three_d"]["band_points"] == 32
     assert payload["field"]["available"] is True
     assert payload["event"]["available"] is True
+    assert payload["inputs"]["driver_sha256"] == "driver"
     written = json.loads((tmp_path / "three_d.json").read_text(encoding="utf-8"))
     assert written["points"] == 32
     assert written["design_sha256"] == bem_job._file_sha256(
@@ -554,6 +558,47 @@ def test_a_stage_collect_refuses_a_gap_in_the_grid(tmp_path):
     with pytest.raises(bem_job.Refused) as caught:
         bem_job.stage_collect("params/horn_jbl_1200b.yaml", tmp_path, design=design)
     assert "missing 1 of 32 points" in str(caught.value)
+
+
+@pytest.mark.parametrize("key", ["driver_sha256", "geometry_sha256"])
+def test_a_stage_collect_refuses_points_from_different_inputs(tmp_path, key):
+    design = _StageDesign()
+    for frequency in bem_job.case_frequencies(bem_job.STAGE_CASE):
+        bem_job.stage_point("params/horn_jbl_1200b.yaml", frequency, tmp_path,
+                            design=design, solve=_stage_solve())
+    target = next((tmp_path / "jbl-stage").glob("*.json"))
+    point = json.loads(target.read_text(encoding="utf-8"))
+    point[key] = "different"
+    target.write_text(json.dumps(point), encoding="utf-8")
+    with pytest.raises(bem_job.Refused, match="different"):
+        bem_job.stage_collect("params/horn_jbl_1200b.yaml", tmp_path, design=design)
+
+
+@pytest.mark.parametrize("key", ["driver_sha256", "geometry_sha256"])
+def test_a_stage_collect_refuses_unknown_inputs_on_both_sides(tmp_path, key):
+    design = _StageDesign()
+    if key == "driver_sha256":
+        design.state.run["inputs"][key] = None
+    else:
+        design.state.validation["design"][key] = None
+    for frequency in bem_job.case_frequencies(bem_job.STAGE_CASE):
+        bem_job.stage_point("params/horn_jbl_1200b.yaml", frequency, tmp_path,
+                            design=design, solve=_stage_solve())
+    with pytest.raises(bem_job.Refused, match="different or unknown|different geometry"):
+        bem_job.stage_collect("params/horn_jbl_1200b.yaml", tmp_path, design=design)
+
+
+def test_a_stage_collect_refuses_a_point_at_a_different_drive(tmp_path):
+    design = _StageDesign()
+    for frequency in bem_job.case_frequencies(bem_job.STAGE_CASE):
+        bem_job.stage_point("params/horn_jbl_1200b.yaml", frequency, tmp_path,
+                            design=design, solve=_stage_solve())
+    target = next((tmp_path / "jbl-stage").glob("*.json"))
+    point = json.loads(target.read_text(encoding="utf-8"))
+    point["ground"]["drive_voltage_v"] = 24.0
+    target.write_text(json.dumps(point), encoding="utf-8")
+    with pytest.raises(bem_job.Refused, match="drive_voltage_v"):
+        bem_job.stage_collect("params/horn_jbl_1200b.yaml", tmp_path, design=design)
 
 
 def test_a_stage_collect_times_the_fan_out_from_the_plans_start(tmp_path):

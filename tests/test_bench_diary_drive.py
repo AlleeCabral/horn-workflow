@@ -102,7 +102,7 @@ def test_the_bench_prints_its_drive_and_the_changed_sentence():
 
     assert 'data-drive="level"' in dom
     pane = dom.split('id="pane-bench"')[1].split('id="pane-')[0]
-    assert "The level curve is at 24.0 V rms, 1 m." in pane
+    assert "The saved reference is at 24.0 V rms, 1 m." in pane
     assert 'data-what-changed="note"' in pane
     assert "No earlier run of this brief to compare yet." in pane
     # no AKABAK wording on the Bench (the Workflow tab's manual BEM import is

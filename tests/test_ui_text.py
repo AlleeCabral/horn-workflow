@@ -151,15 +151,15 @@ def test_build_lists_the_skeleton_horn_and_no_l_rows(pipeline_run):
     assert "These parts are the straight horn" not in text
 
 
-def test_sound_says_the_run_carries_its_3d_mouth_results(pipeline_run):
-    """A run with the mouth record does not pretend the 3-D check never ran (T16)."""
+def test_sound_does_not_attribute_the_historical_mouth_example_to_the_run(pipeline_run):
+    """The fixed JBL example is not a ground comparison for this run."""
     view = _real_view(pipeline_run, "static")
 
     ground = next(region for region in view["sound"]["regions"]
                   if region["key"] == "ground")
 
-    assert ground["available"] is True
-    assert "record in Build" in ground["empty"]
+    assert ground["available"] is False
+    assert "Not run yet" in ground["empty"]
 
 
 def test_the_bench_marks_the_gates_high_pass_recommendation(pipeline_run):
@@ -209,7 +209,7 @@ def test_the_bend_line_is_plain_words_and_one_wording_for_the_check(pipeline_run
     assert reason.startswith("Bend 1: ")
     assert "(" not in reason and ")" not in reason
     assert "out of step across the bend at" in reason
-    assert "only the 3-D check can say what it costs" in reason
+    assert "3-D comparison with a straight design" in reason
 
     assert view["bend"]["run_3d"]["label"] == "Run the 3-D check"
     # the wording, wherever the tab prints it (the model's own list of forbidden

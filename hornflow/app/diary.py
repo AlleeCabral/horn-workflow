@@ -78,7 +78,10 @@ def _label(state: dict) -> str:
     candidates = state.get("architecture_candidates") or []
     master = ((candidates[0] or {}).get("master") or {}) if candidates else {}
     area = master.get("mouth_area_m2")
-    if design.get("kind") == "fold":
+    name = (state.get("run") or {}).get("variant_name")
+    if name:
+        words = str(name)
+    elif design.get("kind") == "fold":
         words = "Your saved path"
     else:
         words = "Straight horn"
@@ -104,13 +107,9 @@ def _headline(state: dict) -> dict:
         spl = (first.get("metrics") or {}).get("spl_mean_db")
     analysis = (state.get("validation") or {}).get("excursion") or {}
     distance = analysis.get("observation_distance_m")
-    # The drive the Diary's chart is drawn at, so one run does not read two drives
-    # on one screen (round 2).
-    volts = analysis.get("drive_vrms")
-    if volts is None:
-        # A run in flight has no simulation run yet: the diary lists it as a row
-        # with no numbers instead of failing the whole tab (HORN-237).
-        volts = first.get("drive_voltage_v")
+    # The stored mean is at the simulation drive, not the excursion gate drive
+    # used by the separately scaled overlay.
+    volts = first.get("drive_voltage_v")
     if volts is None:
         label = "at the simulation level"
     elif distance is None:
@@ -356,11 +355,13 @@ def _drive_title(series: list) -> str | None:
         volts = entry.get("drive_vrms")
         distance = entry.get("distance_m")
         pair = (None if volts is None else round(float(volts), 4),
-                float(distance if distance is not None else 1.0))
+                None if distance is None else float(distance))
         if pair not in seen:
             seen.append(pair)
-    parts = [("the simulation level" if volts is None else f"{volts:.4g} V rms")
-             + f", {distance:g} m" for volts, distance in seen]
+    parts = [("the simulation level (voltage not stored)" if volts is None
+              else f"{volts:.4g} V rms")
+             + (", distance not stored" if distance is None else f", {distance:g} m")
+             for volts, distance in seen]
     return "Level at " + " and ".join(parts)
 
 

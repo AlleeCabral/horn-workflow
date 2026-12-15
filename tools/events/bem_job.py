@@ -441,6 +441,7 @@ def stage(definition, out_dir, *, points: int = STAGE_POINTS_MAX, env=None,
                       + str(three_d.get("reason") or three_d.get("status") or "no record"))
     payload = {"kind": "stage", "case": STAGE_CASE, "definition": relative,
                "design_sha256": _file_sha256(path),
+               "inputs": (state.get("run") or {}).get("inputs") or {},
                "points": int(three_d.get("band_points")
                              or len((three_d.get("comparison") or {}).get("frequencies")
                                     or []) or points),
@@ -474,7 +475,9 @@ _RUN_SCALARS = ("candidate_id", "architecture_id", "solver", "solver_version",
                 "max_edge_over_lambda", "formulation", "radiation_condition",
                 "observation_points", "c", "rho", "settings_hash")
 _RUN_MATCH = ("candidate_id", "n_elements", "settings_hash", "solver",
-              "solver_version", "formulation", "radiation_condition")
+              "solver_version", "fidelity", "formulation", "radiation_condition",
+              "drive_voltage_v", "radiation_angle_sr", "boundary", "observation_points",
+              "c", "rho")
 # ``mesh_sha256`` is node-order sensitive: 32 separate jobs build the same body in
 # either of two orders, so the collect cannot require it to match.  The candidate,
 # the element count, the settings and the solver are the geometry's real identity;
@@ -524,6 +527,8 @@ def stage_point(definition, frequency, out_dir, *, design=None, solve=None,
         raise Refused(f"the 3-D solver did not run at {float(frequency):g} Hz: {reason}")
     payload = {"case": STAGE_CASE, "frequency": round(float(frequency), 3),
                "definition": relative, "design_sha256": _file_sha256(path),
+               "driver_sha256": design.state.run["inputs"].get("driver_sha256"),
+               "geometry_sha256": design.state.validation["design"]["geometry_sha256"],
                "measured_sha": _measured_sha(), "started_utc": started_utc,
                "finished_utc": now_utc(),
                "seconds": round(time.time() - started, 1),
@@ -644,6 +649,8 @@ def stage_collect(definition, out_dir, *, design=None, env=None,
         raise Refused(f"{STAGE_CASE} has {len(extra)} points off its grid: "
                       + ", ".join(f"{f:g}" for f in extra[:6]))
     mine = _file_sha256(path)
+    inputs = design.state.run["inputs"]
+    geometry = design.state.validation["design"]["geometry_sha256"]
     for frequency in expected:
         payload = found[frequency]
         if str(payload.get("definition") or "") != relative:
@@ -651,6 +658,11 @@ def stage_collect(definition, out_dir, *, design=None, env=None,
                           f"{payload.get('definition')!r}, not {relative!r}")
         if str(payload.get("design_sha256") or "") != mine:
             raise Refused(f"the {frequency:g} Hz point measured a different design")
+        if (not inputs.get("driver_sha256") or not payload.get("driver_sha256") or
+                payload["driver_sha256"] != inputs["driver_sha256"]):
+            raise Refused(f"the {frequency:g} Hz point has a different or unknown driver")
+        if not geometry or payload.get("geometry_sha256") != geometry:
+            raise Refused(f"the {frequency:g} Hz point measured a different geometry")
     shas = {str(payload.get("measured_sha") or "") for payload in found.values()}
     if len(shas) != 1 or "" in shas:
         raise Refused("the points name different commits: "
@@ -670,7 +682,8 @@ def stage_collect(definition, out_dir, *, design=None, env=None,
                                - _parse_utc(started)).total_seconds()), 1)
                if started else None)
     payload = {"kind": "stage", "case": STAGE_CASE, "definition": relative,
-               "design_sha256": mine, "points": len(expected),
+               "design_sha256": mine, "inputs": design.state.run.get("inputs") or {},
+               "points": len(expected),
                "github": _github(env), "finished_utc": finished_utc,
                "seconds": seconds, "three_d": record,
                "field": validation.get("field") or {},

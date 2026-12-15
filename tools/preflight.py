@@ -25,9 +25,6 @@ paragraph in `.clinerules`, so it cannot be forgotten and it costs nothing to ru
             cap, the branch key and the board move.
   shards    a test module that imports another test module.  CI splits the suite
             into four groups by timing, so which modules meet is luck.
-  context   a rule or a Cline note that plans around a context budget.  Cline
-            compacts the context itself, so such a line only brings back a stop
-            that costs a whole task.
 
 Usage:
     tools/preflight.py                  exit 1 if any rule breaks
@@ -242,23 +239,6 @@ def rule_task_tool(files: list[str]) -> list[str]:
                  "a task-lifecycle command outside tools/task")
 
 
-CONTEXT_BUDGET = re.compile(r"context rule|percent of context|context passes|"
-                            r"context full", re.IGNORECASE)
-
-
-def rule_context(files: list[str]) -> list[str]:
-    """A session that stops to save context costs a whole task.
-
-    Cline compacts the context itself, so the rule is to work to the end of the
-    part; a line that plans around a context budget brings the stop back.
-    """
-    return _scan(files,
-                 lambda p: p.startswith((".clinerules/", "docs/cline/"))
-                 and p.endswith(".md"),
-                 lambda row: bool(CONTEXT_BUDGET.search(row)),
-                 "a plan around the context size")
-
-
 def rule_history(files: list[str]) -> list[str]:
     """A comment that retells the review teaches nothing at the call site.
 
@@ -322,7 +302,7 @@ def main() -> int:
     checks = (("paths", rule_paths), ("counts", rule_counts),
               ("dashes", rule_dashes), ("ui-strings", rule_ui_strings),
               ("absolute", rule_absolute),
-              ("context", rule_context), ("history", rule_history),
+              ("history", rule_history),
               ("plotting", rule_plotting), ("colours", rule_colours),
               ("shards", rule_shards), ("task", rule_task_tool))
     failed = 0

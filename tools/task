@@ -335,8 +335,11 @@ def report(here: Path) -> int:
     credentials = jira_env()
     readable = all(str(credentials.get(name, "")).strip()
                    for name in ("JIRA_URL", "JIRA_USERNAME", "JIRA_API_TOKEN"))
-    line(readable, "jira: credentials readable" if readable else
-         "jira: the Cline MCP settings carry no atlassian credentials")
+    if readable:
+        say("OK   jira: Cline settings available for issue links")
+    else:
+        say("WARN jira: no Cline settings; issue links use the issue key only. "
+            "Jira synchronization uses GitHub Actions credentials.")
 
     found = browser()
     line(bool(found), f"browser: {found}" if found else

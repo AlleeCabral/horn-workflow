@@ -121,11 +121,17 @@ def curves_from_run(run: dict, params=None, *, analysis: dict | None = None) -> 
     impedance = (np.hypot(re_ohm, im_ohm) if re_ohm.size and im_ohm.size
                  else np.zeros(0))
 
-    v_sim = run.get("drive_voltage_v")
-    v_sim = float(v_sim) if v_sim else None
-    v_gate = analysis.get("drive_vrms")
-    v_gate = float(v_gate) if v_gate is not None else v_sim
-    scale = (v_gate / v_sim) if (v_sim and v_gate) else 1.0
+    def positive(value):
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None
+        return number if math.isfinite(number) and number > 0 else None
+
+    v_sim = positive(run.get("drive_voltage_v"))
+    requested = positive(analysis.get("drive_vrms"))
+    v_gate = (requested or v_sim) if v_sim is not None else None
+    scale = v_gate / v_sim if v_gate is not None else 1.0
 
     rms_m = np.asarray(run.get("excursion_rms_m") or [], dtype=float)
     # The rms to peak step is domain.excursion's, never an inline factor.
@@ -159,7 +165,7 @@ def curves_from_run(run: dict, params=None, *, analysis: dict | None = None) -> 
         "xmax_one_way_peak_mm": _xmax_mm(analysis, params),
         "band_hz": _band_hz(analysis, params),
         "drive_vrms": v_gate,
-        "distance_m": float(analysis.get("observation_distance_m") or 1.0),
+        "distance_m": positive(analysis.get("observation_distance_m")),
         "evidence": run.get("fidelity") or ONE_D,
     }
 
@@ -171,11 +177,11 @@ def _drive_label(analysis) -> str:
     the Diary (at the simulation voltage); without this label the two numbers look
     like a contradiction (whole-phase review, item 4).
     """
-    distance = float(analysis.get("observation_distance_m") or 1.0)
+    distance = analysis.get("observation_distance_m")
     volts = analysis.get("drive_vrms")
-    if volts is None:
-        return f"at the simulation level, {distance:g} m"
-    return f"at {float(volts):.4g} V rms, {distance:g} m"
+    drive = "at the simulation level" if volts is None else f"at {float(volts):.4g} V rms"
+    return drive + (", distance not stored" if distance is None
+                    else f", {float(distance):g} m")
 
 
 def headline(state: dict, analysis: dict | None = None) -> list[dict]:

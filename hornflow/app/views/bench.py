@@ -40,8 +40,7 @@ def bench_view(state, run_dir, first_run: bool) -> dict:
             # that stores no power says so in words and prints no watt figure.
             "level": {"title": "Level at " + _metres(drive.get("distance_m")),
                       "conditions": drive["conditions"]},
-            "travel": {"title": ("Cone travel at %g W" % power_w
-                                 if power_w is not None else "Cone travel"),
+            "travel": {"title": "Cone travel",
                        "power_w": power_w,
                        "conditions": drive["conditions"]},
             "what_changed": what_changed(state, run_dir),

@@ -174,7 +174,7 @@ def test_build_tab_shows_the_skeleton_horn_by_section_and_ring(tmp_path):
     # the portable L rows left the default view
     assert 'data-parts="S10 R1 ne"' not in dom
     assert "corners sharp, area law identical to the master" not in dom
-    assert "3-D mouth check" in dom
+    assert "Historical 3-D mouth example" in dom
     assert mouth_ground.LABEL in dom
     assert 'data-mouth-3d="label"' in dom
     for row in skeleton["parts"]:
@@ -194,32 +194,33 @@ def test_the_mouth_table_has_three_size_columns_and_a_label_on_every_value():
 
     assert [c["area_m2"] for c in decision["columns"]] == [1.6, 1.2, 0.9]
     rows = {row["key"]: row for row in decision["rows"]}
-    assert set(rows) == {"mouth", "loudness_3d", "ripple_3d", "low_limit",
-                         "flare", "loudness_1d", "ripple_1d"}
-    for key in ("loudness_3d", "ripple_3d", "low_limit"):
-        for cell in rows[key]["cells"]:
-            assert cell["label"] == mouth_ground.LABEL, (key, cell)
+    assert set(rows) == {"mouth", "flare", "loudness_1d", "ripple_1d"}
     for key in ("flare", "loudness_1d", "ripple_1d"):
         for cell in rows[key]["cells"]:
             assert cell["label"] == "1-D model", (key, cell)
-    # the brief's mouth is the reference, so its difference is zero
-    assert "+0.0 dB" in rows["loudness_3d"]["cells"][0]["text"]
-    assert "-5.5 dB" in rows["loudness_3d"]["cells"][2]["text"]
-
-
-def test_the_mouth_chart_has_three_3d_and_three_1d_series_and_a_dip_line():
+def test_mouth_decision_does_not_use_historical_curves_as_current():
     decision = _decision()
 
-    series = decision["chart"]["series"]
-    assert [s["kind"] for s in series] == ["three_d", "one_d"] * 3
-    assert {s["style"] for s in series if s["kind"] == "three_d"} == {"solid"}
-    assert {s["style"] for s in series if s["kind"] == "one_d"} == {"dashed"}
-    assert len({s["name"] for s in series}) == 6
-    for row in series:
-        assert len(row["y"]) == 32, row["name"]
-    assert decision["chart"]["band_hz"] == [60.0, 200.0]
-    assert len(decision["dips"]) == 3
-    assert all("deepest dip" in line for line in decision["dips"])
+    chart = decision["chart"]
+    assert chart["f_hz"] == [60.0, 65.0, 80.0, 100.0, 150.0]
+    assert len(chart["series"]) == 3
+    assert all("1-D" in series["name"] for series in chart["series"])
+    assert "five frequencies" in chart["label"]
+    assert decision["has_three_d"] is False
+    assert "not a result for this design" in decision["note"]
+
+
+def test_build_warns_if_ranked_manufacturing_fold_differs_from_viewer():
+    state = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    state["portable"] = report.portable_block(PARAMS, MASTER)
+    state.setdefault("validation", {}).update({
+        "fold_id": "ranked", "design": {"fold_id": "displayed"}})
+    view = V.build_view(state, now=FIXED_NOW)
+    note = view["tables"]["portable"]["manufacturing_geometry_note"]
+    assert "ranked fold" in note and "differs" in note
+    state["validation"]["design"]["fold_id"] = "ranked"
+    assert V.build_view(state, now=FIXED_NOW)["tables"]["portable"][
+        "manufacturing_geometry_note"] is None
 
 
 def test_the_build_tab_draws_the_mouth_card_with_labels_and_six_series(tmp_path):
@@ -234,16 +235,10 @@ def test_the_build_tab_draws_the_mouth_card_with_labels_and_six_series(tmp_path)
     # three size columns, each cell claiming its own size
     for area in ("1.6", "1.2", "0.9"):
         assert 'data-area="%s"' % area in dom, area
-    # every 3-D cell says what it is, and every 1-D cell too
-    assert dom.count(mouth_ground.LABEL) >= 9          # three columns x three 3-D rows
     assert dom.count(">1-D model<") >= 9               # three columns x three 1-D rows
-    # the chart carries three 3-D and three 1-D series, each with a legend entry
-    for name in ("1.60 m2, 3-D", "1.60 m2, 1-D", "1.20 m2, 3-D",
-                 "1.20 m2, 1-D", "0.90 m2, 3-D", "0.90 m2, 1-D"):
-        assert name in dom, name
-    assert "deepest dip" in dom
     assert 'data-mouth-note="true"' in dom
-    assert "the 1-D ground model says" in dom and "the 3-D check says" in dom
+    assert "not a result for this design" in dom
+    assert "Historical 3-D mouth example" in dom
     assert "Use the selected size" in dom
     assert "nothing here is ranked or suggested" in dom
 

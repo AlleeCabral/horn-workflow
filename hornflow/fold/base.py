@@ -80,6 +80,18 @@ class FoldCandidate:
         }
 
 
+def geometry_fingerprint(candidate: FoldCandidate) -> str:
+    """Fingerprint the actual centreline and sections, not a short fold name."""
+    import hashlib
+    import json
+
+    geometry = {"points": candidate.centreline.points.tolist(),
+                "sections": [section.to_dict() for section in candidate.sections]}
+    return hashlib.sha256(json.dumps(geometry, sort_keys=True,
+                                     separators=(",", ":"), allow_nan=False)
+                          .encode("utf-8")).hexdigest()
+
+
 def sections_along(centreline: Centreline, master: AcousticMaster,
                    aspect: float | None = None) -> tuple:
     """Map the master area law onto a centreline; return (s, S_actual, sections).

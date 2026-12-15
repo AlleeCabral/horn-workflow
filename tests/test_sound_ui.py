@@ -33,7 +33,9 @@ def _view():
     """A run view whose ground block has both cases and a closed verdict."""
     state = {
         "validation": {
+            "design": {"geometry_sha256": "geometry"},
             "three_d": {
+                "geometry_sha256": "geometry",
                 "status": "passed", "badge": "3-D BEM, not validated",
                 "drive_v": 2.83, "distance_m": 1.0,
                 "cases": {

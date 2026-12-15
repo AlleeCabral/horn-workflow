@@ -506,19 +506,19 @@ class AppActions:
             try:
                 summary = self._runner(path, self.run_root, limits,
                                        self._note_progress)
+                self._adopt_run(summary.get("run_id"))
                 with self._lock:
                     self._run.update({"state": "done", "run_id": summary.get("run_id"),
                                       "finished_utc": _now()})
-                self._adopt_run(summary.get("run_id"))
             except Exception as exc:               # noqa: BLE001 - reported, not raised
-                with self._lock:
-                    self._run.update({"state": "failed", "error": str(exc),
-                                      "finished_utc": _now()})
                 # A run that died still left a state behind: point at it, so
                 # /api/progress cannot show the previous run next to "failed".
                 newest = self._newest_run()
                 if newest is not None:
                     self._adopt_run(newest.name)
+                with self._lock:
+                    self._run.update({"state": "failed", "error": str(exc),
+                                      "finished_utc": _now()})
 
         if wait:
             work()
@@ -579,15 +579,15 @@ class AppActions:
         The browser never parses ``logs.jsonl``; everything it shows is assembled
         here from the pipeline's own callback and from ``state.json``.  While a
         run is in flight the counts come from that run, not from whichever run
-        was selected before it (audit S6); ``stages_passed`` counts a stage that
-        is deliberately ``skipped`` as done, so a healthy run reaches 100%.
+        was selected before it (audit S6). Skipped stages count towards completion,
+        but not towards the number passed.
         """
         with self._lock:
             live = dict(self._run)
         messages = list(live.pop("messages", None) or [])
         run_dir = self._progress_run_dir(live)
         stages = []
-        total = done = 0
+        total = done = passed = skipped = 0
         if run_dir is not None:
             try:
                 st = self._state_of(run_dir)
@@ -599,7 +599,9 @@ class AppActions:
                     stages.append({"stage": name, "status": status,
                                    "detail": str((rec or {}).get("detail", "") or "")})
                 total = len(stages)
-                done = sum(1 for s in stages if s["status"] in ("passed", "skipped"))
+                passed = sum(1 for s in stages if s["status"] == "passed")
+                skipped = sum(1 for s in stages if s["status"] == "skipped")
+                done = passed + skipped
         return {
             "state": live.get("state"),
             "run_id": live.get("run_id"),
@@ -612,7 +614,9 @@ class AppActions:
             "messages": messages,
             "stages": stages,
             "stages_total": total,
-            "stages_passed": done,
+            "stages_passed": passed,
+            "stages_skipped": skipped,
+            "stages_done": done,
             "percent": (round(100.0 * done / total) if total else 0),
             "run_dir": self._project_rel(run_dir) if run_dir else None,
         }
@@ -692,7 +696,7 @@ class AppActions:
         return _preview(run_dir, state, overrides or {})
 
     # ---------------------------------------------------------------- variant
-    def save_variant(self, *, run_id, overrides, mouth_area_m2=None) -> dict:
+    def save_variant(self, *, run_id, overrides, mouth_area_m2=None, name=None) -> dict:
         """Save the bench overrides as a new definition and start a run with it.
 
         The definition is written by the brief store (self-contained, proved
@@ -702,6 +706,11 @@ class AppActions:
         """
         from .preview import check_overrides
 
+        if name is not None and (not isinstance(name, str) or len(name.strip()) > 100):
+            raise ApiError("bad_name", "the variant name must be text of at most 100 characters",
+                           field="name")
+        name = name.strip() if name else ""
+        stamps = {"name": name} if name else None
         run_dir, state = self._finished_state(run_id, what="save the variant when it ends")
         applied = check_overrides(overrides)
         words = "the settings you changed"
@@ -725,9 +734,10 @@ class AppActions:
             # The flare follows from the mouth, the throat and the length the
             # definition already carries, so the frozen fc is dropped
             # (mouth_size.mouth_options sets fc=None for the same reason).
-            out = self._save_definition(run_dir, state, applied, drop=("target.fc",))
+            out = self._save_definition(run_dir, state, applied, drop=("target.fc",),
+                                        stamps=stamps)
         else:
-            out = self._save_definition(run_dir, state, applied)
+            out = self._save_definition(run_dir, state, applied, stamps=stamps)
         # One sentence the page prints as it stands, so the person sees what just
         # happened without reading an id (HORN-237).
         out["notice"] = {"text": (f"Started a new design with {words}. It is running "
@@ -1007,8 +1017,8 @@ class AppActions:
                 "state": str(run.get("status") or "queued"),
                 "message": ("the 3-D check is running in CI; the Sound tab fills "
                             "when it lands." if kind == CHECK3D_STAGE else
-                            "the mouth comparison is running in CI; the Build card "
-                            "records it when it lands.")}
+                            "the fixed JBL mouth example is running in CI; it does "
+                            "not calculate the current design.")}
 
     def _check3d_record(self, kind: str) -> dict:
         """This run's record for one check: the stage's 3-D block, or the mouths'."""
@@ -1178,13 +1188,50 @@ class AppActions:
                            "the CI stage recorded no 3-D pass, so nothing is merged",
                            status=502)
         state = self._state()
-        mine = (((_view._as_dict(state).get("run") or {}).get("inputs") or {})
-                .get("definition_sha256"))
+        raw = _view._as_dict(state)
+        inputs = (raw.get("run") or {}).get("inputs") or {}
+        mine = inputs.get("definition_sha256")
         theirs = str(payload.get("design_sha256") or "")
-        if mine and theirs and str(mine) != theirs:
+        if not mine or not theirs:
+            raise ApiError("design_unverified",
+                           "the run or CI artifact lacks the definition fingerprint, "
+                           "so the 3-D result cannot be attributed to this design",
+                           status=409)
+        if str(mine) != theirs:
             raise ApiError("design_moved",
                            "CI built a different design than this run: "
                            f"{str(mine)[:9]} against {theirs[:9]}", status=409)
+        other_inputs = payload.get("inputs") or {}
+        if (not inputs.get("driver_sha256") or not other_inputs.get("driver_sha256")
+                or inputs["driver_sha256"] != other_inputs["driver_sha256"]):
+            raise ApiError("design_unverified",
+                           "the driver fingerprint is missing or does not match; "
+                           "the 3-D result cannot be attributed to this design",
+                           status=409)
+        geometry = ((raw.get("validation") or {}).get("design") or {}).get(
+            "geometry_sha256")
+        if not geometry or geometry != three_d.get("geometry_sha256"):
+            raise ApiError("design_unverified",
+                           "the displayed geometry fingerprint is missing or does "
+                           "not match the 3-D result", status=409)
+        runs = raw.get("simulation_runs") or []
+        analysis = ((raw.get("validation") or {}).get("excursion") or {})
+        expected = {"drive_v": (runs[0] or {}).get("drive_voltage_v") if runs else None,
+                    "distance_m": analysis.get("observation_distance_m")}
+        for key, value in expected.items():
+            try:
+                from math import isclose, isfinite
+                recorded = float(three_d[key])
+                actual = float(value)
+                matches = (isfinite(recorded) and isfinite(actual)
+                           and recorded > 0 and actual > 0
+                           and isclose(recorded, actual, rel_tol=1e-9))
+            except (KeyError, TypeError, ValueError):
+                matches = False
+            if not matches:
+                raise ApiError("design_unverified",
+                               f"the 3-D {key} is missing or does not match the run",
+                               status=409)
         github = dict(payload.get("github") or {})
         github.update({"finished_utc": payload.get("finished_utc"),
                        "seconds": payload.get("seconds"),
@@ -1206,7 +1253,7 @@ class AppActions:
                 f"{github.get('points') or 0} band points.")
 
     def _check3d_merge_mouths(self, summary: dict, curves: dict, run: dict) -> str:
-        """The mouth comparison into this run's Build record, with commit and date."""
+        """Record the fixed JBL mouth example with its commit and date."""
         sizes = {}
         for row in (summary.get("result") or {}).get("sizes") or []:
             sizes[f"{float(row.get('area_m2')):.2f}"] = {
@@ -1232,7 +1279,8 @@ class AppActions:
             st.validation["ground"] = record
 
         update_state(self.run_dir / "state.json", one)
-        return (f"the mouth comparison landed: {len(sizes)} mouths, run "
+        return (f"the JBL mouth example landed, not the current design: "
+                f"{len(sizes)} mouths, run "
                 f"{github.get('run_id')} on {str(github.get('commit') or '')[:9]}, "
                 f"{duration_words(github.get('seconds'))} in CI.")
 

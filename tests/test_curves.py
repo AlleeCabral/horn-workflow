@@ -71,6 +71,16 @@ def test_curves_are_at_the_gate_voltage_not_the_simulation_voltage(pipeline_run)
         analysis["full_range_peak_mm"], rel=1e-3)
 
 
+def test_missing_simulation_conditions_are_not_invented(pipeline_run):
+    _state, run, params = _run_and_params(pipeline_run)
+    run = dict(run)
+    run.pop("drive_voltage_v")
+    curves = curves_from_run(run, params, analysis={"drive_vrms": 24})
+    assert curves["drive_vrms"] is None
+    assert curves["distance_m"] is None
+    assert curves["spl_db"][0] == pytest.approx(run["spl_db"][0], rel=1e-3)
+
+
 def test_the_recommended_highpass_lowers_the_travel(pipeline_run):
     state, run, params = _run_and_params(pipeline_run)
     analysis = _stored_analysis(state, params)
@@ -138,7 +148,7 @@ def test_every_level_headline_names_its_drive_and_its_distance(pipeline_run):
 
 
 def test_the_diary_level_names_its_drive_and_its_distance(pipeline_run):
-    """The row reports the drive the Diary's own chart is drawn at (round 2)."""
+    """The stored mean names the simulation, not the gate-scaled chart."""
     from hornflow.app import diary
 
     state = load_state_file(pipeline_run / "state.json")
@@ -146,8 +156,8 @@ def test_the_diary_level_names_its_drive_and_its_distance(pipeline_run):
     head = diary._headline(raw)
 
     assert head["spl_mean_db"] is not None
-    gate = raw["validation"]["excursion"]["drive_vrms"]
-    assert head["spl_mean_label"] == f"at {float(gate):g} V rms, 1 m"
+    drive = raw["simulation_runs"][0]["drive_voltage_v"]
+    assert head["spl_mean_label"] == f"at {float(drive):g} V rms, 1 m"
 
 
 def test_a_first_run_view_has_no_curves():

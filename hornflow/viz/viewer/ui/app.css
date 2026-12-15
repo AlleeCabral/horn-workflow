@@ -354,15 +354,11 @@ details.tb summary { cursor: pointer; color: var(--muted); }
 .no-winner { font-weight: 600; }
 .dsp-note { margin-top: 12px; }
 
-/* ---- the bench and the diary: two columns, as mockups 01 and 04 ----------
- * Both mockups draw a 1440 px screen: the Bench's Tune is 340 wide and the
- * Diary's Timeline 400 wide, flush to the left edge.  Each tab keeps that
- * working width at every window, so a card is where the mockup puts it and a
- * narrower window scrolls inside the tab (Build does the same, HORN-242). */
+/* ---- the bench and the diary: two columns ------------------------------- */
 #pane-bench, #pane-diary { padding: 0; }
 .bench-shell, .diary-shell {
   display: flex; align-items: flex-start;
-  width: var(--shell-width); min-width: var(--shell-width);
+  width: 100%; min-width: 0;
 }
 .bench-tune {
   flex: 0 0 340px; width: 340px; box-sizing: border-box;
@@ -412,6 +408,12 @@ details.tb summary { cursor: pointer; color: var(--muted); }
 .bench-changes-list { margin: 0; padding-left: 18px; display: flex;
                       flex-direction: column; gap: 6px; }
 .bench-controls { display: grid; gap: 10px; margin-bottom: 10px; }
+.bench-variant-name {
+  width: 100%; box-sizing: border-box; padding: 10px 12px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius-control); font: inherit;
+}
+.bench-variant-name:focus-visible { outline: 2px solid var(--focus); }
 /* One control = label and value on the first row, the input full width below it
  * (mockup 01-bench).  Four columns in one row left the slider about zero pixels
  * wide at 1440 px, so a drag landed on the minimum. */
@@ -447,7 +449,7 @@ details.tb summary { cursor: pointer; color: var(--muted); }
 .diary-card { min-width: 0; }
 /* The two-run screen: one full-width card, as mockup 08 draws it. */
 .diary-compare {
-  width: var(--shell-width); min-width: var(--shell-width);
+  width: 100%; min-width: 0; box-sizing: border-box;
   padding: 18px 22px;
 }
 .diary-list { display: grid; gap: 8px; margin: 6px 0 0; }

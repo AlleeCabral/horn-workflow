@@ -28,12 +28,39 @@ sys.path.insert(0, str(ROOT))
 from hornflow import config                                             # noqa: E402
 from hornflow.app import diary                                          # noqa: E402
 from hornflow.app.actions import ApiError, AppActions                   # noqa: E402
+from hornflow.app.views.build import _level_text                         # noqa: E402
 from hornflow.io.state_store import load_state_file, update_state       # noqa: E402
 from hornflow.workflow import decisions                                 # noqa: E402
 from hornflow.workflow.orchestrator import run_pipeline                # noqa: E402
 
 PARAMS = ROOT / "params"
 DEFINITION = PARAMS / "horn_jbl_1200b.yaml"
+
+
+def test_headline_labels_stored_mean_with_simulation_not_gate_voltage():
+    state = {
+        "simulation_runs": [{"drive_voltage_v": 2.83}],
+        "final_recommendations": {"best_overall": {"spl_mean_db": 104.5}},
+        "validation": {"excursion": {"drive_vrms": 24, "observation_distance_m": 1}},
+    }
+
+    headline = diary._headline(state)
+    assert headline["spl_mean_db"] == 104.5
+    assert headline["spl_mean_label"] == "at 2.83 V rms, 1 m"
+
+
+def test_headline_does_not_guess_missing_simulation_voltage():
+    state = {"final_recommendations": {"best_overall": {"spl_mean_db": 104.5}},
+             "validation": {"excursion": {"drive_vrms": 24}}}
+
+    assert diary._headline(state)["spl_mean_label"] == "at the simulation level"
+
+
+def test_comparison_conditions_describe_the_stored_simulation_value():
+    state = {"simulation_runs": [{"drive_voltage_v": 2.83}],
+             "validation": {"excursion": {"drive_vrms": 24,
+                                           "observation_distance_m": 1}}}
+    assert _level_text(state)["text"] == "at 2.83 V rms, 1 m"
 
 
 @pytest.fixture(scope="module")
@@ -475,12 +502,11 @@ def test_the_comparison_has_both_values_a_delta_and_a_better_side(diary_root):
     for row in out["rows"]:
         assert row["label"] and row["unit"]
         if row["key"] in ("mean_3d_db", "ripple_3d_db"):
-            # the record has no 3-D result for either mouth: the cells say so and
-            # the row sends the reader to run the check (round 3)
+            # Neither mouth has a matching 3-D result.
             assert row["a"] is None and row["b"] is None
             assert row["a_text"] == row["b_text"] == "no 3-D result yet"
             assert row["delta"] is None and row["better"] is None
-            assert row["better_text"] == "run the 3-D check"
+            assert row["better_text"] == "no matched 3-D mouth result"
             assert row["badge"] == "3-D BEM"
             continue
         assert row["a"] is not None and row["b"] is not None
@@ -603,13 +629,8 @@ def test_two_horns_are_labelled_and_the_built_deltas_named(two_horns):
     assert rows["panel_count"]["better_text"] in ("A", "B")
 
 
-def test_two_mouths_that_differ_are_not_ranked_by_the_one_d_model(two_horns):
-    """The 1-D model cannot judge a mouth size; the 3-D rows come first and decide.
-
-    The figures in the sentence and in the rows are the recorded mouth check's own,
-    read from the module the Build card draws, so they cannot drift from ADR-0018's
-    table.  The sentence is one line above the tables; the 1-D rows say model only.
-    """
+def test_historical_mouth_results_are_not_assigned_to_two_runs(two_horns):
+    """Matching mouth area alone does not establish a matching 3-D result."""
     brief = next(p for p in Path(two_horns).iterdir()
                  if _snapshot_value(p, "mouth_area") == 16000.0)
     small = next(p for p in Path(two_horns).iterdir()
@@ -625,30 +646,17 @@ def test_two_mouths_that_differ_are_not_ranked_by_the_one_d_model(two_horns):
         assert row["badge"] == "1-D model", key
         assert row["note"] is None, key
         assert row["group"] == "Quick 1-D model only", key
-    # the sentence is one line above the table, and it carries the 3-D difference
     sentence = out["note"]
     assert sentence.startswith("These two horns have different mouths, 0.90 and 1.60 "
                                "m2, so the quick 1-D model cannot compare them.")
-    assert "In the 3-D check, A is 5.49 dB louder than B" in sentence, sentence
-    assert "A's ripple is 3.52 dB larger" in sentence, sentence
-    for word in ("ADR", "run ", "1-D model,"):
-        assert word not in sentence, word
-    # the 3-D numbers decide, and they come first
+    assert "In the 3-D check" not in sentence
     order = [row["key"] for row in out["rows"]]
     assert order[:2] == ["mean_3d_db", "ripple_3d_db"], order
-    mean = rows["mean_3d_db"]
-    assert mean["a"] == pytest.approx(107.39, abs=0.01)
-    assert mean["b"] == pytest.approx(101.90, abs=0.01)
-    assert mean["delta"] == pytest.approx(-5.49, abs=0.01)
-    assert mean["better"] == "a" and mean["better_text"] == "A is louder"
-    assert mean["group"] == "3-D check, this decides"
-    assert mean["a_text"] is None and mean["b_text"] is None
-    assert "on the ground" in mean["note"]
-    ripple = rows["ripple_3d_db"]
-    assert ripple["a"] == pytest.approx(18.24, abs=0.01)
-    assert ripple["b"] == pytest.approx(14.72, abs=0.01)
-    assert ripple["delta"] == pytest.approx(-3.52, abs=0.01)
-    assert ripple["better"] == "b" and ripple["better_text"] == "B is smoother"
+    for key in ("mean_3d_db", "ripple_3d_db"):
+        row = rows[key]
+        assert row["a"] is None and row["b"] is None
+        assert row["delta"] is None and row["better"] is None
+        assert row["group"] == "3-D check"
     # the built numbers are the third block
     assert rows["mass_kg"]["group"] == "What differs"
 
@@ -680,6 +688,43 @@ def test_a_run_that_stores_no_distance_ranks_no_level(diary_root, tmp_path):
         assert "distance" in row["note"] and "not stored" in row["note"], key
     # The distance has nothing to do with the built numbers: they stay ranked.
     assert rows["mass_kg"]["better"] in ("a", "b")
+
+
+@pytest.mark.parametrize("field,value", [
+    ("solver", "different-solver"),
+    ("solver_version", None),
+    ("boundary", "different-boundary"),
+    ("radiation_angle_sr", 12.0),
+    ("frequency_hz", [60.0, 100.0]),
+])
+def test_incompatible_or_unknown_model_is_not_ranked(diary_root, field, value):
+    from copy import deepcopy
+    from hornflow.app.views.build import comparison
+
+    first, _ = _ids(diary_root)
+    state = json.loads((Path(diary_root) / first / "state.json").read_text())
+    other = deepcopy(state)
+    other["simulation_runs"][0][field] = value
+    rows = {row["key"]: row for row in comparison(state, other)}
+    for key in ("spl_mean_db", "spl_variation_db"):
+        assert rows[key]["better"] is None
+        assert rows[key]["better_text"] == "not ranked"
+        assert rows[key]["note"]
+
+
+def test_different_metric_bands_are_not_ranked_when_gate_bands_match(diary_root):
+    from copy import deepcopy
+    from hornflow.app.views.build import comparison
+
+    first, _ = _ids(diary_root)
+    state = json.loads((Path(diary_root) / first / "state.json").read_text())
+    other = deepcopy(state)
+    other["constraints"]["acoustic"]["f_low_hz"] += 10
+    assert state["validation"]["excursion"]["band_hz"] == other["validation"]["excursion"]["band_hz"]
+    rows = {row["key"]: row for row in comparison(state, other)}
+    for key in ("spl_mean_db", "spl_variation_db"):
+        assert rows[key]["better"] is None
+        assert "frequency band" in rows[key]["note"]
 
 
 def test_the_compare_route_answers_two_runs(diary_root, live_server_factory):

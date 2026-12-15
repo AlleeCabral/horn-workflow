@@ -290,8 +290,10 @@ def test_the_3d_stage_says_when_the_headless_check_has_not_run():
     # A passing headless record is the stage's own evidence, and the note goes.
     state["validation"]["three_d"] = {
         "status": "passed", "state": "BEM_UNVALIDATED",
+        "geometry_sha256": "geometry",
         "badge": "3-D BEM, not validated",
         "cases": {"ground": {}, "free": {}}}
+    state["validation"]["design"] = {"geometry_sha256": "geometry"}
     rows = {r["id"]: r for r in V.build_view(state, now=FIXED_NOW)["workflow_stages"]}
     assert rows["verification_bem"]["note"] is None
 
@@ -738,15 +740,131 @@ def test_bench_draws_ghost_and_live_curve(tmp_path, pipeline_run):
     _skip_without_browser()
     # One immediate answer: the ghost is drawn from the start, the live curve
     # arrives with the first preview.
-    script = _bench_fetch_script(_preview_body(120.0), action=DRAG_LENGTH,
+    view = _local_view(pipeline_run)
+    body = _preview_body(120.0)
+    body["curves"]["f_hz"] = view["curves"]["f_hz"]
+    body["curves"]["spl_db"] = [120.0] * len(body["curves"]["f_hz"])
+    script = _bench_fetch_script(body, action=DRAG_LENGTH,
                                  when=None)
-    pane = _rendered_pane(_dom(_render_with(_local_view(pipeline_run),
+    pane = _rendered_pane(_dom(_render_with(view,
                                            script, at_end=True), tab="bench"),
                           "pane-bench")
     # uPlot draws on a canvas; the legend is the contract the page publishes
-    assert "ghost: the run as saved" in pane
-    assert "this tweak" in pane
-    assert "saved run" in pane or "preview" in pane
+    assert "reference (" in pane
+    assert "variant (" in pane
+
+
+def test_bench_does_not_overlay_a_different_frequency_grid(tmp_path, pipeline_run):
+    _skip_without_browser()
+    script = _bench_fetch_script(_preview_body(120.0), action=DRAG_LENGTH, when=None)
+    pane = _rendered_pane(_dom(_render_with(_local_view(pipeline_run),
+                                           script, at_end=True), tab="bench"),
+                          "pane-bench")
+    assert "Reference omitted: its frequency grid differs" in pane
+    assert "variant (" in pane
+    assert "reference (" not in pane
+
+
+def test_new_project_starts_on_workflow_and_explicit_tab_is_preserved(
+        tmp_path, live_server_factory):
+    _skip_without_browser()
+    import shutil
+    from dom_support import _page
+    from hornflow.app.actions import AppActions
+
+    shutil.copytree(ROOT / "params", tmp_path / "params")
+    page = _page()
+    server = live_server_factory(AppActions(tmp_path))
+    page.goto(server.base, wait_until="domcontentloaded")
+    assert page.get_by_role("tab", name="Workflow").get_attribute("aria-selected") == "true"
+    page.goto(server.base + "/?tab=viewer", wait_until="domcontentloaded")
+    assert page.get_by_role("tab", name="Viewer").get_attribute("aria-selected") == "true"
+
+
+def test_live_bench_variant_can_be_saved_reopened_and_compared(
+        project, live_server_factory):
+    _skip_without_browser()
+    from conftest import _actions
+    from dom_support import _page
+
+    actions = _actions(project)
+    server = live_server_factory(actions)
+    page = _page()
+    page.goto(server.base, wait_until="domcontentloaded")
+    page.wait_for_function("window.HornflowBench && window.HornflowBench.state.result",
+                           timeout=30000)
+    assert page.locator("#pane-bench").is_visible()
+    for width in (1280, 1440, 1920):
+        page.set_viewport_size({"width": width, "height": 900})
+        assert page.locator(".bench-shell").evaluate(
+            "(e) => e.getBoundingClientRect().right") <= width
+        assert page.locator(".bench-tiles").evaluate(
+            "(e) => e.getBoundingClientRect().right") <= width
+    initial = page.evaluate("window.HornflowBench.state.result.curves.spl_db")
+    slider = page.locator('[data-key="horn.length"] input')
+    slider.focus()
+    with page.expect_response(lambda r: "/api/preview" in r.url and r.status == 200,
+                              timeout=30000) as response:
+        page.keyboard.press("ArrowRight")
+    preview = response.value.json()
+    assert preview["overrides"]["horn.length"] != 0
+    assert preview["curves"]["spl_db"] != initial
+    page.wait_for_function(
+        "() => document.querySelector('#pane-bench').textContent.includes('variant (')",
+        timeout=30000)
+    assert " V" in page.locator('[data-chart="travel"]').inner_text()
+
+    page.get_by_label("Variant name").fill("Longer horn")
+    page.get_by_role("button", name="Save as new run").click()
+    page.wait_for_function(
+        """async () => {
+          const progress = await (await fetch('/api/progress')).json();
+          if (progress.state === 'failed') throw new Error(progress.error);
+          return progress.state === 'done';
+        }""", timeout=120000)
+    page.wait_for_function(
+        """() => [...document.querySelectorAll('#run-picker option')]
+          .some(option => option.textContent.includes('Longer horn'))""", timeout=30000)
+    variant_id = actions.progress()["run_id"]
+    reference_id = project[1]
+    page.select_option("#run-picker", reference_id)
+    page.wait_for_function("(id) => window.HornflowBench.state.runId === id",
+                           arg=reference_id)
+    page.select_option("#run-picker", variant_id)
+    page.wait_for_function("(id) => window.HornflowBench.state.runId === id",
+                           arg=variant_id)
+    page.get_by_role("tab", name="Diary", exact=True).click()
+    page.locator(f'[data-run="{reference_id}"] [data-pick="a"]').click()
+    page.locator(f'[data-run="{variant_id}"] [data-pick="b"]').click()
+    page.wait_for_selector('[data-compare="names"]', timeout=30000)
+    assert "Longer horn" in page.locator('[data-compare="names"]').inner_text()
+
+
+def test_poll_refreshes_after_a_fast_run_finishes_between_polls(project, live_server_factory):
+    _skip_without_browser()
+    import shutil
+    from conftest import _actions, update_state
+    from dom_support import _page
+
+    actions = _actions(project)
+    old_id = project[1]
+    actions._run.update(state="done", run_id=old_id, finished_utc="old")
+    server = live_server_factory(actions)
+    page = _page()
+    page.goto(server.base, wait_until="domcontentloaded")
+    page.wait_for_function("(id) => window.HornflowBench && "
+                           "window.HornflowBench.state.runId === id", arg=old_id)
+
+    new_id = "run_fast_variant"
+    new_dir = actions.run_root / new_id
+    shutil.copytree(actions.run_dir, new_dir)
+    update_state(new_dir / "state.json",
+                 lambda state: state.run.update(run_id=new_id) or state)
+    actions._adopt_run(new_id)
+    actions._run.update(state="done", run_id=new_id, finished_utc="new")
+    page.evaluate("window.HornflowPoll(true)")
+    page.wait_for_function("(id) => window.HornflowBench.state.runId === id",
+                           arg=new_id, timeout=30000)
 
 
 def test_bench_is_read_only_in_static_mode(tmp_path):
@@ -782,8 +900,11 @@ def test_the_scene_url_comes_from_the_viewer_model(tmp_path, pipeline_run):
     window.HornflowApplyView(next);
   }, 300);
 }());"""
-    # chrome helper: this test switches runs inside one page (T13a).
-    dom = _dom(_render_with(view, script, legacy=True), tab="viewer")
+    # Wait for the run switch rather than relying on Chrome virtual time.
+    from dom_support import legacy_page, page_url
+    ref = _render_with(view, script, legacy=True)
+    dom = _dump(page_url(legacy_page(ref), "viewer"),
+                wait_for="!!document.getElementById('scene-url')")
     assert 'id="scene-url"' in dom
     url = re.search('id="scene-url">([^<]*)<', dom).group(1)
     assert url.split("?")[0].endswith("/viewer/scene.glb"), url

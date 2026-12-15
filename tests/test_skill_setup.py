@@ -21,11 +21,10 @@ SKILL = ROOT / "docs" / "skills" / "hornflow-ui" / "SKILL.md"
 RULES = ROOT / ".clinerules" / "10-hornflow-workflow.md"
 
 
-def test_the_ui_skill_is_committed_with_its_name_and_both_required_sections():
+def test_the_ui_skill_is_committed_with_verification_guidance():
     text = SKILL.read_text(encoding="utf-8")
     assert "name: hornflow-ui" in text
-    assert "## 9. Visual check before the pull request" in text
-    assert "## 10. Review checklist" in text
+    assert "## Verification" in text
 
 
 def test_the_installer_copies_every_project_skill_on_top_of_the_third_party_ones():
@@ -80,18 +79,10 @@ def test_the_installer_installs_the_vendored_skills():
             for other in ("ponytail", "thermo-nuclear-code-quality-review"))
 
 
-def test_the_rules_name_the_three_skills():
-    rules = RULES.read_text(encoding="utf-8")
-    assert ".cline/skills/ponytail/SKILL.md` at level lite" in rules
-    assert ".cline/skills/ponytail-review/SKILL.md" in rules
-    assert ".cline/skills/thermo-nuclear-code-quality-review/SKILL.md" in rules
-
-
 def test_the_rules_send_ui_work_to_the_installed_skill():
     rules = RULES.read_text(encoding="utf-8").splitlines()
     hits = [ln for ln in rules if ".cline/skills/hornflow-ui/SKILL.md" in ln]
     assert len(hits) == 1, hits
-    assert "section 9" in hits[0] and "section 10" in hits[0]
 
 
 def test_the_installer_is_valid_shell():

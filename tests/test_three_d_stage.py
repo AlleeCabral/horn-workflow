@@ -84,6 +84,21 @@ def test_the_stage_is_one_point_array_and_one_body_mesh(monkeypatch):
         field_map.ground_height(candidate, body=plan["body"]))
 
 
+def test_the_3d_stage_uses_the_design_shown_in_the_viewer(tmp_path, monkeypatch):
+    pipeline = Pipeline(EXAMPLE, out_root=tmp_path).prepare_design()
+    design = pipeline.state.validation["design"]
+    assert pipeline.design_fold.fold_id == design["fold_id"]
+    assert design["geometry_sha256"]
+    assert pipeline.chosen_fold.fold_id != pipeline.design_fold.fold_id
+    seen = []
+    monkeypatch.setattr(field_map, "stage_points",
+                        lambda params, candidate: seen.append(candidate) or {})
+
+    pipeline.three_d_plan([100.0])
+
+    assert seen == [pipeline.design_fold]
+
+
 def test_the_two_band_solves_carry_every_point(monkeypatch):
     params, master, candidate = _candidate()
     plan = field_map.stage_points(params, candidate)
@@ -103,7 +118,7 @@ def test_the_two_band_solves_carry_every_point(monkeypatch):
     orch = object.__new__(Pipeline)
     orch.params = params
     orch.master = master
-    orch.chosen_fold = candidate
+    orch.design_fold = candidate
     orch.state = SimpleNamespace(simulation_runs=[])
     cases, skipped, plan = orch._solve_three_d(registry, plan)
     assert skipped is None and set(cases) == {"ground", "free"}
@@ -165,7 +180,7 @@ def test_a_split_stage_fingerprints_the_mesh_at_the_band_max(monkeypatch):
     orch = object.__new__(Pipeline)
     orch.params = params
     orch.master = master
-    orch.chosen_fold = candidate
+    orch.design_fold = candidate
     orch.state = SimpleNamespace(simulation_runs=[])
     orch.limits = {"three_d_fingerprint_hz": 200.0}
 
