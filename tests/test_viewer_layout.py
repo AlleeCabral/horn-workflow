@@ -254,7 +254,7 @@ def test_exploded_spreads_the_sections_and_cutaway_takes_a_wall_away(tmp_path):
                                       "viewer": view["viewer"],
                                       "design": view["design"]},
                             skeleton=block)
-    page = "file://" + str(out / "viewer.html")
+    page = "file://" + str(out / "viewer.html") + "?tab=viewer"
 
     values, errors = _clicks(page, "viewer",
                              [('[data-view="exploded"]', _EXPLODE_DEFAULT_PROBE),

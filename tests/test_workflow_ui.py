@@ -852,6 +852,9 @@ def test_poll_refreshes_after_a_fast_run_finishes_between_polls(project, live_se
     server = live_server_factory(actions)
     page = _page()
     page.goto(server.base, wait_until="domcontentloaded")
+    page.wait_for_function(
+        "() => document.querySelector('#app-note')?.textContent.includes('Local host connected')",
+        timeout=30000)
     page.wait_for_function("(id) => window.HornflowBench && "
                            "window.HornflowBench.state.runId === id", arg=old_id)
 
