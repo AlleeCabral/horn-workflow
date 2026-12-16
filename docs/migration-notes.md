@@ -256,3 +256,17 @@ Nothing computed moved: no number, verdict, gate or package reads the id. A run 
 before this change keeps its stored ids; they stay readable in `state.json` and in the
 report, and its own bend table is found through the id that run still carries. A new
 run mints the new form.
+
+## 2026-12-16: 3-D evidence must match the displayed design (HORN-256)
+
+The 3-D stage now uses the design displayed in the Viewer and records its geometry
+fingerprint. Stored 3-D results without a matching fingerprint are withheld from
+the current design's comparison, field and event views; rerun the design and its
+3-D check to restore them. A fingerprint establishes provenance, not agreement
+with a physical build. Printed and plywood variants can still use the ranked fold,
+so check the Build and report geometry warning before manufacturing.
+
+The ground 3-D versus 1-D offset remains `not decided`: no new acceptance tolerance
+or product performance requirement was set. ADR-0020 records the reason and the
+proposed measurement-based calibration needed before choosing one. Existing
+independent oracle and import tolerances are unchanged.
