@@ -99,6 +99,21 @@ def test_the_3d_stage_uses_the_design_shown_in_the_viewer(tmp_path, monkeypatch)
     assert seen == [pipeline.design_fold]
 
 
+def test_an_inline_driver_is_fingerprinted_by_the_definition(tmp_path):
+    """A definition that carries its driver inline still gets a driver hash.
+
+    The split 3-D stage records `driver_sha256` per point and refuses an empty one,
+    so an inline driver (params/horn_80_250Hz.yaml) had no usable 3-D check at all
+    (HORN-256 review).  The inline driver is part of the definition, so the
+    definition's own hash is what identifies it.
+    """
+    inline = ROOT / "params" / "horn_80_250Hz.yaml"
+    pipeline = Pipeline(inline, out_root=tmp_path).prepare_design()
+    inputs = pipeline.state.run["inputs"]
+    assert inputs["driver"] is None
+    assert inputs["driver_sha256"] == inputs["definition_sha256"]
+
+
 def test_the_two_band_solves_carry_every_point(monkeypatch):
     params, master, candidate = _candidate()
     plan = field_map.stage_points(params, candidate)

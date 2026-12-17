@@ -136,3 +136,29 @@ class Provenance:
     def from_dict(cls, d: dict) -> "Provenance":
         known = {f: d.get(f) for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
         return cls(**known)  # type: ignore[arg-type]
+
+
+# --------------------------------------------------------------------------- #
+#  the stored 3-D result against the design on screen (HORN-256)
+# --------------------------------------------------------------------------- #
+# The app and the report both read these, so they live in the domain layer: a
+# report about a run must not depend on the app that displays it.
+
+
+def three_d_matches_design(validation: dict) -> bool:
+    """True when the stored 3-D result carries the displayed geometry's hash."""
+    validation = validation or {}
+    expected = (validation.get("design") or {}).get("geometry_sha256")
+    actual = (validation.get("three_d") or {}).get("geometry_sha256")
+    return bool(expected and actual and expected == actual)
+
+
+def manufacturing_geometry_note(validation: dict) -> str | None:
+    """The warning when the variants' ranked fold is not the displayed one."""
+    validation = validation or {}
+    ranked = validation.get("fold_id")
+    shown = (validation.get("design") or {}).get("fold_id")
+    if ranked and shown and ranked != shown:
+        return ("The 3-D-print and plywood variants use the ranked fold, which differs "
+                "from the design shown in Viewer. Check their geometry before building.")
+    return None

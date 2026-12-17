@@ -11,6 +11,7 @@ import json
 import re
 from pathlib import Path
 
+from ...domain.evidence import three_d_matches_design
 from ...io.artifacts import sha256_file
 
 
@@ -30,23 +31,6 @@ INTERNAL_WORDS = (
 # with no record, or one whose solver was skipped, has not run the check.
 THREE_D_STATE_LABELS = {"BEM_VALIDATED": "validated",
                         "BEM_UNVALIDATED": "not validated"}
-
-
-def three_d_matches_design(validation: dict) -> bool:
-    validation = validation or {}
-    expected = (validation.get("design") or {}).get("geometry_sha256")
-    actual = (validation.get("three_d") or {}).get("geometry_sha256")
-    return bool(expected and actual and expected == actual)
-
-
-def manufacturing_geometry_note(validation: dict) -> str | None:
-    validation = validation or {}
-    ranked = validation.get("fold_id")
-    shown = (validation.get("design") or {}).get("fold_id")
-    if ranked and shown and ranked != shown:
-        return ("The 3-D-print and plywood variants use the ranked fold, which differs "
-                "from the design shown in Viewer. Check their geometry before building.")
-    return None
 
 
 def three_d_check(validation: dict) -> dict:

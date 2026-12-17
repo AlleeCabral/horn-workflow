@@ -504,7 +504,7 @@ def _portable_for_view(portable, state) -> dict:
     from ...manufacturing.portable import report as _report
 
     filled = dict(portable)
-    from .common import manufacturing_geometry_note
+    from ...domain.evidence import manufacturing_geometry_note
 
     filled["manufacturing_geometry_note"] = manufacturing_geometry_note(
         state.get("validation"))

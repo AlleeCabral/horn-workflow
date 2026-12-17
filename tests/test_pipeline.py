@@ -675,3 +675,29 @@ def test_the_report_prints_the_two_ground_cases_when_the_run_has_them():
     assert ("The -8.6 dB offset is not decided: 3-D BEM not validated "
             "(HORN-142)." in text)
     assert "is closed" not in text and "stands" not in text
+
+
+def test_the_report_reads_3d_provenance_without_the_app_layer():
+    """The report renders the 3-D provenance from the domain, not from the app.
+
+    `render_uncertainties` and the radiation lines both ask whether the stored 3-D
+    result matches the displayed design; that predicate lives in
+    `hornflow.domain.evidence` so a report about a run does not import the app
+    that displays it (HORN-256 review).
+    """
+    import subprocess
+    import sys
+
+    script = (
+        "import sys\n"
+        "from hornflow.reporting import markdown\n"
+        "markdown.render_uncertainties({'three_d': {'status': 'passed', "
+        "'cases': {}}})\n"
+        "print(','.join(m for m in sys.modules "
+        "if m == 'hornflow.app' or m.startswith('hornflow.app.')))\n"
+    )
+    done = subprocess.run([sys.executable, "-c", script], cwd=ROOT,
+                          capture_output=True, text=True)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == ""
