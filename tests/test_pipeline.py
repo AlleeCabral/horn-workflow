@@ -657,7 +657,8 @@ def test_the_report_prints_the_two_ground_cases_when_the_run_has_them():
     from hornflow.reporting import markdown
 
     ctx = _ctx([])
-    ctx["validation"] = {"three_d": {
+    ctx["validation"] = {"design": {"geometry_sha256": "geometry"}, "three_d": {
+        "geometry_sha256": "geometry",
         "cases": {"ground": {}, "free": {}},
         "comparison": {
             "band_hz": [60.0, 200.0], "n_frequencies": 24,

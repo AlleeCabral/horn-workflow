@@ -532,6 +532,19 @@ def test_start_ship_and_land_never_call_jira(tmp_path):
     assert _calls(tmp_path / "jira.log") == []
 
 
+def test_start_does_not_require_cline_jira_credentials(tmp_path):
+    repo = _repo(tmp_path)
+    env = _env(tmp_path, _stubs(tmp_path), _state(tmp_path))
+    env["HORNFLOW_CLINE_SETTINGS"] = str(tmp_path / "missing-settings.json")
+
+    fixed = _run(repo, ["doctor", "--fix"], env)
+    assert fixed.returncode == 0, fixed.stdout + fixed.stderr
+    assert "WARN jira:" in fixed.stdout
+    started = _run(repo, ["start", "HORN-132", "feat", "example"], env)
+    assert started.returncode == 0, started.stdout + started.stderr
+    assert _calls(tmp_path / "jira.log") == []
+
+
 def _stack(tmp_path: Path, *, ledger: bool = True) -> tuple[Path, Path, Path]:
     """Two tasks, the second built on the first: a two-deep stack."""
     repo = _checks(_repo(tmp_path, ledger=ledger))

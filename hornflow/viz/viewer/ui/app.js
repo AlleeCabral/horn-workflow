@@ -268,9 +268,7 @@
 
   function chosenTab() {
     return urlTab() || storedTab() ||
-      // decision: a first run opens on Workflow (the questions are the point);
-      // an existing run opens on the geometry.
-      (view.mode === 'first_run' ? 'workflow' : 'viewer');
+      (view.mode === 'first_run' ? 'workflow' : 'bench');
   }
 
   function rememberTab(name) {
@@ -401,11 +399,8 @@
     select.addEventListener('change', function () {
       var wanted = select.value;
       if (!wanted) return;
-      post('/api/run/select', { run_id: wanted }).then(function () {
-        return fetch('/api/view');
-      }).then(function (r) {
-        return r.ok ? r.json() : null;
-      }).then(function (next) {
+      post('/api/select', { run_id: wanted }).then(function (out) {
+        var next = out.view;
         if (next && next.view_schema) { window.HornflowApplyView(next); }
       }).catch(function (e) {
         note('That design could not be opened: ' + e.message, 'bad');
@@ -607,8 +602,9 @@
       bar.appendChild(fill);
       box.appendChild(bar);
       box.appendChild(h('div', { class: 'muted',
-        text: (lv.stages_passed || 0) + ' of ' + lv.stages_total + ' stages passed'
-              + '  (' + (lv.percent || 0) + '%)' }));
+        text: (lv.stages_passed || 0) + ' passed, ' + (lv.stages_skipped || 0)
+              + ' skipped, ' + lv.stages_total + ' total'
+              + '  (' + (lv.percent || 0) + '% complete)' }));
     }
     if (lv.error) {
       box.appendChild(h('div', { class: 'locked-why failed', text: lv.error }));
@@ -1203,12 +1199,14 @@
       return r.ok ? r.json() : null;
     }).then(function (p) {
       if (!p) { return; }
-      var before = (view.live || {}).state;
+      var before = view.live || {};
       view.live = p;
       if (live.poll) { window.clearTimeout(live.poll); }
       live.poll = window.setTimeout(poll, (p.state === 'running') ? 1000 : 2500);
       // a finished run changes the whole model, so re-read it once
-      if (p.state !== before && (p.state === 'done' || p.state === 'failed')) {
+      if ((p.state === 'done' || p.state === 'failed') &&
+          (force || p.state !== before.state || p.run_id !== before.run_id ||
+           p.finished_utc !== before.finished_utc)) {
         fetch('/api/view').then(function (r) { return r.ok ? r.json() : null; })
           .then(function (v) { if (v) { applyView(v); } });
         return;

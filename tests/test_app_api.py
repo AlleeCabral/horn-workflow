@@ -409,7 +409,8 @@ def test_progress_reports_the_authoritative_stages(project):
     prog = a.progress()
     assert prog["stages_total"] == len(_stage_names(a))
     assert prog["stages_passed"] >= 1
-    assert prog["percent"] == round(100.0 * prog["stages_passed"] / prog["stages_total"])
+    assert prog["percent"] == round(100.0 * prog["stages_done"] / prog["stages_total"])
+    assert prog["stages_done"] == prog["stages_passed"] + prog["stages_skipped"]
     assert all({"stage", "status", "detail"} <= set(s) for s in prog["stages"])
 
 
@@ -426,7 +427,8 @@ def test_completed_run_progress_is_100_percent(project):
     prog = a.progress()
     assert prog["state"] == "done"
     assert prog["percent"] == 100
-    assert prog["stages_passed"] == prog["stages_total"]
+    assert prog["stages_skipped"] >= 1
+    assert prog["stages_passed"] + prog["stages_skipped"] == prog["stages_total"]
 
 
 def test_progress_counts_the_run_in_flight_not_the_selected_one(project):
@@ -655,6 +657,9 @@ def test_the_root_redirects_to_the_shell_so_its_assets_resolve(server):
     with pytest.raises(urllib.error.HTTPError) as caught:
         opener.open(base + "/", timeout=30)
     assert caught.value.code == 302
+    assert caught.value.headers["Location"] == "/viewer/viewer.html"
+    with pytest.raises(urllib.error.HTTPError) as caught:
+        opener.open(base + "/?tab=workflow", timeout=30)
     assert caught.value.headers["Location"] == "/viewer/viewer.html?tab=workflow"
 
     code, html = _get(base, "/", raw=True)          # urllib follows it
@@ -1219,6 +1224,21 @@ def test_variant_records_its_parent_run(project):
     assert raw["meta"]["project"]
 
 
+def test_variant_name_is_saved_and_reopened(project, tmp_path):
+    from hornflow.app import diary
+    from hornflow.workflow.orchestrator import run_pipeline
+
+    proj, run_id = project
+    actions = _actions(project, runner=lambda *args: {"run_id": "unused"})
+    out = actions.save_variant(run_id=run_id, overrides={"horn.length": 1650.0},
+                               name="Long reference")
+    definition = proj / out["definition"]
+    summary = run_pipeline(definition, out_root=tmp_path / "runs")
+    state = load_state_file(Path(summary["run_dir"]) / "state.json").to_dict()
+    assert state["run"]["variant_name"] == "Long reference"
+    assert diary._label(state).startswith("Long reference")
+
+
 def test_save_variant_rejects_what_preview_rejects(project):
     proj, run_id = project
     a = _actions(project, runner=lambda *args: {"run_id": "run_variant_3"})
@@ -1386,7 +1406,11 @@ def test_use_the_selected_size_starts_a_run_with_that_mouth(project):
     assert written.horn.mouth_area == pytest.approx(1.2)
     assert written.target.fc is None                # the flare follows the mouth at solve time
     assert written.horn.mouth_radius is None        # the area is the authority
-    assert out["run"]["run_id"] == "run_mouth_1"
+    for _ in range(200):
+        if a.progress()["state"] != "running":
+            break
+        threading.Event().wait(0.05)
+    assert a.progress()["run_id"] == "run_mouth_1"
     raw = yaml.safe_load((proj / out["definition"]).read_text(encoding="utf-8"))
     assert raw["variant"]["parent_run_id"] == run_id
     assert (proj / "runs" / run_id / "state.json").read_text(encoding="utf-8") == before

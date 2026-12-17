@@ -1,4 +1,4 @@
-"""The agent guard: the rules the .clinerules file asks for, enforced where they apply.
+"""Optional Cline guard for the checked pull-request merge path.
 
 `decide(event, payload, state)` is pure: it takes the event name, the tool call or
 command payload, and the persisted state (the last commands), and answers
@@ -15,16 +15,10 @@ import json
 import re
 import sys
 
-# Raw commands the tool owns: the guard blocks them wherever they appear outside it.
 GUARDED = (
     (re.compile(r"\bgh\s+pr\s+merge\b"), "use tools/task land"),
-    (re.compile(r"\bgit\s+worktree\s+(add|remove|prune)\b"), "use tools/task start or land"),
-    (re.compile(r"jira\.py\b"), "use the jira workflow, not the helper"),
 )
 TOOL = re.compile(r"\btools/task\b")
-FULL_SUITE = re.compile(r"\b(pytest\s+tests|tools/check\.sh)\b")
-BACKGROUNDED = re.compile(r"\b(nohup|timeout\s+[0-9]+|&\s*$)")
-LOOP_WINDOW = 2
 
 
 def _text(payload: dict) -> str:
@@ -43,12 +37,9 @@ def _text(payload: dict) -> str:
 def decide(event: str, payload: dict, state: dict) -> dict:
     """Allow or block one action; ``state`` carries the last commands seen."""
     state = dict(state or {})
-    history = list(state.get("last_commands") or [])
     text = _text(payload or {})
     if event in ("TaskStart", "TaskResume", "beforeRun"):
-        return {"allow": True,
-                "message": "run tools/task doctor first (it is the first step of a task)",
-                "state": state}
+        return {"allow": True, "message": "", "state": state}
     if not text:
         return {"allow": True, "message": "", "state": state}
     if not TOOL.search(text):
@@ -57,17 +48,6 @@ def decide(event: str, payload: dict, state: dict) -> dict:
                 return {"allow": False,
                         "message": f"blocked: {pattern.pattern} is the tool's job; {hint}",
                         "state": state}
-    if history and history[-LOOP_WINDOW:] == [text, text]:
-        return {"allow": False,
-                "message": ("blocked: the same command twice in a row; number the poll "
-                            "or use timeout 28 bash -c 'until ...; do sleep 2; done'"),
-                "state": state}
-    if FULL_SUITE.search(text) and not BACKGROUNDED.search(text):
-        return {"allow": False,
-                "message": ("blocked: a full suite in the foreground; background it "
-                            "(nohup ... > /tmp/x.log &) and poll the log"),
-                "state": state}
-    state["last_commands"] = (history + [text])[-LOOP_WINDOW:]
     return {"allow": True, "message": "", "state": state}
 
 

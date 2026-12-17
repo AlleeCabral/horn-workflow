@@ -27,6 +27,11 @@ FIXED_NOW = "2026-10-03T00:00:00+00:00"
 LIMITS = {"f_passband_max": 200.0, "wall_mm": 18.0, "min_bend_radius_m": 0.0}
 
 
+def _verified(field):
+    return {"validation": {"field": field, "design": {"geometry_sha256": "geometry"},
+                           "three_d": {"geometry_sha256": "geometry"}}}
+
+
 def _candidate():
     params = config.load(EXAMPLE)
     _, master = build_master(params, "folded_horn")
@@ -69,7 +74,7 @@ def test_the_legend_is_the_models_own_scale():
         "horizontal": [[100.0, 103.0, 101.0, 99.0]] * 3,
         "vertical": [[101.0, 104.0, 102.0, 98.0]] * 3,
         "n_elements": 2848, "max_edge_over_lambda": 0.35}}}
-    block = V.build_view(state, now=FIXED_NOW)["field"]
+    block = V.build_view(_verified(state["validation"]["field"]), now=FIXED_NOW)["field"]
     assert block["available"] is True
     assert block["badge"] == "3-D BEM, not validated"
     assert [s["class"] for s in block["legend"]] == ["heat-0", "heat-1", "heat-2",
@@ -120,7 +125,7 @@ def test_the_key_the_legend_and_the_glb_share_the_shown_frequencys_scale(monkeyp
     assert out["frequency_hz"] == 100.0
     assert out["scale"] == {"frequency_hz": 100.0, "min_db": 100.0, "max_db": 110.0}
     assert "100 Hz" in out["key"] and "2.83 V" in out["key"]
-    block = V.build_view({"validation": {"field": out}}, now=FIXED_NOW)["field"]
+    block = V.build_view(_verified(out), now=FIXED_NOW)["field"]
     assert block["legend"][0]["label"] == "110+ dB"
     assert block["legend"][-1]["db"] == pytest.approx(100.0)
     part = viz_export.field_part(candidate, out)
@@ -138,7 +143,7 @@ def test_the_mouth_plane_label_does_not_claim_the_arc_radius(monkeypatch):
                         _solve_rows([[100.0] * (77 + 74)] * 2))
     out = field_map.evaluate(params, candidate, master=master,
                              frequencies=[100.0, 124.0])
-    block = V.build_view({"validation": {"field": out}}, now=FIXED_NOW)["field"]
+    block = V.build_view(_verified(out), now=FIXED_NOW)["field"]
     assert "at 3 m" not in block["label"]
     assert "mouth plane" in block["label"]
     assert "at 3 m" in block["note"]
@@ -167,7 +172,7 @@ def test_ground_polar_points_below_the_floor_are_dropped(monkeypatch):
                               case="free", frequencies=[100.0])
     assert all(v is not None for plane in ("horizontal", "vertical")
                for v in free[plane][0])
-    block = V.build_view({"validation": {"field": out}}, now=FIXED_NOW)["field"]
+    block = V.build_view(_verified(out), now=FIXED_NOW)["field"]
     bands = [v for key in ("horizontal", "vertical")
              for row in out[key] for v in row if v is not None]
     assert block["polar"]["min_db"] == pytest.approx(min(bands), abs=0.1)

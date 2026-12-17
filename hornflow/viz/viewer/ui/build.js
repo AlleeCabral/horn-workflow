@@ -37,8 +37,8 @@
   }
 
   // The mouth decision (T3a, HORN-184): one column per size, every number with the
-  // label the model gave it, the three 3-D curves and their 1-D ground curves, and
-  // one button.  The page ranks nothing; the owner reads and picks.
+  // label the model gave it, sparse 1-D ground samples, and one button.
+  // The page ranks nothing; the owner reads and picks.
   function mouthDecisionCard(view) {
     var d = ((view || {}).tables || {}).portable || {};
     d = d.mouth_decision;
@@ -104,16 +104,16 @@
                                   text: d.note }));
     }
     if (d.three_d_record && d.three_d_record.text) {
-      // The 3-D mouth comparison this run measured, with its commit and date.
+      // The separately dispatched JBL example, with its commit and date.
       notes.appendChild(el('p', { class: 'note muted', 'data-mouth-3d': 'record',
                                   text: d.three_d_record.text }));
     }
     box.appendChild(notes);
 
-    var chart = el('div', { class: 'chart-box', 'role': 'group',
-                            'aria-label': 'Mouth curves' });
-    box.appendChild(chart);
     if (window.HornflowCharts && d.chart) {
+      var chart = el('div', { class: 'chart-box', 'role': 'group',
+                              'aria-label': 'Mouth curves' });
+      box.appendChild(chart);
       window.HornflowCharts.line(chart, {
         x: d.chart.f_hz, xLog: true, band: d.chart.band_hz,
         xLabel: d.chart.x_label, yLabel: d.chart.y_label,
@@ -168,7 +168,10 @@
   function mouthCheckCard(p) {
     var m = p.mouth_3d;
     if (!m) { return null; }
-    var box = card('3-D mouth check');
+    var box = card('Historical 3-D mouth example');
+    box.appendChild(el('p', { class: 'note muted', text:
+      'A past JBL example, not a result for the current design. Run ' +
+      m.run + ', commit ' + m.commit + '.' }));
     box.appendChild(el('p', { class: 'note muted', 'data-mouth-3d': 'label',
                               text: m.label || '' }));
     box.appendChild(dataTable((m.sizes || []).map(function (row) {
@@ -1059,12 +1062,20 @@
         el('p', { class: 'note', text:
           'This run has no skeleton horn block: it was made before the skeleton build ' +
           'existed. The portable build below is what it carries.' })]);
+      if (p.manufacturing_geometry_note) {
+        notice.appendChild(el('p', { class: 'note', role: 'note',
+                                     text: p.manufacturing_geometry_note }));
+      }
       pane.appendChild(el('div', { class: 'build-layout' }, [
         el('div', { class: 'build-main' }, [notice, legacyBuild(view)])]));
       return;
     }
     var design = (view || {}).design || {};
     var main = el('div', { class: 'build-main', 'data-portable': 'section' }, []);
+    if (p.manufacturing_geometry_note) {
+      main.appendChild(el('p', { class: 'note', role: 'note',
+                                 text: p.manufacturing_geometry_note }));
+    }
     if (design.build_note) {
       main.appendChild(el('p', { class: 'note muted build-design',
                                  'data-design': design.kind || '',

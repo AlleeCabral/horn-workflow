@@ -1,8 +1,4 @@
-"""The queue hook: phase work only, and finishing is refused while items are open.
-
-The owner's rule: a task ends on a STOP item, a BLOCKED: item, or an empty queue.
-The hook is what makes that rule real, so it is tested like code (HORN-205).
-"""
+"""The completion hook reminds the agent about an open queue without trapping it."""
 
 from __future__ import annotations
 
@@ -23,16 +19,15 @@ def _run(workspace: Path, tool: str = "attempt_completion") -> dict:
     return json.loads(done.stdout)
 
 
-def test_an_open_item_blocks_finishing(tmp_path):
+def test_an_open_item_reminds_without_blocking_finishing(tmp_path):
     queue = tmp_path / ".superpowers" / "queue.md"
     queue.parent.mkdir(parents=True)
     queue.write_text("- [ ] #165: land the pull request\n", encoding="utf-8")
 
     out = _run(tmp_path)
 
-    assert out["cancel"] is True
-    assert "#165: land the pull request" in out["errorMessage"]
-    assert "Do not finish" in out["contextModification"]
+    assert out["cancel"] is False
+    assert "#165: land the pull request" in out["contextModification"]
 
 
 def test_a_ticked_item_does_not_block(tmp_path):

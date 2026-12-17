@@ -303,7 +303,12 @@ def render_uncertainties(validation) -> str:
     v = validation if isinstance(validation, dict) else {}
     three = v.get("three_d") or {}
     L = ["## 19. Uncertainties", ""]
-    if three.get("status") == "passed" or three.get("cases"):
+    from ..app.views.common import three_d_matches_design
+
+    if (three.get("status") == "passed" or three.get("cases")) and not three_d_matches_design(v):
+        L += ["* 3-D check: **design not verified**; this older result cannot be "
+              "matched to the displayed design;"]
+    elif three.get("status") == "passed" or three.get("cases"):
         L += [f"* 3-D check: **{three.get('badge') or three.get('state')}** from the "
               "headless BEM solve"
               + (f" ({three.get('solver')} {three.get('solver_version')});"
@@ -443,9 +448,12 @@ def _radiation_lines(ctx: dict) -> list:
     lines = [("* Stage 1 radiation condition: ground placement approximated as half "
               "space (piston in an infinite baffle, pressure doubled).") if half else
              "* Stage 1 radiation condition: free space (no ground, 4 pi)."]
-    three_d = (ctx.get("validation") or {}).get("three_d") or {}
+    from ..app.views.common import three_d_matches_design
+
+    validation = ctx.get("validation") or {}
+    three_d = validation.get("three_d") or {}
     comparison = three_d.get("comparison") or {}
-    if not comparison:
+    if not comparison or not three_d_matches_design(validation):
         return lines
     band = comparison.get("band_hz") or [0.0, 0.0]
     lines.append(
@@ -502,7 +510,12 @@ def _render_tail(ctx: dict) -> str:
     L += ["", "_d = relaxed - base. Do not relax a limit unless the benefit is "
           "meaningful._", ""]
 
+    from ..app.views.common import manufacturing_geometry_note
+
+    geometry_note = manufacturing_geometry_note(ctx.get("validation"))
     L += ["## 14. 3D-print variant", ""]
+    if geometry_note:
+        L += [f"* {geometry_note}", ""]
     L += _variant_block(_by_method(variants, "additive"))
     L += ["## 15. Plywood variant", ""]
     L += _variant_block(_by_method(variants, "plywood"))

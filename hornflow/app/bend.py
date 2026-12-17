@@ -166,8 +166,7 @@ def acoustics_view(state: dict) -> dict:
 
     The 1-D model cannot see a bend, so its curve is unchanged by one; saying so,
     and saying when only a 3-D check can price the bend, is the honest label.
-    ``needs_3d`` stays true until the run has a measured 3-D difference.  It moved
-    here from ``view.py`` so the bend block and this label live together (task 0.6).
+    A ground-versus-free 3-D comparison does not isolate the effect of a bend.
     """
     from ..fold.bends import RISK_ORDER
 
@@ -187,9 +186,7 @@ def acoustics_view(state: dict) -> dict:
             break
         if worst is None or RISK_ORDER[name] > RISK_ORDER[worst]:
             worst = name
-    measured = ((state.get("validation") or {}).get("three_d") or {})
-    measured = measured.get("comparison") or None
-    needs_3d = bool(bent and RISK_ORDER.get(worst, 2) >= 1 and measured is None)
+    needs_3d = bool(bent and RISK_ORDER.get(worst, 2) >= 1)
     reason = None
     if needs_3d:
         reason = _bend_sentence(bends[0], worst, _band_top(state))
@@ -249,8 +246,10 @@ def _bend_sentence(bend: dict, worst: str, fallback_f_max: float = 0.0) -> str:
         f_max = float(reason.get("f_max") or fallback_f_max)
         return (f"Bend 1: {worst} risk. "
                 + template.format(value=float(value), f_max=f_max)
-                + "; only the 3-D check can say what it costs.")
-    return (f"Bend 1: {worst} risk; only the 3-D check can say what it costs.")
+                + "; a 3-D comparison with a straight design is needed to estimate "
+                  "the bend's effect.")
+    return (f"Bend 1: {worst} risk; a 3-D comparison with a straight design is "
+            "needed to estimate the bend's effect.")
 
 
 def bend_view(state: dict, *, host: str = "static") -> dict:

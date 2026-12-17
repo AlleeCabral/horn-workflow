@@ -122,5 +122,18 @@ def test_the_measured_curve_is_labelled_on_the_level_chart(tmp_path, run_copy):
     dom = _dom(_render(actions.view()), tab="bench")
 
     assert 'data-measured="overlay"' in dom
-    assert ">MEASURED<" in dom
+    assert "MEASURED (" in dom
+    assert "Measured against modelled" in dom
+
+
+def test_measured_curve_is_not_drawn_on_a_different_frequency_grid(tmp_path, run_copy):
+    _skip_without_browser()
+    actions = _actions(run_copy)
+    _import(actions, run_copy)
+    view = actions.view()
+    view["measurement"]["f_hz"][0] += 1
+
+    dom = _dom(_render(view), tab="bench")
+
+    assert 'data-measured="overlay"' not in dom
     assert "Measured against modelled" in dom

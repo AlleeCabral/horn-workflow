@@ -37,6 +37,12 @@ names the design the app is showing: `Design: straight` until you save a fold
 - **Build**: the cut list and the portable pieces, and the mouth size decision.
 - **Sound**: what the model says about the level, the ground, the field and the event.
 
+For an existing run, Bench opens first. Adjust a control to compare its quick 1-D
+preview with the saved reference, then optionally name and save the variant.
+Use the run picker to reopen it, and Diary to compare two saved runs. Level and
+travel curves show their drive conditions; an incompatible frequency grid is not
+overlaid. These previews are models, not measurements or 3-D validation.
+
 Run a design from the command line with
 `python3 run_pipeline.py params/horn_jbl_1200b.yaml --out runs`, and check the
 repository with `tools/check.sh`. The `hornflow.cli` commands are the same work,
@@ -136,13 +142,17 @@ python3 -m hornflow.app
 It prints the address it serves (default `http://127.0.0.1:8765`) and the run it
 opened. Stop it with Ctrl-C; the app only answers requests from your own machine.
 
-The 3-D check is a choice, because it costs minutes: the Workflow tab's **Start run**
-does not solve it, and two things do:
+The 3-D check is optional: the Workflow tab's **Start run** does not solve it.
+The Viewer can start a local run with 3-D enabled, and the Sound tab can dispatch a
+check to GitHub Actions when configured. A local run can also be requested with
+`python3 -m hornflow.cli params/horn_jbl_1200b.yaml --run-3d` or a frozen brief with
+`run_3d: yes`.
 
-- the app's **Run 3-D check** button in the bend editor (mockup 02), which starts one
-  run with `limits.run_3d` set and says how long it should take;
-- `python3 -m hornflow.cli params/horn_jbl_1200b.yaml --run-3d`, or a frozen brief with
-  `run_3d: yes`.
+The separate mouth-ground job is a fixed historical JBL example, not a 3-D
+result for the selected design. Older 3-D results without a matching geometry
+fingerprint are not attributed to the displayed design. A dispatched result is
+merged only when its input and geometry fingerprints and operating conditions match;
+the remote workflow must include the same provenance support.
 
 The solver is headless `bempp-cl` (`requirements-optional.txt`); when it is not
 installed the run records `skipped` with the install line, and no 3-D number is
@@ -233,14 +243,13 @@ travel inside Xmax at that voltage.
 
 ## How we work
 
-`main` is read only. One task is one Jira issue, one branch and one pull request. The
-branch is named `<type>/HORN-<n>-<slug>`, for example `feat/HORN-55-bench`, and every
-commit starts with its key: `HORN-55 feat(ui): ...`. A plan task is reviewed as a batch
-before any of its pull requests merge, and before a push you run `tools/check.sh` and
-paste the real output into the pull request.
+`main` is read only. Work on a keyed branch, for example `feat/HORN-55-bench`,
+and open a pull request; commit subjects start with the Jira key. Run tests relevant
+to the change, review the diff in proportion to its risk, and use the required CI
+checks before merging.
 
-The rules live in [`.clinerules/`](.clinerules/), the Superpowers skills in `.cline/skills/`
-(installed by `bash tools/setup_cline_superpowers.sh`), the working style in
+The rules live in [`.clinerules/`](.clinerules/), optional Cline skills can be installed
+into `.cline/skills/` with `bash tools/setup_cline_superpowers.sh`, and setup guidance is in
 [docs/cline/HANDOFF.md](docs/cline/HANDOFF.md) and the conventions in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -297,21 +297,20 @@ def item_material(row) -> str:
 OLD_RUN_NOTE = "Made before this view existed: start a new run to see it."
 
 
-def mouth_decision_from_rows(rows) -> dict:
+def mouth_decision_from_rows(rows, conditions=None) -> dict:
     """The mouth card for a run stored before it existed (T4, HORN-185).
 
-    The stored mouth rows carry the area, the width and height, the flare and the
-    1-D ground numbers, so the table and the chart are all there; only the 3-D
-    curves are read from the recorded case, which is not a property of the run.
+    Only stored 1-D samples belong to these options; historical 3-D curves do not.
     """
     options = [SimpleNamespace(area_m2=float(row["area_m2"]),
                                width_m=float(row["width_m"]),
                                height_m=float(row["height_m"]),
                                flare_fc_hz=float(row["flare_fc_hz"]),
                                ground_mean_db_60_200=float(row["ground_mean_db_60_200"]),
-                               ground_ripple_db_60_200=float(row["ground_ripple_db_60_200"]))
+                               ground_ripple_db_60_200=float(row["ground_ripple_db_60_200"]),
+                               ground_spl_db=row.get("ground_spl_db") or {})
                for row in rows]
-    return _mouth_decision(options)
+    return _mouth_decision(options, conditions=conditions)
 
 
 def build_from_rows(portable, limits=None) -> dict:
@@ -352,53 +351,15 @@ def build_from_rows(portable, limits=None) -> dict:
     return {"side": None, "cut_sheets": None, "parts": parts, "checks": checks,
             "downloads": None, "missing": missing,
             "older_run": OLD_RUN_NOTE,
-            "missing_text": ("This run has the pieces, the mouth sizes and the 3-D "
-                             "mouth record. A new run adds " +
+            "missing_text": ("This run has the pieces and mouth sizes. A new run adds " +
                              ", ".join(missing) + ".")}
 
 
-def _mouth_decision(options) -> dict:
-    """The Build card's mouth table and chart (T3a, HORN-184).
-
-    One column per size, every 3-D number labelled and every 1-D number labelled,
-    the low limit and the deepest dip measured from the stored curves.  The model
-    ranks nothing and suggests nothing: the owner reads the columns and picks.
-    """
-    summaries = {float(o.area_m2): mouth_ground.curve_summary(
-        mouth_ground.CURVES_HZ, mouth_ground.CURVES.get(float(o.area_m2), []))
-        for o in options}
-    brief_mean = (summaries[float(options[0].area_m2)]["mean_db"] if options else None)
-
-    def mean_cell(o):
-        summary = summaries[float(o.area_m2)]
-        mean = summary["mean_db"]
-        delta = None if brief_mean is None or mean is None else mean - brief_mean
-        text = _db(mean)
-        if delta is not None:
-            text += " (%+.1f dB to the brief's mouth)" % delta
-        return _cell(text, THREE_D_LABEL)
-
-    def limit_cell(o):
-        low = summaries[float(o.area_m2)]["low_limit_hz"]
-        return _cell("n/a" if low is None else "%.0f Hz" % low, THREE_D_LABEL)
-
-    def dip_text(o):
-        s = summaries[float(o.area_m2)]
-        if s["dip_hz"] is None:
-            return "%.2f m2: no 3-D curve yet" % o.area_m2
-        return "%.2f m2: deepest dip %.1f dB at %.0f Hz" % (
-            o.area_m2, s["dip_depth_db"], s["dip_hz"])
-
+def _mouth_decision(options, conditions=None) -> dict:
+    """Compare the run's own 1-D mouth options without attributing old 3-D data."""
     rows = [
         {"key": "mouth", "label": "Mouth size (width x height)",
          "cells": [_cell("%.2f x %.2f m" % (o.width_m, o.height_m)) for o in options]},
-        {"key": "loudness_3d", "label": "3-D on the ground, mean 60 to 200 Hz",
-         "cells": [mean_cell(o) for o in options]},
-        {"key": "ripple_3d", "label": "3-D on the ground, ripple 60 to 200 Hz",
-         "cells": [_cell(_db(summaries[float(o.area_m2)]["ripple_db"]),
-                         THREE_D_LABEL) for o in options]},
-        {"key": "low_limit", "label": "Low limit, 3-D (within 6 dB of the mean)",
-         "cells": [limit_cell(o) for o in options]},
         {"key": "flare", "label": "Flare",
          "cells": [_cell("%.0f Hz" % o.flare_fc_hz, ONE_D_LABEL) for o in options]},
         {"key": "loudness_1d", "label": "1-D on the ground, mean 60 to 200 Hz",
@@ -408,41 +369,33 @@ def _mouth_decision(options) -> dict:
          "cells": [_cell(_db(o.ground_ripple_db_60_200), ONE_D_LABEL)
                    for o in options]},
     ]
+    frequencies = list(mouth_size.FREQUENCIES_HZ)
     series = []
-    for index, o in enumerate(options):
-        area = float(o.area_m2)
-        tone = SERIES_TONES[index % len(SERIES_TONES)]
-        series.append({"name": "%.2f m2, 3-D" % area, "kind": "three_d",
-                       "area_m2": area, "style": "solid", "tone": tone,
-                       "y": list(mouth_ground.CURVES.get(area, []))})
-        series.append({"name": "%.2f m2, 1-D" % area, "kind": "one_d",
-                       "area_m2": area, "style": "dashed", "tone": tone,
-                       "y": list(mouth_ground.CURVES_1D.get(area, []))})
-    note = ""
-    if len(options) > 1:
-        brief_area = float(options[0].area_m2)
-        small = float(options[-1].area_m2)
-        one_d = (float(options[-1].ground_mean_db_60_200)
-                 - float(options[0].ground_mean_db_60_200))
-        three_d = summaries[small]["mean_db"] - summaries[brief_area]["mean_db"]
-        note = ("Against the brief's mouth: the 1-D ground model says %+.1f dB for the "
-                "%.2f m2 mouth, the 3-D check says %+.1f dB. The 1-D model does not "
-                "see the ground reflection, so the two disagree." % (one_d, small, three_d))
+    for index, option in enumerate(options):
+        samples = getattr(option, "ground_spl_db", None) or {}
+        values = [samples.get(str(int(f)), samples.get(f)) for f in frequencies]
+        if not all(value is not None and np.isfinite(value) for value in values):
+            continue
+        series.append({"name": "%.2f m2, 1-D" % option.area_m2,
+                       "style": "solid", "tone": SERIES_TONES[index % len(SERIES_TONES)],
+                       "y": values})
+    chart = ({"f_hz": frequencies, "band_hz": list(mouth_ground.BAND_HZ),
+              "series": series, "x_label": "Frequency (Hz)",
+              "y_label": "Level (dB)",
+              "label": "Current run's 1-D ground estimates at five frequencies, "
+                       + (conditions or "simulation conditions not available")}
+             if series else None)
     return {
         "title": "Mouth size",
         "band_hz": list(mouth_ground.BAND_HZ),
-        "has_three_d": any(summaries[float(o.area_m2)].get("mean_db") is not None
-                           for o in options),
+        "has_three_d": False,
         "columns": [{"area_m2": float(o.area_m2),
                      "label": "%.2f m2" % o.area_m2} for o in options],
         "rows": rows,
-        "dips": [dip_text(o) for o in options],
-        "note": note,
-        "chart": {"f_hz": list(mouth_ground.CURVES_HZ),
-                  "band_hz": list(mouth_ground.BAND_HZ), "series": series,
-                  "x_label": "Frequency (Hz)",
-                  "y_label": "On the ground, gate voltage, 1 m (dB)",
-                  "label": "Three 3-D mouth curves and their 1-D ground curves"},
+        "dips": [],
+        "note": ("These are this run's 1-D estimates. The historical 3-D example "
+                 "below is not a result for this design."),
+        "chart": chart,
         "labels": {"three_d": THREE_D_LABEL, "one_d": ONE_D_LABEL},
         "select": {"action": "/api/variant",
                    "default_area_m2": float(options[0].area_m2) if options else None,

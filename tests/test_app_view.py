@@ -285,9 +285,11 @@ def test_next_action_rules_first_match_wins():
 
     ran = _state()
     ran["validation"]["three_d"] = {"status": "passed",
+                                     "geometry_sha256": "geometry",
                                      "state": "BEM_UNVALIDATED",
                                      "badge": "3-D BEM, not validated",
                                      "cases": {"ground": {}, "free": {}}}
+    ran["validation"]["design"] = {"geometry_sha256": "geometry"}
     assert label(ran) == "Open the report"
 
     failed = _state()                               # a failed stage outranks all
@@ -827,7 +829,7 @@ def test_bending_is_labelled_unchanged_in_one_dimension():
 def test_a_medium_risk_bend_needs_a_three_dimensional_check():
     medium = V.build_view(_bent_state(), now=FIXED_NOW)["acoustics"]
     assert medium["needs_3d"] is True
-    assert medium["reason"] and "3-D check" in medium["reason"]
+    assert medium["reason"] and "3-D comparison with a straight design" in medium["reason"]
 
     low_state = _bent_state()
     low_state["fold_candidates"][0]["bends"][0]["risk"] = "low"
@@ -840,7 +842,10 @@ def test_a_medium_risk_bend_needs_a_three_dimensional_check():
                  "comparison": {"badge": "3-D BEM", "mean_spl_diff_db": 0.0,
                                 "worst_spl_diff_db": 0.0, "mean_z_diff_db": 0.0,
                                 "band_hz": [60.0, 200.0]}})
-    assert V.build_view(measured, now=FIXED_NOW)["acoustics"]["needs_3d"] is False
+    assert V.build_view(measured, now=FIXED_NOW)["acoustics"]["needs_3d"] is True
+    measured["validation"]["design"] = {"geometry_sha256": "geometry"}
+    measured["validation"]["three_d"]["geometry_sha256"] = "geometry"
+    assert V.build_view(measured, now=FIXED_NOW)["acoustics"]["needs_3d"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -849,6 +854,7 @@ def test_a_medium_risk_bend_needs_a_three_dimensional_check():
 def _ground_state():
     three_d = {
         "status": "passed", "badge": "3-D BEM, not validated",
+        "geometry_sha256": "geometry",
         "cases": {
             "free": {"n_elements": 2704, "max_edge_over_lambda": 0.19,
                      "radiation_condition": "free-standing, open mouth (exterior domain)"},
@@ -864,7 +870,8 @@ def _ground_state():
                        "tolerance_db": 3.0, "mean_db": -1.9, "worst_db": 2.4},
         },
     }
-    return _state(**{"validation.three_d": three_d})
+    return _state(**{"validation.three_d": three_d,
+                     "validation.design.geometry_sha256": "geometry"})
 
 
 def test_the_ground_block_carries_both_cases_the_difference_and_the_badge():

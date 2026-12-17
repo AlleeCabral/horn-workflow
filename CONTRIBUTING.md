@@ -16,8 +16,8 @@ commit while `HEAD` is `main`. Enable it once per clone:
 git config core.hooksPath .githooks
 ```
 
-The working rules are in `.clinerules/`, and the Cline skills they name are
-installed with `bash tools/setup_cline_superpowers.sh`.
+The working rules are in `.clinerules/`. Cline skills can optionally be installed
+with `bash tools/setup_cline_superpowers.sh`.
 
 ## Branches
 
@@ -81,10 +81,8 @@ Rules:
 
 ## Before you push
 
-```bash
-tools/check.sh --fast              # preflight, then only the tests your change touches
-tools/check.sh                     # preflight, the physics checks, then the whole suite
-```
+Run focused tests for the changed behavior and its edge cases; `tools/check.sh
+--fast` selects relevant tests, and `tools/check.sh` runs the full local check.
 
 `tools/task ship` runs the preflight and only the test files the branch changes, then
 pushes and opens the pull request; it refuses while either is red. CI is the gate: the
@@ -93,10 +91,9 @@ proof, and both are required before a merge. `tools/task ci-log <pr>` reads a re
 as the failing test ids and the log tail. `tools/check.sh` stays the manual full check, and
 a green run on `main` is what a phase end records.
 
-`tools/revert_proof.py` is the honest check on the other half of a fix: it puts the
-production files back to their state on `main`, runs the tests the branch adds, and
-prints every one that passed anyway. A test that passes without the change proves
-nothing, and a reviewer would say so.
+`tools/revert_proof.py` checks whether added tests fail when the associated production
+changes are reverted. A useful regression test should exercise the behavior fixed,
+not merely repeat implementation details.
 
 **Do not weaken a numerical tolerance to make a test pass** — if a tolerance looks
 wrong, fix the premise and say so in the commit body (see the `%.10g` duplicate-grid
@@ -133,10 +130,9 @@ Three files carry the project's memory, and the board carries its state:
 | `docs/adr.md` | architecture decisions (problem, alternatives, decision, consequences, validation) |
 | `docs/migration-notes.md` | layout, run map, and what is deliberately deferred |
 
-Status is Jira, project HORN: one issue per task, In Progress, then In Review, then Done.
-The session log is archived in `docs/archive/history.md` and is not added to. A phase ledger
-is local while the phase is open and copied into `docs/superpowers/plans/` when it closes;
-it records the rulings, not the status.
+Status is tracked in Jira project HORN. The GitHub workflow updates keyed issues as
+branches and pull requests progress. Historical plans and the session log in
+`docs/archive/history.md` are reference material.
 
 A change that alters behaviour without updating the decision record it touches is incomplete.
 

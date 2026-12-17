@@ -153,6 +153,9 @@ class Pipeline:
         })
         self.params = run_params(self.run_dir, self.state)
         p = self.params
+        variant = (getattr(p, "raw", None) or {}).get("variant") or {}
+        if variant.get("name"):
+            self.state.run["variant_name"] = str(variant["name"])
         _, self.master = build_master(p, "folded_horn")
         self.feasibility = FeasibilityEvaluator().evaluate(p, self.master)
         self.state.project = {"name": p.project, "author": p.meta.get("author", "")}
@@ -451,9 +454,14 @@ class Pipeline:
 
         shown = next((c for c in self.fold_candidates
                       if c.fold_id == design.get("fold_id")), None)
-        if shown is not None:
-            shown.metadata["side_view"] = side_view(shown)
-            self.state.fold_candidates = [c.to_dict() for c in self.fold_candidates]
+        if shown is None:
+            raise ValueError("the displayed design has no matching fold geometry")
+        from ..fold.base import geometry_fingerprint
+
+        self.design_fold = shown
+        design["geometry_sha256"] = geometry_fingerprint(shown)
+        shown.metadata["side_view"] = side_view(shown)
+        self.state.fold_candidates = [c.to_dict() for c in self.fold_candidates]
         self.state.validation = {
             "fold_id": self.chosen_fold.fold_id,
             "design": design,
@@ -535,7 +543,7 @@ class Pipeline:
         """The design's one body mesh, the field and event points, and the band."""
         from ..physics import field_map
 
-        plan = field_map.stage_points(self.params, self.chosen_fold)
+        plan = field_map.stage_points(self.params, self.design_fold)
         return plan, (None if frequencies is None
                       else [float(f) for f in frequencies])
 
@@ -561,6 +569,7 @@ class Pipeline:
             "radiation_condition": ground.radiation_condition,
             "drive_v": float(self.params.simulation.voltage),
             "distance_m": float(self.params.simulation.observation_distance),
+            "geometry_sha256": self.state.validation["design"]["geometry_sha256"],
             "mesh_sha256": ground.mesh_sha256,
             "n_elements": ground.n_elements,
             "max_edge_over_lambda": ground.max_edge_over_lambda,
@@ -597,7 +606,7 @@ class Pipeline:
             extra["fingerprint_frequency"] = float(fingerprint_hz)
         for ground in (False, True):
             run, skip = registry.solve(self.params, master=self.master,
-                                       candidate=self.chosen_fold, ground=ground,
+                                       candidate=self.design_fold, ground=ground,
                                        observation_points=plan["points"],
                                        body=plan["body"], frequencies=frequencies,
                                        **extra)
@@ -626,14 +635,14 @@ class Pipeline:
         from ..physics import field_map
 
         rows = field_map.polar_rows(getattr(ground, "frequency_hz", []))
-        return field_map.field_block(self.params, self.chosen_fold, ground,
+        return field_map.field_block(self.params, self.design_fold, ground,
                                      plan=plan, rows=rows)
 
     def _event_block(self, ground, free, plan) -> dict:
         """The 3.11 sound at the event, read off the same two solves."""
         from ..physics import field_map
 
-        return field_map.event_block(self.params, self.chosen_fold, ground, free,
+        return field_map.event_block(self.params, self.design_fold, ground, free,
                                      plan=plan)
 
     @staticmethod

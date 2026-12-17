@@ -23,7 +23,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlencode, urlparse
 
 from .actions import ApiError, AppActions, safe_under
 
@@ -224,7 +224,8 @@ class _Handler(BaseHTTPRequestHandler):
             # The shell's asset links are relative, so it has to be served from its
             # own folder: at "/" they resolved against the root and 404'd
             # (whole-phase review, item 8).  A browser follows the redirect.
-            return self._redirect("/viewer/viewer.html?tab=workflow")
+            suffix = "?" + urlencode(query, doseq=True) if query else ""
+            return self._redirect("/viewer/viewer.html" + suffix)
         if path == "/viewer/viewer.html":
             return self._app_page()
         return self._static(path)
@@ -277,7 +278,7 @@ class _Handler(BaseHTTPRequestHandler):
         elif path == "/api/variant":
             out = self.actions.save_variant(
                 run_id=body.get("run_id"), overrides=body.get("overrides") or {},
-                mouth_area_m2=body.get("mouth_area_m2"))
+                mouth_area_m2=body.get("mouth_area_m2"), name=body.get("name"))
         elif path == "/api/measure":
             out = self.actions.measurement_import(
                 run_id=body.get("run_id"), text=body.get("text"),
@@ -406,7 +407,7 @@ def serve(actions: AppActions, *, host: str = "127.0.0.1", port: int = 8765,
           open_browser: bool = False, printer=print) -> int:
     httpd = create_server(actions, host=host, port=port)
     bound_host, bound_port = httpd.server_address[:2]
-    url = f"http://{bound_host}:{bound_port}/viewer/viewer.html?tab=workflow"
+    url = f"http://{bound_host}:{bound_port}/viewer/viewer.html"
     printer(f"serving {bound_host}:{bound_port}")
     if actions.run_dir:
         printer(f"run:     {actions.run_dir}")

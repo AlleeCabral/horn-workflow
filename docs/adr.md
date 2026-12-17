@@ -1280,3 +1280,70 @@ and S5 side walls, no screws and no frame. What it costs: the 15 mm frame board 
 cut list and the sections hang on the straps and the foam while they are assembled, which is
 what the test lap measures before any of the horn is cut. The decision above is unchanged:
 the app shows the design the owner chose, and the skeleton is that design's build.
+
+## ADR-0020 - Keep the 1-D/3-D offset undecided pending calibration
+
+Accepted 2026-12-16 (owner decision, HORN-256).
+
+**Context.** A completed 3-D simulation is not a measurement of a built horn.
+The numerical oracle record checks the solver against specified reference problems;
+its `BEM_VALIDATED` state does not establish accuracy for every geometry, mounting
+or frequency, nor does it mean the simulation has been validated against a physical
+prototype. Agreement between 1-D and 3-D models alone is not proof that either
+matches reality.
+
+On commit `6eec590`, a local bempp-cl 0.4.2 run completed all 32 points from 50 to
+200 Hz for the displayed JBL example, in both ground and free-standing conditions.
+Ground minus free-standing SPL at the microphone averaged +2.48 dB, with a worst
+absolute difference of 6.78 dB. The separate ground 3-D minus 1-D offset averaged
++1.68 dB, with a worst absolute difference of 4.89 dB. Both means use the 32
+log-spaced frequencies. These are simulation comparisons for one design, not
+physical measurements or limits. The historical -8.6 dB question is not a target
+for this design.
+
+**Decision.** Leave the ground 3-D versus 1-D offset verdict `not decided` until
+an explicit intended-use accuracy requirement and evidence support a threshold.
+Do not infer a new threshold from this one run or use the existing
+`offset.tolerance_db` field as an active acceptance limit: the current verdict is
+unconditional. This decision does not change existing oracle thresholds, manual
+BEM import rules, product performance requirements, or other independent gates.
+
+HORN-256 makes the 3-D stage use the design displayed in the Viewer, records its
+geometry fingerprint, and withholds 3-D evidence that cannot be matched to that
+design. Comparisons must use the current run's evidence and conditions; the
+historical JBL mouth example is labelled as such. This avoids presenting a result
+for another geometry or historical setup as proof about the current design.
+Fingerprints establish recorded provenance, not physical accuracy. Printed and
+plywood manufacturing variants can still use the ranked fold rather than the
+displayed design; Build and the report warn about this difference.
+
+The Cline rules, UI skill, guard and handoff were simplified to preserve practical
+integrity, testing, accessibility and merge safeguards without treating a mockup,
+a particular host, or prescribed agent workflows as a substitute for accurate
+evidence and human judgment.
+
+**Calibration before a future threshold.** Define the intended decision, frequency
+band, operating conditions, error metric and accuracy requirement before examining
+results as pass or fail. Compare predicted SPL against calibrated measurements of
+built horns covering the intended range of lengths, mouths, folds, drivers, builds
+and mounting conditions. Record actual geometry and driver, voltage, microphone
+position, ground or free-standing setup, environment, measurement chain, raw data
+and repeat measurements; compare only matched conditions.
+
+For design `i`, repeat `r`, and frequency `f`, the diagnostic residual can be
+written `e_ir(f) = L_measured_ir(f) - L_predicted_i(f)` in dB. Summarize the
+shared band-wide bias separately from frequency-dependent residuals and
+design-to-design variation. Use repeats and an uncertainty budget for calibration,
+positioning and environment; evaluate numerical mesh convergence separately.
+Estimate uncertainty without treating correlated frequency bins as independent
+designs. Reserve entire physical designs, including all their repeats, as a
+held-out set; freeze the candidate analysis and threshold before evaluating them.
+Report uncertainty and leave the verdict undecided when the evidence cannot
+distinguish acceptance from failure. These are a proposed calibration procedure,
+not claims that measurements or a calibrated model already exist.
+
+**Consequences.** Users retain numerical comparisons and their stated conditions,
+but no pass or fail is implied for the offset. Older results without matching
+geometry provenance are withheld until rerun. The 3-D stage's oracle badge remains
+distinct from physical validation, and manual visual/keyboard review and required
+pull-request CI and review remain separate checks.

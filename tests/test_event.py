@@ -209,6 +209,8 @@ def test_the_event_view_carries_the_map_the_curves_and_the_figures():
         "figures": [{"label": "Level, standing on the ground, 10 m ahead",
                      "value": "100 dB"}],
         "n_elements": 2848, "max_edge_over_lambda": 0.35}}}
+    state["validation"]["design"] = {"geometry_sha256": "geometry"}
+    state["validation"]["three_d"] = {"geometry_sha256": "geometry"}
     block = V.build_view(state, now=FIXED_NOW)["event"]
     assert block["available"] is True
     assert block["label"] == ("From above, ear height 1.6 m, 80 Hz, 2.83 V, "

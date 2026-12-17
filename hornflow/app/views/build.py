@@ -127,12 +127,7 @@ def _sensitivity_row(run) -> dict:
 
 
 def _ground_record(state: dict) -> dict | None:
-    """This run's own 3-D mouth comparison, with the commit and date it was made.
-
-    The mouth card's columns are the recorded case (HORN-189); when this run has
-    run the comparison itself, its numbers and their provenance are printed beside
-    them, so a reader sees which measurement the card is showing.
-    """
+    """The fixed JBL mouth diagnostic dispatched while this run was open."""
     record = (state.get("validation") or {}).get("ground") or {}
     if not record.get("available"):
         return None
@@ -144,7 +139,8 @@ def _ground_record(state: dict) -> dict | None:
         if mean is not None:
             parts.append(f"{area} m2 {float(mean):.1f} dB")
     when = str(github.get("finished_utc") or "")[:10]
-    text = ("3-D ground measured " + (when or "today") + " on run "
+    text = ("JBL 3-D mouth example, not the current design: computed "
+            + (when or "today") + " on run "
             + str(github.get("run_id")) + " at "
             + str(github.get("commit") or "")[:9])
     if parts:
@@ -299,24 +295,12 @@ def mouth_sentence(a_state: dict, b_state: dict) -> str | None:
 
 
 def _three_d(area) -> dict:
-    """The recorded 3-D ground numbers for a mouth, or the words for not having any."""
-    from ...manufacturing.portable import mouth_ground
-
-    if area is None:
-        return {"mean_db": None, "ripple_db": None,
-                "text": "no 3-D result yet"}
-    key = next((k for k in mouth_ground.NUMBERS if abs(k - float(area)) < 0.005), None)
-    if key is None:
-        return {"mean_db": None, "ripple_db": None,
-                "text": "no 3-D result yet"}
-    summary = mouth_ground.curve_summary(mouth_ground.CURVES_HZ,
-                                         mouth_ground.CURVES.get(key, []))
-    return {"mean_db": summary["mean_db"], "ripple_db": summary["ripple_db"],
-            "text": None}
+    """Area alone cannot identify the geometry or conditions of a 3-D solve."""
+    return {"mean_db": None, "ripple_db": None, "text": "no 3-D result yet"}
 
 
 # The three blocks a comparison of two different mouths is read in (round 3).
-GROUP_3D = "3-D check, this decides"
+GROUP_3D = "3-D check"
 GROUP_1D = "Quick 1-D model only"
 GROUP_DIFF = "What differs"
 
@@ -333,7 +317,7 @@ def _three_d_rows(three_a: dict, three_b: dict, mouths_differ: bool) -> list:
         if left is None and right is None and not mouths_differ:
             continue
         if left is None or right is None:
-            delta, better, text = None, None, "run the 3-D check"
+            delta, better, text = None, None, "no matched 3-D mouth result"
         else:
             delta = round(float(right) - float(left), 2)
             better = _better(float(left), float(right), direction)
@@ -353,6 +337,43 @@ def _three_d_rows(three_a: dict, three_b: dict, mouths_differ: bool) -> list:
     return out
 
 
+def _level_comparison_problem(a_state: dict, b_state: dict) -> str | None:
+    """Require matching stored model, radiation and frequency conditions."""
+    import math
+
+    runs = [(state.get("simulation_runs") or [None])[0]
+            for state in (a_state, b_state)]
+    if not all(runs):
+        return "simulation provenance is not stored for both runs"
+    for key, label in (("solver", "solver"), ("solver_version", "solver version"),
+                       ("fidelity", "model fidelity"), ("boundary", "boundary"),
+                       ("radiation_angle_sr", "radiation condition")):
+        left, right = runs[0].get(key), runs[1].get(key)
+        if left in (None, "") or right in (None, ""):
+            return f"{label} is not stored for both runs"
+        if left != right:
+            return f"the runs have different {label}"
+    for state, run in zip((a_state, b_state), runs):
+        best = (state.get("final_recommendations") or {}).get("best_overall") or {}
+        if not best.get("architecture_id") or best["architecture_id"] != run.get("architecture_id"):
+            return "the reported level cannot be matched to the simulation"
+    bands = [((state.get("constraints") or {}).get("acoustic") or {})
+             for state in (a_state, b_state)]
+    bands = [(band.get("f_low_hz"), band.get("f_high_hz")) for band in bands]
+    if any(low is None or high is None for low, high in bands):
+        return "the level metric frequency band is not stored for both runs"
+    if bands[0] != bands[1]:
+        return "the runs use different frequency bands"
+    grids = [run.get("frequency_hz") or [] for run in runs]
+    if not all(grids):
+        return "the frequency grid is not stored for both runs"
+    if (len(grids[0]) != len(grids[1]) or
+            any(not math.isclose(float(a), float(b), rel_tol=1e-9, abs_tol=0.0)
+                for a, b in zip(*grids))):
+        return "the runs use different frequency grids"
+    return None
+
+
 def comparison(a_state: dict, b_state: dict) -> list:
     """One row per metric both runs carry: both values, the signed delta, the better side.
 
@@ -362,6 +383,8 @@ def comparison(a_state: dict, b_state: dict) -> list:
     Two mouths that differ are a question the 1-D model cannot answer, so the 3-D rows
     come first, carry their own difference, and the 1-D rows say "model only" (HORN-233).
     """
+    import math
+
     from ...domain.evidence import known_label, short_label
 
     values_a, values_b = design_values(a_state), design_values(b_state)
@@ -372,12 +395,20 @@ def comparison(a_state: dict, b_state: dict) -> list:
     three_a, three_b = _three_d(mouth_a), _three_d(mouth_b)
     reasons = []
     missing = [side for side, head in (("A", level_a), ("B", level_b))
-               if head["distance_m"] is None]
+               if head["distance_m"] is None or head["voltage_v"] is None]
     if missing:
-        reasons.append(f"the distance a level was taken at is not stored in run "
+        reasons.append(f"the simulation voltage or distance is not stored in run "
                        f"{' and '.join(missing)}: the levels are shown, not ranked")
-    elif level_a["text"] != level_b["text"]:
+    elif any(not math.isclose(float(level_a[key]), float(level_b[key]),
+                              rel_tol=1e-9, abs_tol=0.0)
+             for key in ("voltage_v", "distance_m")):
         reasons.append(f"taken {level_a['text']} and {level_b['text']}: the levels are "
+                       "shown, not ranked")
+    problem = _level_comparison_problem(a_state, b_state)
+    if problem:
+        reasons.append(problem + ": the levels are shown, not ranked")
+    if mouth_a is None or mouth_b is None:
+        reasons.append("the mouth area is not stored for both runs: the levels are "
                        "shown, not ranked")
     rows = []
     for key, label, unit, digits, direction, evidence in COMPARISON_METRICS:
@@ -451,16 +482,15 @@ def _level_text(state: dict) -> dict:
     """
     runs = state.get("simulation_runs") or []
     analysis = (state.get("validation") or {}).get("excursion") or {}
-    # The same drive the Diary's curve is drawn at, so the table and the chart of one
-    # run cannot name two different drives (round 2).
-    volts = analysis.get("drive_vrms")
-    if volts is None:
-        volts = (runs[0] or {}).get("drive_voltage_v") if runs else None
+    # The comparison uses the stored simulation metric, not the gate-scaled curve.
+    volts = (runs[0] or {}).get("drive_voltage_v") if runs else None
     distance = analysis.get("observation_distance_m")
     level = "the simulation level" if volts is None else f"{float(volts):g} V rms"
     if distance is None:
-        return {"text": f"at {level}, the distance is not stored", "distance_m": None}
-    return {"text": f"at {level}, {float(distance):g} m", "distance_m": float(distance)}
+        return {"text": f"at {level}, the distance is not stored",
+                "distance_m": None, "voltage_v": volts}
+    return {"text": f"at {level}, {float(distance):g} m",
+            "distance_m": float(distance), "voltage_v": volts}
 
 
 def _portable_for_view(portable, state) -> dict:
@@ -474,6 +504,10 @@ def _portable_for_view(portable, state) -> dict:
     from ...manufacturing.portable import report as _report
 
     filled = dict(portable)
+    from .common import manufacturing_geometry_note
+
+    filled["manufacturing_geometry_note"] = manufacturing_geometry_note(
+        state.get("validation"))
     if filled.get("skeleton"):
         # The L pieces are the portable build.  The skeleton horn replaces them on the
         # default view, and the data stays for a reader that asks for it (HORN-222).
@@ -482,8 +516,9 @@ def _portable_for_view(portable, state) -> dict:
             "The portable L pieces are replaced by the skeleton horn: its parts are the "
             "printed throat rings and the plywood tiles, listed by section and ring.")
     rows = portable.get("mouth_options") or []
-    if "mouth_decision" not in filled and rows:
-        filled["mouth_decision"] = _report.mouth_decision_from_rows(rows)
+    if rows:
+        filled["mouth_decision"] = _report.mouth_decision_from_rows(
+            rows, conditions=_level_text(state)["text"])
     if "build" not in filled:
         filled["build"] = _report.build_from_rows(portable,
                                                   state.get("constraints") or {})

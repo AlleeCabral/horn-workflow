@@ -3,8 +3,7 @@
 // Cline documents a plugin's hooks as `beforeRun`, `afterRun`, `beforeModel`,
 // `afterModel`, `beforeTool`, `afterTool` and `onEvent`, defined in the `hooks`
 // object of an AgentPlugin. This adapter translates two of them into one call to
-// `tools/events/agent_guard.py`, which owns and tests every rule; the state of the
-// last commands is kept in `.superpowers/agent_guard.json` (git ignored).
+// `tools/events/agent_guard.py`; its state is kept in `.superpowers/agent_guard.json`.
 //
 // Install by copying this file into `.cline/plugins/` and listing the folder in the
 // session's `pluginPaths` (Cline SDK). The guard never runs a command itself.

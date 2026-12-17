@@ -129,6 +129,8 @@
     var base = benchValues(state.view)[key];
     if (String(value) === String(base)) { delete state.overrides[key]; }
     else { state.overrides[key] = value; }
+    // Invalidate an in-flight answer immediately, not after the debounce delay.
+    state.drawn = state.seq;
     if (state.nodes && state.nodes.rows[key]) { state.nodes.rows[key].show(); }
     schedule();
   }
@@ -196,8 +198,13 @@
       });
     } else {
       var start = currentValue(key);
+      var min = start == null ? spec.min : Math.min(spec.min, start);
+      var max = start == null ? spec.max : Math.max(spec.max, start);
+      // The saved value can fall between slider steps; do not silently snap it.
+      var step = start != null && Math.abs((start - min) / spec.step -
+        Math.round((start - min) / spec.step)) > 1e-8 ? 'any' : spec.step;
       input = el('input', { class: 'bench-input', type: 'range',
-                            min: spec.min, max: spec.max, step: spec.step,
+                            min: min, max: max, step: step,
                             value: (start === null || start === undefined)
                               ? '' : start });
       input.addEventListener('input', function () {
@@ -302,7 +309,7 @@
     var drive = bench.drive || {};
     var driveLine = drive.conditions
       ? el('p', { class: 'note muted', 'data-drive': 'level',
-                  text: 'The level curve is ' + drive.conditions + '.' })
+                  text: 'The saved reference is ' + drive.conditions + '.' })
       : null;
     var tune = el('aside', { class: 'bench-tune', 'aria-label': 'Tune' }, [
       el('div', { class: 'bench-tune-head' }, [
@@ -325,8 +332,8 @@
     // The 1-D preview understates the mouth-size effect: the 3-D record is
     // what the mouth decision rests on (HORN-180).
     main.appendChild(el('p', { class: 'muted bench-mouth-note',
-      text: 'The 1-D preview underestimates how much the mouth size changes the ' +
-            'level. The 3-D run is what the mouth decision rests on.' }));
+      text: 'The 1-D preview is an approximation. A 3-D check is separate; ' +
+            'the JBL mouth example is not a result for this design.' }));
     main.appendChild(row);
     var oneD = el('div', { class: 'bench-one-d' });
     main.appendChild(oneD);
@@ -413,19 +420,34 @@
         text: 'Move a slider to see the preview curve.' }));
       return;
     }
+    function conditions(c) {
+      return (c.drive_vrms == null ? 'voltage unknown' : fmt(c.drive_vrms, 2) + ' V')
+        + ', ' + (c.distance_m == null ? 'distance unknown' : fmt(c.distance_m, 2) + ' m');
+    }
+    var sameGrid = !live || !ghost || (live.f_hz.length === ghost.f_hz.length &&
+      live.f_hz.every(function (f, i) { return f === ghost.f_hz[i]; }));
     var series = [];
-    if (ghost) {
-      series.push({ name: 'ghost: the run as saved', y: ghost.spl_db,
+    if (ghost && sameGrid) {
+      series.push({ name: 'reference (' + conditions(ghost) + ')', y: ghost.spl_db,
                     style: 'ghost', tone: 'ghost' });
     }
     if (live) {
-      series.push({ name: 'this tweak', y: live.spl_db, style: 'solid',
+      series.push({ name: 'variant (' + conditions(live) + ')', y: live.spl_db, style: 'solid',
                     tone: 'model' });
     }
     var measured = (state.view || {}).measurement;
-    if (measured && measured.spl_db && source.f_hz &&
-        measured.spl_db.length === source.f_hz.length) {
-      series.push({ name: 'MEASURED', y: measured.spl_db, style: 'solid',
+    var measuredFits = measured && Array.isArray(measured.f_hz) &&
+      Array.isArray(measured.spl_db) && source.f_hz &&
+      measured.spl_db.length === source.f_hz.length &&
+      measured.f_hz.length === source.f_hz.length &&
+      measured.f_hz.every(function (f, i) { return f === source.f_hz[i]; });
+    if (measuredFits) {
+      series.push({ name: 'MEASURED (' +
+                    (measured.chart_vrms == null ? 'voltage unknown'
+                     : fmt(measured.chart_vrms, 2) + ' V') + ', ' +
+                    (measured.model_distance_m == null ? 'distance unknown'
+                     : fmt(measured.model_distance_m, 2) + ' m') + ')',
+                    y: measured.spl_db, style: 'solid',
                     tone: 'measured' });
     }
     var band = source.band_hz;
@@ -437,8 +459,12 @@
       });
       // The measured series is an overlay on the model curve: the test and the
       // reader both find it on the chart's own box.
-      if (chart && measured && chart.root) {
+      if (chart && measuredFits && chart.root) {
         chart.root.setAttribute('data-measured', 'overlay');
+      }
+      if (!sameGrid) {
+        box.appendChild(el('p', { class: 'note muted',
+          text: 'Reference omitted: its frequency grid differs from the preview.' }));
       }
     }
     // The label and the reason a 3-D check is still needed are the model's
@@ -466,12 +492,25 @@
       return;
     }
     var series = [];
+    var sameGrid = !live || !ghost || (live.f_hz.length === ghost.f_hz.length &&
+      live.f_hz.every(function (f, i) { return f === ghost.f_hz[i]; }));
+    function voltage(c) {
+      return c.drive_vrms == null ? 'voltage unknown' : fmt(c.drive_vrms, 2) + ' V';
+    }
+    if (ghost && live && sameGrid) {
+      series.push({ name: 'reference (' + voltage(ghost) + '): without high-pass',
+                    y: ghost.excursion_peak_mm,
+                    style: 'ghost', tone: 'ghost' });
+    }
     if (source.excursion_peak_hp_mm) {
-      series.push({ name: 'with high-pass', y: source.excursion_peak_hp_mm,
+      series.push({ name: (live ? 'variant' : 'reference') + ' (' + voltage(source) +
+                          '): with high-pass', y: source.excursion_peak_hp_mm,
                     style: 'solid', tone: 'model' });
     }
-    series.push({ name: 'without the high-pass', y: source.excursion_peak_mm,
-                  style: 'ghost', tone: 'ghost' });
+    series.push({ name: (live ? 'variant' : 'reference') + ' (' + voltage(source) +
+                        '): without high-pass',
+                  y: source.excursion_peak_mm, style: live ? 'solid' : 'ghost',
+                  tone: live ? 'model' : 'ghost' });
     var hLines = [];
     if (typeof source.xmax_one_way_peak_mm === 'number') {
       // The limit is drawn and named in the failing colour, the same one the
@@ -486,6 +525,10 @@
         xLabel: 'Frequency (Hz)', yLabel: 'Travel (mm)',
         series: series, hLines: hLines
       });
+    }
+    if (!sameGrid) {
+      box.appendChild(el('p', { class: 'note muted',
+        text: 'Reference omitted: its frequency grid differs from the preview.' }));
     }
   }
 
@@ -700,7 +743,7 @@
         el('span', { class: 'bench-amp-value', 'data-amp': 'highpass',
                      text: part(fc, 'Hz', 0) +
                            (order === null || order === undefined
-                            ? '' : ' · ' + String(order) + 'th order') })]);
+                            ? '' : ' · order ' + String(order)) })]);
       if (recommended.indexOf('simulation.highpass.fc_hz') !== -1) {
         corner.setAttribute('data-recommended', 'highpass');
       }
@@ -757,20 +800,30 @@
     resetBtn.addEventListener('click', function () { reset(); });
     var save = el('button', { class: 'btn btn-primary bench-save', type: 'button',
                               text: 'Save as new run' });
+    var variantName = el('input', { class: 'bench-variant-name',
+                                    type: 'text', maxlength: '100',
+                                    placeholder: 'Variant name (optional)',
+                                    'aria-label': 'Variant name' });
+    var saveStatus = el('span', { class: 'note', role: 'status' });
     if (bench.can_save_variant) {
       save.addEventListener('click', function () {
         var current = state.view;
         if (!current || !current.run) { return; }
+        save.disabled = true;
+        saveStatus.textContent = 'Starting the variant...';
         post('/api/variant', { run_id: current.run.run_id,
-                               overrides: state.overrides })
+                               overrides: state.overrides, name: variantName.value })
           .then(function (out) {
             state.error = null;
             state.result = null;
             paint();
-            window.console.log('[hornflow-bench] variant started: ' +
-                               out.definition);
+            saveStatus.textContent = (out.notice || {}).text || 'Variant started.';
+            if (window.HornflowPoll) { window.HornflowPoll(true); }
           })
-          .catch(function (err) { state.error = err.message; paint(); });
+          .catch(function (err) {
+            save.disabled = false;
+            saveStatus.textContent = 'Could not save variant: ' + err.message;
+          });
       });
     } else {
       save.setAttribute('disabled', 'disabled');
@@ -781,7 +834,7 @@
     // tiles, the level chart, then the cone travel and what this tweak changed.
     // Every number is the model's; this file only places them.
     var dialog = importDialog(view);
-    var actions = [save, resetBtn];
+    var actions = [variantName, save, resetBtn, saveStatus];
     if (dialog) {
       var add = el('button', { class: 'btn btn-secondary', type: 'button',
                                text: 'Add a measurement' });

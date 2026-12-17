@@ -32,6 +32,23 @@ THREE_D_STATE_LABELS = {"BEM_VALIDATED": "validated",
                         "BEM_UNVALIDATED": "not validated"}
 
 
+def three_d_matches_design(validation: dict) -> bool:
+    validation = validation or {}
+    expected = (validation.get("design") or {}).get("geometry_sha256")
+    actual = (validation.get("three_d") or {}).get("geometry_sha256")
+    return bool(expected and actual and expected == actual)
+
+
+def manufacturing_geometry_note(validation: dict) -> str | None:
+    validation = validation or {}
+    ranked = validation.get("fold_id")
+    shown = (validation.get("design") or {}).get("fold_id")
+    if ranked and shown and ranked != shown:
+        return ("The 3-D-print and plywood variants use the ranked fold, which differs "
+                "from the design shown in Viewer. Check their geometry before building.")
+    return None
+
+
 def three_d_check(validation: dict) -> dict:
     """The run's headless 3-D record, in the words the screens print.
 
@@ -39,9 +56,15 @@ def three_d_check(validation: dict) -> dict:
     own skip reason travels beside the state, so "not run yet" can say why.
     """
     record = dict((validation or {}).get("three_d") or {})
-    state = str(record.get("state") or "")
     ran = (str(record.get("status") or "") == "passed"
            or bool(record.get("cases")))
+    if ran and not three_d_matches_design(validation):
+        return {"record": {}, "ran": False, "state": "",
+                "label": "design not verified", "badge": None,
+                "solver": None, "solver_version": None, "status": None,
+                "reason": ("The stored 3-D result cannot be matched to the displayed "
+                           "design; start a new design run and check it again.")}
+    state = str(record.get("state") or "")
     return {
         "record": record,
         "ran": ran,
@@ -81,7 +104,7 @@ CHECK3D_PLANS = {
                     "label": "Run the 3-D check"},
     CHECK3D_MOUTHS: {"kind": CHECK3D_MOUTHS, "case": MOUTH_CASE,
                      "points": MOUTH_POINTS, "mouths": MOUTH_COUNT,
-                     "label": "Compare mouth sizes"},
+                     "label": "Run the JBL mouth example"},
 }
 
 
@@ -270,7 +293,8 @@ def run_label_parts(run_id, state) -> dict:
     1.60 m2" and the page sends the id behind it (T1b, HORN-190).
     """
     s = _as_dict(state)
-    brief = (s.get("project") or {}).get("name") or ""
+    brief = ((s.get("run") or {}).get("variant_name")
+             or (s.get("project") or {}).get("name") or "")
     ref = (s.get("reference_profiles") or [{}])[0] or {}
     mouth = ref.get("mouth_area_m2")
     date = run_date(run_id)

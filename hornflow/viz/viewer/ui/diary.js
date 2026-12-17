@@ -171,10 +171,11 @@
     function nameOf(s, i) { return (i === 0 ? 'A · ' : 'B · ') +
                                     (s.label || s.run_id); }
     function driveOf(s) {
-      if (s.drive_vrms === null || s.drive_vrms === undefined) {
-        return 'the simulation level';
-      }
-      return fmt(s.drive_vrms, 2) + ' V, ' + fmt(s.distance_m, 1) + ' m';
+      var drive = s.drive_vrms == null ? 'simulation voltage not stored'
+        : fmt(s.drive_vrms, 2) + ' V';
+      var distance = s.distance_m == null ? 'distance not stored'
+        : fmt(s.distance_m, 1) + ' m';
+      return drive + ', ' + distance;
     }
     var legend = el('div', { class: 'chart-legend' });
     overlay.series.forEach(function (s, i) {

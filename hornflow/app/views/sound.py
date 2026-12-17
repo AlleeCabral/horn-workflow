@@ -31,15 +31,18 @@ def sound_view(acoustics, ground, field, event, mouth_3d: bool = False,
                "Run the fold stage."),
         region("ground", "Ground against free-standing",
                (ground or {}).get("available") or mouth_3d,
-               ("The three mouths have a 3-D ground record in Build, Mouth size; "
+               ((ground or {}).get("reason") or
+                ("The three mouths have a 3-D ground record in Build, Mouth size; "
                 "this run has no ground case of its own."
                 if mouth_3d else
-                "Not run yet: the 3-D ground comparison is written by the 3-D check."),
+                "Not run yet: the 3-D ground comparison is written by the 3-D check.")),
                "Run the 3-D check."),
         region("field", "The field from above", (field or {}).get("available"),
+               (field or {}).get("reason") or
                "Not run yet: the field map is written by the 3-D check.",
                "Run the 3-D check."),
         region("event", "At the event", (event or {}).get("available"),
+               (event or {}).get("reason") or
                "Not run yet: the event figures read the 3-D field map.",
                "Run the 3-D check."),
     ], "check": dict(check or {})}

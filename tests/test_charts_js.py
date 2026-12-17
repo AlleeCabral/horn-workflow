@@ -71,7 +71,7 @@ def test_the_run_picker_opens_a_run_instead_of_starting_a_new_one():
     start = text.index("function wireRunPicker")
     picker = text[start:start + 900]
 
-    assert "/api/run/select" in picker
+    assert "/api/select" in picker
     assert "'/api/run'" not in picker
 
 

@@ -1,7 +1,7 @@
-# One-off setup for a Cline session (VS Code, WSL)
+# One-off setup for a Cline session
 
-Every step here is done once per machine. This is not a work prompt: the work prompt is
-`HANDOFF.md` at the repository root, and the rules are in `.clinerules/`.
+The project rules are in `.clinerules/`. A local `HANDOFF.md` may capture the
+next step, but is not required for every task.
 
 ## 1. Clone, and turn the hooks on
 
@@ -22,9 +22,8 @@ python3 -m venv .venv
 tools/check.sh
 ```
 
-It must end with `theory: 152/152 checks passed` and `check: green`. The 47 rendered-DOM
-tests need Chrome or Chromium on `PATH`; without it they skip cleanly. `node --check`
-skips the same way when Node is absent.
+The checks report their own results and skips. Browser tests need Chrome or Chromium
+on `PATH`; JavaScript syntax checks need Node.
 
 ## 3. Skills
 
@@ -32,7 +31,8 @@ skips the same way when Node is absent.
 bash tools/setup_cline_superpowers.sh
 ```
 
-This fills `.cline/skills/` (gitignored). Rerun it for newer skills.
+This optional setup fills `.cline/skills/` (gitignored). Use relevant skills as
+needed; the UI skill is also available at `docs/skills/hornflow-ui/SKILL.md`.
 
 ## 4. GitHub
 
@@ -41,8 +41,7 @@ gh auth login           # GitHub.com, HTTPS, "Login with a web browser"
 gh auth setup-git
 ```
 
-Push over SSH: `origin` is `git@github.com:AlleeCabral/horn-workflow.git`. The `gh` token
-has no `workflow` scope, so a push that touches `.github/workflows/` over HTTPS is refused.
+Use a remote and credentials authorized for the repository and changes being pushed.
 
 ## 5. Jira
 
@@ -61,7 +60,15 @@ Cline reaches Jira through the Atlassian Remote MCP server (Cline, MCP Servers, 
 
 The first start opens a browser for the Atlassian login. Needs Node.js.
 
-`tools/task` is the only place a session moves the board: `doctor`, `start`, `ship` and
-`land` call the Jira helper for `show` and `move`, and it reads the token from the Cline
-MCP settings at run time, writes nothing, and never prints it.
+The GitHub workflow updates the board for keyed branches and pull requests.
+`tools/task` does not call Jira, so local work does not require Jira credentials.
+Never put credentials in code or logs.
+
+## 6. Optional queue and guard
+
+`tools/run_queue.sh` runs explicitly queued work and stops on a STOP or BLOCKED
+item, a repeated item, or its run limit. The completion hook reminds Cline about
+an open item but does not prevent reporting a blocker or stopping. The optional
+agent-guard plugin retains the checked `tools/task land` merge path; Git hooks and
+GitHub branch protections remain separate safeguards.
 
