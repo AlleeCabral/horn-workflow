@@ -80,13 +80,35 @@ class FoldCandidate:
         }
 
 
+# Coordinates are hashed at the micrometre: last-bit floating-point differences
+# between two machines build the same design, and a design change is millimetres.
+GEOMETRY_QUANTUM_DECIMALS = 6
+
+
 def geometry_fingerprint(candidate: FoldCandidate) -> str:
-    """Fingerprint the actual centreline and sections, not a short fold name."""
+    """Fingerprint the actual centreline and sections, not a short fold name.
+
+    The floats are rounded to the micrometre before hashing.  Two CI runners
+    build the same fold with last-bit differences (one 32-point stage arrived as
+    20 jobs with one hash and 12 with another, HORN-259), and a provenance hash
+    that changes with the machine cannot say "same design".  Rounding keeps
+    sub-micrometre noise out; a real design change is far above that.
+    """
     import hashlib
     import json
 
-    geometry = {"points": candidate.centreline.points.tolist(),
-                "sections": [section.to_dict() for section in candidate.sections]}
+    def quantised(value):
+        if isinstance(value, float):
+            return round(value, GEOMETRY_QUANTUM_DECIMALS) + 0.0   # -0.0 is 0.0
+        if isinstance(value, dict):
+            return {key: quantised(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [quantised(item) for item in value]
+        return value
+
+    geometry = quantised(
+        {"points": candidate.centreline.points.tolist(),
+         "sections": [section.to_dict() for section in candidate.sections]})
     return hashlib.sha256(json.dumps(geometry, sort_keys=True,
                                      separators=(",", ":"), allow_nan=False)
                           .encode("utf-8")).hexdigest()

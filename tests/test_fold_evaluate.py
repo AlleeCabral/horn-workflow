@@ -135,3 +135,48 @@ def test_a_fold_id_ignores_the_limits_that_made_it():
         {"f_passband_max": 400.0, "wall_mm": 18.0, "min_bend_radius_m": 0.05,
          "area_rms_tol": 0.5})
     assert strict.fold_id == loose.fold_id
+
+
+def _straight_design():
+    """One generated design, the shape the 3-D stage fingerprints."""
+    import copy
+
+    _params, master = _master()
+    return copy.deepcopy(fold.StraightFold().generate(master, LIMITS)[0])
+
+
+def test_the_geometry_fingerprint_ignores_last_bit_noise():
+    """HORN-259: two CI runners built one design with different last bits.
+
+    The 32-point stage came back as 20 jobs with one geometry hash and 12 with
+    another, and the collect refused the 65.388 Hz point.  Rounding to the
+    micrometre before hashing makes that noise the same design; a millimetre
+    change still moves the hash.
+    """
+    import copy
+    import dataclasses
+
+    from hornflow.fold.base import geometry_fingerprint
+
+    candidate = _straight_design()
+    clean = geometry_fingerprint(candidate)
+
+    noisy = copy.deepcopy(candidate)
+    noisy.centreline.points[10][1] += 1e-12
+    noisy.sections[5] = dataclasses.replace(
+        noisy.sections[5], area=noisy.sections[5].area + 1e-12)
+    assert geometry_fingerprint(noisy) == clean
+
+    moved = copy.deepcopy(candidate)
+    moved.centreline.points[10][1] += 1e-3          # one millimetre
+    assert geometry_fingerprint(moved) != clean
+
+
+def test_negative_zero_is_the_same_point_as_zero():
+    from hornflow.fold.base import geometry_fingerprint
+
+    candidate = _straight_design()
+    candidate.centreline.points[0] = [0.0, 0.0, 0.0]
+    positive = geometry_fingerprint(candidate)
+    candidate.centreline.points[0] = [-0.0, 0.0, 0.0]
+    assert geometry_fingerprint(candidate) == positive
