@@ -374,7 +374,8 @@ def _mouth_decision(options, conditions=None) -> dict:
     for index, option in enumerate(options):
         samples = getattr(option, "ground_spl_db", None) or {}
         values = [samples.get(str(int(f)), samples.get(f)) for f in frequencies]
-        if not all(value is not None and np.isfinite(value) for value in values):
+        if not all(isinstance(value, (int, float)) and not isinstance(value, bool)
+                   and np.isfinite(value) for value in values):
             continue
         series.append({"name": "%.2f m2, 1-D" % option.area_m2,
                        "style": "solid", "tone": SERIES_TONES[index % len(SERIES_TONES)],

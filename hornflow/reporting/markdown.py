@@ -6,7 +6,8 @@ from pathlib import Path
 
 from ..architecture.registry import TIE_TOLERANCE_POINTS as _TIE_TOLERANCE_POINTS
 from ..architecture.registry import decisive_winner as _decisive_winner
-from ..domain.evidence import (EvidenceLabel, short_label, weakest)
+from ..domain.evidence import (EvidenceLabel, manufacturing_geometry_note,
+                               short_label, three_d_matches_design, weakest)
 from . import limit_impact
 
 EV = "evidence"
@@ -303,7 +304,6 @@ def render_uncertainties(validation) -> str:
     v = validation if isinstance(validation, dict) else {}
     three = v.get("three_d") or {}
     L = ["## 19. Uncertainties", ""]
-    from ..app.views.common import three_d_matches_design
 
     if (three.get("status") == "passed" or three.get("cases")) and not three_d_matches_design(v):
         L += ["* 3-D check: **design not verified**; this older result cannot be "
@@ -448,8 +448,6 @@ def _radiation_lines(ctx: dict) -> list:
     lines = [("* Stage 1 radiation condition: ground placement approximated as half "
               "space (piston in an infinite baffle, pressure doubled).") if half else
              "* Stage 1 radiation condition: free space (no ground, 4 pi)."]
-    from ..app.views.common import three_d_matches_design
-
     validation = ctx.get("validation") or {}
     three_d = validation.get("three_d") or {}
     comparison = three_d.get("comparison") or {}
@@ -509,8 +507,6 @@ def _render_tail(ctx: dict) -> str:
         L += ["", "* " + "; ".join(notes) + "."]
     L += ["", "_d = relaxed - base. Do not relax a limit unless the benefit is "
           "meaningful._", ""]
-
-    from ..app.views.common import manufacturing_geometry_note
 
     geometry_note = manufacturing_geometry_note(ctx.get("validation"))
     L += ["## 14. 3D-print variant", ""]

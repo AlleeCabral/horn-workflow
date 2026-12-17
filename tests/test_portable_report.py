@@ -210,6 +210,18 @@ def test_mouth_decision_does_not_use_historical_curves_as_current():
     assert "not a result for this design" in decision["note"]
 
 
+def test_mouth_chart_drops_a_sample_that_is_not_a_number():
+    """A stored sample that is not a number omits its curve, never breaks the tab."""
+    rows = [{"area_m2": 1.6, "width_m": 1.6, "height_m": 1.0, "flare_fc_hz": 62.0,
+             "ground_mean_db_60_200": 100.0, "ground_ripple_db_60_200": 3.0,
+             "ground_spl_db": {"60": "not a number", "65": 100.0, "80": 100.0,
+                               "100": 100.0, "150": 100.0}}]
+
+    decision = report.mouth_decision_from_rows(rows)
+
+    assert decision["chart"] is None
+
+
 def test_build_warns_if_ranked_manufacturing_fold_differs_from_viewer():
     state = json.loads(FIXTURE.read_text(encoding="utf-8"))
     state["portable"] = report.portable_block(PARAMS, MASTER)

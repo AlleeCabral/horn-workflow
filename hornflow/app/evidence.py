@@ -12,10 +12,9 @@ oracle passes on a commit behind this checkout, "3-D BEM, not validated" until t
 
 from __future__ import annotations
 
-from ..domain.evidence import EvidenceLabel
+from ..domain.evidence import EvidenceLabel, three_d_matches_design
 from ..physics import oracles
 from ..physics.field_map import LEGEND_STOPS
-from .views.common import three_d_matches_design
 
 
 UNVERIFIED = ("The stored 3-D result cannot be matched to the displayed design; "

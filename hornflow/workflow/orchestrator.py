@@ -229,7 +229,13 @@ class Pipeline:
             "code_version": code_version(),
         }
         reference = config.driver_reference(source)
-        if reference is not None:
+        if reference is None:
+            # An inline driver is part of the definition, so the definition's own
+            # hash is its fingerprint.  The 3-D stage records `driver_sha256` on
+            # both sides and refuses an empty one, which would bar every run whose
+            # driver sits inline (params/horn_80_250Hz.yaml).
+            inputs["driver_sha256"] = inputs["definition_sha256"]
+        else:
             written = Path(reference)
             if written.is_absolute():
                 written = Path(written.name)

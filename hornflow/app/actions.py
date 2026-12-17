@@ -21,6 +21,7 @@ import json
 import shutil
 import subprocess
 import threading
+from math import isclose, isfinite
 from pathlib import Path
 
 from ..io.state_store import load_state_file, run_input_path, update_state
@@ -1220,7 +1221,6 @@ class AppActions:
                     "distance_m": analysis.get("observation_distance_m")}
         for key, value in expected.items():
             try:
-                from math import isclose, isfinite
                 recorded = float(three_d[key])
                 actual = float(value)
                 matches = (isfinite(recorded) and isfinite(actual)
