@@ -271,3 +271,46 @@ def test_the_sound_tokens_are_the_mockups_own_hex_values():
     assert tokens["polar-1"].upper() == "#4FC3E8"
     assert tokens["polar-4"].upper() == "#F2A33A"
 
+
+
+def test_the_3d_check_card_prints_the_solver_progress():
+    """HORN-258: a dispatched run shows how many band points it has solved.
+
+    The card used to print only "Run 12345: in_progress", which cannot tell a run
+    that is 2 points in from one that is 30 points in.  The host answers both
+    calls with the run's own progress sentence and the card prints it.
+    """
+    _skip_without_browser()
+    from dom_support import clicks
+
+    script = """
+(function () {
+  window.confirm = function () { return true; };
+  window.fetch = function (url, opts) {
+    if (String(url).indexOf('/api/check3d') !== 0) {
+      return Promise.resolve({ ok: false, status: 404, json: function () {
+        return Promise.resolve({}); } });
+    }
+    var body = (opts && opts.method === 'POST')
+      ? { started: true, state: 'in_progress',
+          run: { databaseId: 12345, url: 'https://github.com/o/r/actions/runs/12345' },
+          message: 'the 3-D check is running in CI.' }
+      : { stage: { state: 'in_progress',
+                   run: { databaseId: 12345, url: 'https://github.com/o/r/actions/runs/12345' },
+                   message: 'run 12345: 12 of 32 points solved, 8 solving now.' } };
+    return Promise.resolve({ ok: true, status: 200, json: function () {
+      return Promise.resolve(body); } });
+  };
+}());
+"""
+    view = _view()
+    view["host"] = "local"                    # the check card is a live-app card
+    ref = _render_with(view, script)
+    values, errors = clicks(
+        ref, "sound",
+        steps=[('[data-check3d-kind="stage"] button',
+                "document.querySelector('[data-check3d=\"state\"]').textContent",
+                "document.body.textContent.includes('12 of 32') ")])
+
+    assert errors == []
+    assert "12 of 32 points solved, 8 solving now." in values[0]

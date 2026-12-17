@@ -135,6 +135,7 @@ def test_the_two_band_solves_carry_every_point(monkeypatch):
     orch.master = master
     orch.design_fold = candidate
     orch.state = SimpleNamespace(simulation_runs=[])
+    orch.progress = (lambda message: None)
     cases, skipped, plan = orch._solve_three_d(registry, plan)
     assert skipped is None and set(cases) == {"ground", "free"}
     assert len(calls) == 2
@@ -197,9 +198,68 @@ def test_a_split_stage_fingerprints_the_mesh_at_the_band_max(monkeypatch):
     orch.master = master
     orch.design_fold = candidate
     orch.state = SimpleNamespace(simulation_runs=[])
+    orch.progress = (lambda message: None)
     orch.limits = {"three_d_fingerprint_hz": 200.0}
 
     cases, skipped, _plan = orch._solve_three_d(registry, plan)
 
     assert skipped is None and set(cases) == {"ground", "free"}
     assert seen == [200.0, 200.0]
+
+
+def test_the_3d_solve_passes_its_progress_callback_to_the_solver(monkeypatch):
+    """HORN-258: the solver reports every solved frequency on the pipeline's own channel."""
+    params, master, candidate = _candidate()
+    plan = field_map.stage_points(params, candidate)
+    seen = []
+    notes = []
+
+    def fake(params, *, master=None, candidate=None, frequencies=None, ground=False,
+             observation_points=None, body=None, progress=None, **_kw):
+        if frequencies is None:
+            frequencies = field_map.band_frequencies(params, 24)
+        seen.append(progress)
+        if progress is not None:
+            progress("solved one")
+        return _Run(frequencies, len(observation_points)), None
+
+    monkeypatch.setattr(registry, "solve", fake)
+    orch = object.__new__(Pipeline)
+    orch.params = params
+    orch.master = master
+    orch.design_fold = candidate
+    orch.state = SimpleNamespace(simulation_runs=[])
+    orch.progress = notes.append
+
+    orch._solve_three_d(registry, plan)
+
+    assert seen == [notes.append, notes.append]
+    assert notes == ["solved one", "solved one"]
+
+
+def test_the_solver_reports_each_solved_frequency(monkeypatch):
+    """HORN-258: a band solve says how far it is, one line per solved frequency.
+
+    The adapter's exterior solve is stubbed, so this is the reporting contract
+    only: the callback the stage passes in gets one message per solved point.
+    """
+    if not registry.bempp_installed():
+        pytest.skip("bempp-cl is not installed")
+    from hornflow.physics.solvers import bempp as adapter
+
+    params = config.load(EXAMPLE)
+    _, master = build_master(params, "folded_horn")
+    candidate = fold.StraightFold().generate(master, {"wall_mm": 18.0})[0]
+
+    def fake(solved, *, frequency, c, rho, points):
+        return 1.0 + 0j, np.zeros(len(points), dtype=complex)
+
+    monkeypatch.setattr(adapter, "exterior_response", fake)
+    notes = []
+
+    adapter.BemppSolver(params).solve(
+        master=master, candidate=candidate, frequencies=[60.0, 80.0],
+        progress=notes.append)
+
+    assert notes == ["3-D free-standing case: 1 of 2 frequencies solved (60 Hz)",
+                     "3-D free-standing case: 2 of 2 frequencies solved (80 Hz)"]

@@ -54,6 +54,37 @@ def test_bempp_is_the_optional_extra_of_this_phase():
 def test_the_readme_has_the_three_line_docker_path():
     text = README.read_text(encoding="utf-8")
     assert "docker compose build" in text
-    assert "docker compose run --rm app" in text
+    assert "docker compose up -d app" in text
     assert "docker compose run --rm check" in text
     assert "127.0.0.1" in text
+
+
+def test_the_container_app_can_reach_its_own_3d_check():
+    """HORN-258: published port, bind address, trusted bridge, state and login.
+
+    The app answers only its own host, so in a container it must bind 0.0.0.0 for
+    the publish to reach it; Docker delivers the request from the bridge, which is
+    the one trusted peer; the runs, the brief and the login outlive the container.
+    """
+    data = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    app = data["services"]["app"]
+    command = app["command"]
+
+    assert command[:3] == ["/app/.venv/bin/python3", "-m", "hornflow.app"]
+    assert command[command.index("--host") + 1] == "0.0.0.0"
+    assert command[command.index("--trusted-peer") + 1] == "172.16.0.0/12"
+    assert app["ports"] == ["127.0.0.1:8765:8765"]
+    assert "./runs:/app/runs" in app["volumes"]
+    assert "./.hornflow:/app/.hornflow" in app["volumes"]
+    assert any(v.endswith(":/tmp/gh:ro") for v in app["volumes"])
+    assert app["environment"]["GH_CONFIG_DIR"] == "/tmp/gh"
+    assert app["user"] == "${UID:-1000}:${GID:-1000}"
+
+
+def test_the_image_carries_the_github_cli_and_leaves_the_brief_out():
+    text = DOCKERFILE.read_text(encoding="utf-8")
+    assert "ARG GH_VERSION=" in text
+    assert "cli/cli/releases/download/v${GH_VERSION}" in text
+    assert "install -m 0755" in text
+    ignored = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    assert ".hornflow" in ignored, "the owner's brief must not be baked into the image"

@@ -17,6 +17,7 @@ It binds ``127.0.0.1`` by default: this is a local design tool, not a service.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import mimetypes
 import sys
@@ -48,6 +49,27 @@ def _split_host(value: str) -> tuple[str, str]:
         return name, (rest[1:] if rest.startswith(":") else "")
     name, sep, port = value.partition(":")
     return name, (port if sep else "")
+
+
+def parse_trusted_peers(values) -> tuple:
+    """Peer networks allowed to act as this machine, as ``ip_network`` objects.
+
+    Empty by default: without the option the host trusts loopback only.  A
+    container needs its bridge gateway, because Docker's published port makes
+    the host's request arrive from the bridge, not from 127.0.0.1.
+    """
+    nets = []
+    for item in values or ():
+        for part in str(item or "").replace(" ", ",").split(","):
+            text = part.strip()
+            if not text:
+                continue
+            try:
+                nets.append(ipaddress.ip_network(text, strict=False))
+            except ValueError:
+                raise ValueError(f"{text!r} is not an IP address or a network "
+                                 "(for example 172.16.0.0/12)") from None
+    return tuple(nets)
 
 
 def _first(query: dict, key: str) -> str | None:
@@ -188,9 +210,23 @@ class _Handler(BaseHTTPRequestHandler):
                         "failing, restart the app and open this design once more.")}}, 500)
 
     def _is_loopback(self) -> bool:
-        """True when this request came from the machine serving the page."""
+        """True when this request came from this machine or a trusted peer.
+
+        A container's app sees the Docker bridge gateway as the peer instead of
+        127.0.0.1; ``--trusted-peer`` names that network explicitly, and the
+        list is empty unless the owner asked for it.
+        """
         peer = getattr(self, "client_address", None) or ("", 0)
-        return str(peer[0] or "").split("%")[0] in ("127.0.0.1", "::1")
+        raw = str(peer[0] or "").split("%")[0]
+        try:
+            address = ipaddress.ip_address(raw)
+        except ValueError:
+            return False
+        if address.is_loopback:
+            return True
+        server = getattr(self, "server", None)
+        return any(address in network
+                   for network in getattr(server, "trusted_peers", ()))
 
     def _handle_get(self, path: str, query: dict | None = None):
         query = query or {}
@@ -394,21 +430,27 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def create_server(actions: AppActions, *, host: str = "127.0.0.1", port: int = 0):
+def create_server(actions: AppActions, *, host: str = "127.0.0.1", port: int = 0,
+                  trusted_peers=()):
     """Build (but do not start) the server.  ``port=0`` picks a free port."""
     handler = type("HornFlowHandler", (_Handler,), {"actions": actions})
     httpd = ThreadingHTTPServer((host, int(port)), handler)
     httpd.daemon_threads = True
     httpd.bind_host = host          # the guard trusts loopback plus this name
+    httpd.trusted_peers = tuple(trusted_peers)
     return httpd
 
 
 def serve(actions: AppActions, *, host: str = "127.0.0.1", port: int = 8765,
-          open_browser: bool = False, printer=print) -> int:
-    httpd = create_server(actions, host=host, port=port)
+          open_browser: bool = False, printer=print, trusted_peers=()) -> int:
+    httpd = create_server(actions, host=host, port=port,
+                          trusted_peers=trusted_peers)
     bound_host, bound_port = httpd.server_address[:2]
     url = f"http://{bound_host}:{bound_port}/viewer/viewer.html"
     printer(f"serving {bound_host}:{bound_port}")
+    if trusted_peers:
+        printer("trusted: " + ", ".join(str(net) for net in trusted_peers)
+                + " (the 3-D check may start from there)")
     if actions.run_dir:
         printer(f"run:     {actions.run_dir}")
     printer(f"open:    {url}")

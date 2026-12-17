@@ -221,8 +221,8 @@
       el('div', { class: 'card-head' }, [
         el('h2', { class: 'card-title', text: 'The 3-D check' })])
     ]);
-    var out = el('p', { class: 'note muted', 'data-check3d': 'state',
-                        text: 'Nothing started here yet.' });
+    var out = el('div', { class: 'note muted', 'data-check3d': 'state',
+                          text: 'Nothing started here yet.' });
 
     function show(entry) {
       var run = (entry || {}).run || null;
@@ -231,6 +231,12 @@
         out.appendChild(document.createTextNode(
           'Run ' + run.databaseId + ': ' + ((entry || {}).state || run.status) + ' '));
         out.appendChild(el('a', { href: run.url, text: 'open the run' }));
+        if ((entry || {}).message) {
+          // the solver's own progress: points solved, the phase it is in
+          out.appendChild(el('div', { class: 'note muted',
+                                      'data-check3d-progress': 'true',
+                                      text: entry.message }));
+        }
         return;
       }
       out.textContent = (entry || {}).message || '';

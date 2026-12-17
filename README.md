@@ -63,13 +63,18 @@ bare form (`hornflow.cli params/...`) and the `--emit-ui` flag still work.  The
 ```bash
 docker compose pull            # the published image, for colleagues
 docker compose build
-docker compose run --rm app          # opens http://127.0.0.1:8765
+docker compose up -d app             # the app, http://127.0.0.1:8765
 docker compose run --rm check        # the full check, in the same image
 ```
 
 The image is `python:3.12-slim` with Chromium (for the rendered-DOM tests) and
 `requirements-optional.txt`, so the headless BEM tests run instead of skipping.
-The app service publishes port 8765 on `127.0.0.1` only.
+The app service publishes port 8765 on `127.0.0.1` only.  Inside the container the
+app binds `0.0.0.0` (the publish needs it) and trusts the Docker bridge as a peer
+(`--trusted-peer 172.16.0.0/12`), so the 3-D check button can start a CI run
+through your own `gh` login; `~/.config/gh` is mounted read only and the image
+carries the GitHub CLI.  Runs and the brief live in `./runs` and `./.hornflow`,
+written as your own user.
 
 Where to read next:
 

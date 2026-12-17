@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -139,6 +140,74 @@ def _recent_check3d():
     rows = _gh_json("run", "list", "--workflow", CHECK3D_WORKFLOW, "--limit", "1",
                     "--json", "databaseId,status,conclusion,url")
     return rows[0] if rows else None
+
+
+# The split stage's matrix jobs; `gh run view --json jobs` names them
+# `solve (60.0)`, one per band point, beside one `plan` and one `collect` job.
+_SOLVE_JOB = re.compile(r"^solve\s*(\(|$)")
+
+
+def _check3d_progress(pending: dict, run: dict) -> dict:
+    """How far a dispatched run is, counted from its own jobs (gh run view).
+
+    One stage run solves 32 band points as a matrix; "in_progress" says nothing
+    about whether it is 2 points in or 30, so the card counts the solved points
+    and names the phase the run is in.
+    """
+    jobs = [job for job in (run.get("jobs") or []) if isinstance(job, dict)]
+    points = [job for job in jobs
+              if _SOLVE_JOB.match(str(job.get("name") or "").strip())]
+    planned = int(pending.get("points") or 0)
+    total = max(planned, len(points)) if points else planned
+
+    def state(job):
+        return str(job.get("status") or "")
+
+    def conclusion(job):
+        return str(job.get("conclusion") or "")
+
+    solved = sum(1 for job in points
+                 if state(job) == "completed" and conclusion(job) == "success")
+    failed = sum(1 for job in points
+                 if state(job) == "completed"
+                 and conclusion(job) not in ("success", "skipped", ""))
+    running = sum(1 for job in points if state(job) == "in_progress")
+    named = {str(job.get("name") or ""): job for job in jobs}
+    plan, collect = named.get("plan"), named.get("collect")
+    if str(run.get("status") or "") == "queued" or not jobs:
+        phase = "queued"
+    elif plan is not None and state(plan) != "completed":
+        phase = "planning"
+    elif ((collect is not None and state(collect) in ("in_progress", "completed"))
+          or (points and solved + failed >= len(points))):
+        phase = "collecting"
+    else:
+        phase = "solving"
+    return {"phase": phase, "points_total": total, "points_solved": solved,
+            "points_running": running, "points_failed": failed,
+            "points_waiting": max(0, total - solved - failed - running)}
+
+
+def _check3d_progress_text(run_id, progress: dict) -> str:
+    """One sentence a person reads at a glance while the solve is running."""
+    phase = progress.get("phase")
+    total = int(progress.get("points_total") or 0)
+    solved = int(progress.get("points_solved") or 0)
+    running = int(progress.get("points_running") or 0)
+    failed = int(progress.get("points_failed") or 0)
+    if phase == "queued":
+        return f"run {run_id} is queued; it has not started yet."
+    if phase == "planning":
+        return f"run {run_id}: planning the {total} band points."
+    if phase == "collecting":
+        return (f"run {run_id}: {solved} of {total} points solved; the result "
+                "is being collected.")
+    text = f"run {run_id}: {solved} of {total} points solved"
+    if running:
+        text += f", {running} solving now"
+    if failed:
+        text += f", {failed} failed"
+    return text + "."
 
 
 def check3d_state(kind: str = CHECK3D_MOUTHS) -> dict:
@@ -1067,15 +1136,16 @@ class AppActions:
                     "message": error or "", "last": self._check3d_last(kind)}
         run_id = pending.get("run_id")
         run = _gh_json("run", "view", str(run_id), "--json",
-                       "databaseId,status,conclusion,url")
+                       "databaseId,status,conclusion,url,jobs")
         if run is None:
             return {**out, "state": "unknown",
                     "message": f"gh could not read run {run_id}."}
         out["run"] = run
         status = str(run.get("status") or "")
         if status != "completed":
-            return {**out, "state": status or "queued",
-                    "message": f"run {run_id} is {status or 'queued'}."}
+            progress = _check3d_progress(pending, run)
+            return {**out, "state": status or "queued", "progress": progress,
+                    "message": _check3d_progress_text(run_id, progress)}
         conclusion = str(run.get("conclusion") or "no conclusion")
         if conclusion != "success":
             self._check3d_failed(kind, run, f"the CI run ended {conclusion}")
