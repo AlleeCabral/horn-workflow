@@ -398,12 +398,99 @@ def test_an_unknown_kind_is_refused_before_anything_runs(tmp_path, monkeypatch):
     assert (tmp_path / "calls.txt").read_text(encoding="utf-8") == ""
 
 
-def test_the_check_starts_only_from_this_machine():
+def test_the_check_starts_only_from_this_machine_or_a_trusted_peer():
+    """HORN-258: a container's request arrives from the bridge, not 127.0.0.1.
+
+    The trusted network is named explicitly (`--trusted-peer`); without it a
+    remote peer is still refused, so the default stays this machine only.
+    """
+    from types import SimpleNamespace
+
+    from hornflow.app.server import parse_trusted_peers
+
     class Local:
         client_address = ("127.0.0.1", 50000)
 
     class Remote:
         client_address = ("10.0.0.5", 50000)
 
+    class Bridge:
+        client_address = ("172.20.0.1", 50000)
+        server = SimpleNamespace(trusted_peers=parse_trusted_peers(["172.16.0.0/12"]))
+
+    class BridgeUntrusted:
+        client_address = ("172.20.0.1", 50000)
+        server = SimpleNamespace(trusted_peers=())
+
     assert _Handler._is_loopback(Local()) is True
     assert _Handler._is_loopback(Remote()) is False
+    assert _Handler._is_loopback(Bridge()) is True
+    assert _Handler._is_loopback(BridgeUntrusted()) is False
+    assert _Handler._is_loopback(SimpleNamespace(
+        client_address=("10.0.0.5", 1),
+        server=SimpleNamespace(trusted_peers=parse_trusted_peers(["172.16.0.0/12"]))
+    )) is False
+
+
+def test_a_bad_trusted_peer_is_refused():
+    from hornflow.app.server import parse_trusted_peers
+
+    assert parse_trusted_peers(["172.16.0.0/12"])[0].num_addresses == 2 ** 20
+    with pytest.raises(ValueError, match="not an IP address or a network"):
+        parse_trusted_peers(["not-an-address"])
+
+
+def test_a_running_stage_reports_how_many_points_are_solved(tmp_path, monkeypatch,
+                                                            pipeline_run):
+    """HORN-258: "in_progress" said nothing; the card counts the band points."""
+    run = _copy_run(tmp_path, pipeline_run, monkeypatch)
+    jobs = [{"name": "plan", "status": "completed", "conclusion": "success"},
+            {"name": "collect", "status": "queued", "conclusion": None}]
+    for index in range(1, 33):
+        if index <= 12:
+            jobs.append({"name": f"solve ({index})", "status": "completed",
+                         "conclusion": "success"})
+        elif index <= 20:
+            jobs.append({"name": f"solve ({index})", "status": "in_progress",
+                         "conclusion": None})
+        else:
+            jobs.append({"name": f"solve ({index})", "status": "queued",
+                         "conclusion": None})
+    view = dict(RUN, status="in_progress", jobs=jobs)
+    actions = _run_actions(tmp_path, monkeypatch, run, view=view)
+    _stage_dispatch(actions)
+
+    out = actions.check3d_state()["stage"]
+
+    assert out["state"] == "in_progress"
+    assert out["progress"] == {"phase": "solving", "points_total": 32,
+                               "points_solved": 12, "points_running": 8,
+                               "points_failed": 0, "points_waiting": 12}
+    assert out["message"] == "run 12345: 12 of 32 points solved, 8 solving now."
+    calls = (tmp_path / "calls.txt").read_text(encoding="utf-8")
+    assert "run view 12345 --json databaseId,status,conclusion,url,jobs" in calls
+
+
+def test_the_progress_text_names_each_phase():
+    jobs = ([{"name": "plan", "status": "completed", "conclusion": "success"},
+             {"name": "collect", "status": "in_progress", "conclusion": None}]
+            + [{"name": f"solve ({i})", "status": "completed", "conclusion": "success"}
+               for i in range(1, 33)])
+    collecting = A._check3d_progress({"points": 32},
+                                     {"status": "in_progress", "jobs": jobs})
+    assert collecting["phase"] == "collecting"
+    assert collecting["points_solved"] == 32
+    assert A._check3d_progress_text(12345, collecting) == (
+        "run 12345: 32 of 32 points solved; the result is being collected.")
+
+    queued = A._check3d_progress({"points": 32}, {"status": "queued"})
+    assert queued["phase"] == "queued"
+    assert A._check3d_progress_text(12345, queued) == (
+        "run 12345 is queued; it has not started yet.")
+
+    planning = A._check3d_progress(
+        {"points": 32}, {"status": "in_progress",
+                         "jobs": [{"name": "plan", "status": "in_progress"}]})
+    assert planning["phase"] == "planning"
+    assert A._check3d_progress_text(12345, planning) == (
+        "run 12345: planning the 32 band points.")

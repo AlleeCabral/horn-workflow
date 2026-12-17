@@ -610,6 +610,9 @@ class Pipeline:
             # A split stage solves one frequency per job; every job fingerprints the
             # mesh at the band's maximum, not at its own point (HORN-254).
             extra["fingerprint_frequency"] = float(fingerprint_hz)
+        # One line per solved frequency: a 24-point band is most of an hour's wait
+        # and the stage list alone says nothing about how far it is (HORN-258).
+        extra["progress"] = self.progress
         for ground in (False, True):
             run, skip = registry.solve(self.params, master=self.master,
                                        candidate=self.design_fold, ground=ground,

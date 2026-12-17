@@ -5,6 +5,7 @@
 .cline
 .superpowers
 runs
+.hornflow
 __pycache__
 *.pyc
 HANDOFF.md

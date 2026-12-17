@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from .actions import AppActions
-from .server import LOOPBACK_HOSTS, serve
+from .server import LOOPBACK_HOSTS, parse_trusted_peers, serve
 
 
 def main(argv=None) -> int:
@@ -30,6 +30,10 @@ def main(argv=None) -> int:
     p.add_argument("--author", default=None, help="recorded on the frozen brief")
     p.add_argument("--host", default="127.0.0.1",
                    help="bind address (default: 127.0.0.1, local only)")
+    p.add_argument("--trusted-peer", action="append", default=None, metavar="CIDR",
+                   help="a peer network allowed to start the 3-D check, as an "
+                        "address or CIDR (repeatable; default: loopback only). "
+                        "A container needs its bridge, e.g. 172.16.0.0/12")
     p.add_argument("--port", type=int, default=8765, help="port (0 picks a free one)")
     p.add_argument("--open", action="store_true", help="open a browser window")
     args = p.parse_args(argv)
@@ -44,6 +48,15 @@ def main(argv=None) -> int:
               "wildcard bind reaches loopback clients only; bind the exact address "
               "you will browse to.", file=sys.stderr)
     try:
+        trusted_peers = parse_trusted_peers(args.trusted_peer)
+    except ValueError as exc:
+        p.error(f"--trusted-peer: {exc}")
+    if trusted_peers:
+        print("hornflow.app: warning: --trusted-peer lets those addresses start "
+              "the 3-D check as if they were this machine ("
+              + ", ".join(str(net) for net in trusted_peers) + ")",
+              file=sys.stderr)
+    try:
         actions = AppActions(root, run_root=args.run_root,
                              base_definition=args.base,
                              definitions_dir=args.definitions_dir,
@@ -52,7 +65,7 @@ def main(argv=None) -> int:
         print(f"hornflow.app: {exc}", file=sys.stderr)
         return 2
     return serve(actions, host=args.host, port=args.port,
-                 open_browser=args.open)
+                 open_browser=args.open, trusted_peers=trusted_peers)
 
 
 if __name__ == "__main__":

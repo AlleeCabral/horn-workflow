@@ -1,13 +1,40 @@
 # Two services, one image: the app for the owner, and the checks for a colleague.
-# The app binds 127.0.0.1 only (D11): nothing on the network can reach it.
+# The app is published on the host's loopback only (D11): nothing on the network
+# can reach it.
 services:
   app:
     build: .
     image: hornflow:local
+    # The app answers only its own host, so it has to listen on 0.0.0.0 inside the
+    # container for the published port to reach it; the publish stays on 127.0.0.1.
+    # Docker delivers the host's request from the bridge gateway, not from
+    # 127.0.0.1, so that network is the one trusted peer: without it the 3-D check
+    # button can never start a run (HORN-258).
+    command:
+      - /app/.venv/bin/python3
+      - -m
+      - hornflow.app
+      - --run-root
+      - runs
+      - --port
+      - "8765"
+      - --host
+      - 0.0.0.0
+      - --trusted-peer
+      - 172.16.0.0/12
     ports:
       - "127.0.0.1:8765:8765"
+    # The app writes runs and briefs, and as the host user they stay the host
+    # user's files rather than root's (HORN-258).
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      HOME: /tmp
+      GH_CONFIG_DIR: /tmp/gh
     volumes:
       - ./runs:/app/runs
+      - ./.hornflow:/app/.hornflow
+      # The owner's own gh login, read only: never copied into the image or a log.
+      - ${HOME}/.config/gh:/tmp/gh:ro
 
   check:
     build: .

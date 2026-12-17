@@ -453,7 +453,8 @@ class BemppSolver:
     def solve(self, *, master, candidate, frequencies=None, ground: bool = False,
               formulation: str = "exterior-open", observation_points=None,
               acoustic_wall_mm: float = 80.0, body=None,
-              fingerprint_frequency: float = None, **_kw) -> SimulationRun:
+              fingerprint_frequency: float = None, progress=None,
+              **_kw) -> SimulationRun:
         from ...domain import orientation
         from ...manufacturing.meshbuild import exterior_body_mesh
         from ... import mesh, response, theory
@@ -493,10 +494,14 @@ class BemppSolver:
         points = mic if observed is None else np.vstack([mic, observed])
         zt = np.empty(len(f), dtype=complex)
         probe = np.empty((len(f), len(points)), dtype=complex)
+        placement = "ground" if ground else "free-standing"
         for i, fi in enumerate(f):
             # one solve per frequency answers the throat and the whole field
             zt[i], probe[i] = exterior_response(
                 solved, frequency=float(fi), c=sim.c, rho=sim.rho, points=points)
+            if progress is not None:
+                progress(f"3-D {placement} case: {i + 1} of {len(f)} frequencies "
+                         f"solved ({float(fi):g} Hz)")
         # the driver network loaded by the 3-D throat impedance: the network has
         # its own 400-point grid, so the 24 measured impedances are interpolated
         # onto it and the outputs read back on the measured frequencies
