@@ -270,3 +270,14 @@ The ground 3-D versus 1-D offset remains `not decided`: no new acceptance tolera
 or product performance requirement was set. ADR-0020 records the reason and the
 proposed measurement-based calibration needed before choosing one. Existing
 independent oracle and import tolerances are unchanged.
+
+## 2026-12-17: the geometry fingerprint is rounded to the micrometre (HORN-259)
+
+The CI 3-D stage refused its own points: the 32 solve jobs produced two
+`geometry_sha256` values for one design on one commit (20 jobs one hash, 12
+another), because the fingerprint hashed full-precision floats and two runners
+differ in the last bits. `geometry_fingerprint` now rounds coordinates to the
+micrometre before hashing, so the same design keeps one hash on every machine.
+
+A run made before this change stores the unrounded fingerprint, so a CI 3-D
+result from now on will not merge into it: start a new run and check it again.
