@@ -1,0 +1,289 @@
+diff --git a/docs/adr.md b/docs/adr.md
+index b1691fc..850f954 100644
+--- a/docs/adr.md
++++ b/docs/adr.md
+@@ -1347,3 +1347,11 @@ but no pass or fail is implied for the offset. Older results without matching
+ geometry provenance are withheld until rerun. The 3-D stage's oracle badge remains
+ distinct from physical validation, and manual visual/keyboard review and required
+ pull-request CI and review remain separate checks.
++
++**Guidance and guard.** The Cline guard keeps the raw `gh pr merge`, `git worktree`
++and `jira.py` blocks and judges each command of a chain on its own, so
++`tools/task doctor && gh pr merge` is blocked. Rules tied to one terminal setup
++(foreground full-suite and repeated-poll blocks, the context-budget preflight rule)
++were removed deliberately: they assumed a 30-second terminal and are not safety
++properties. The UI skill keeps the fixed colour meanings and the no-badge-on-empty
++rule. The geometry fingerprint rounds to a nanometre so it matches across machines.
+diff --git a/docs/skills/hornflow-ui/SKILL.md b/docs/skills/hornflow-ui/SKILL.md
+index fbd6fb8..82fdc5d 100644
+--- a/docs/skills/hornflow-ui/SKILL.md
++++ b/docs/skills/hornflow-ui/SKILL.md
+@@ -20,7 +20,15 @@ meaningful design trade-offs in the pull request.
+   series, clear limits and a text alternative. Choose scales that do not exaggerate
+   small differences.
+ - Use the existing design tokens and visual conventions; don't rely on colour
+-  alone to communicate meaning.
++  alone to communicate meaning. Colour meanings are fixed: accent (amber) is
++  action or selection, model (cyan) is a 1-D result, amber outline is 3-D BEM,
++  ok (green) is measured or passing, bad (red) is failing or over a limit, ghost
++  (grey) is a previous or saved run. Never reuse one for decoration, and name a
++  tone only if a token exists for it (an unknown tone silently falls back to the
++  model colour). Two series on one chart differ in colour and in line style.
++- A value that does not exist shows "Not run yet" or "n/a" with no evidence
++  badge. A measured curve drawn at other conditions than it was taken at is
++  labelled with both.
+ 
+ ## Interaction and accessibility
+ 
+@@ -33,6 +41,8 @@ meaningful design trade-offs in the pull request.
+ ## Verification
+ 
+ Test behavior introduced or fixed, including meaningful data and state boundaries.
++Each new test must fail without the change. Check for no horizontal overflow at
++1280 px on every tab.
+ Inspect affected screens in a live app where practical, including interaction and
+ keyboard use; use the CI `ui-shots` artifact when available. Record limitations
+ and material differences in the pull request. Do not equate matching a mockup or
+diff --git a/hornflow/app/views/common.py b/hornflow/app/views/common.py
+index 5028ff3..837c51a 100644
+--- a/hornflow/app/views/common.py
++++ b/hornflow/app/views/common.py
+@@ -156,7 +156,7 @@ def check3d_view(validation: dict) -> dict:
+                 f"last measured {duration_words(last.get('seconds'))}"
+                 + (f" on {when}" if when else "")
+                 + f" (run {last.get('run_id')})" if last else
+-                "not measured from the app yet."),
++                "not run from the app for this design yet."),
+         }
+     return out
+ 
+diff --git a/hornflow/fold/base.py b/hornflow/fold/base.py
+index 974aa3a..dd51d7e 100644
+--- a/hornflow/fold/base.py
++++ b/hornflow/fold/base.py
+@@ -85,8 +85,18 @@ def geometry_fingerprint(candidate: FoldCandidate) -> str:
+     import hashlib
+     import json
+ 
+-    geometry = {"points": candidate.centreline.points.tolist(),
+-                "sections": [section.to_dict() for section in candidate.sections]}
++    def rounded(value):
++        # Nanometre rounding keeps the hash equal across machines and BLAS builds.
++        if isinstance(value, float):
++            return round(value, 9) + 0.0
++        if isinstance(value, dict):
++            return {key: rounded(item) for key, item in value.items()}
++        if isinstance(value, (list, tuple)):
++            return [rounded(item) for item in value]
++        return value
++
++    geometry = rounded({"points": candidate.centreline.points.tolist(),
++                        "sections": [section.to_dict() for section in candidate.sections]})
+     return hashlib.sha256(json.dumps(geometry, sort_keys=True,
+                                      separators=(",", ":"), allow_nan=False)
+                           .encode("utf-8")).hexdigest()
+diff --git a/hornflow/viz/viewer/ui/bench.js b/hornflow/viz/viewer/ui/bench.js
+index da8fe70..8d79ea3 100644
+--- a/hornflow/viz/viewer/ui/bench.js
++++ b/hornflow/viz/viewer/ui/bench.js
+@@ -435,6 +435,14 @@
+       series.push({ name: 'variant (' + conditions(live) + ')', y: live.spl_db, style: 'solid',
+                     tone: 'model' });
+     }
++    function measuredName(m) {
++      var own = (m.drive_vrms == null ? 'voltage unknown' : fmt(m.drive_vrms, 2) + ' V') +
++        ', ' + (m.distance_m == null ? 'distance unknown' : fmt(m.distance_m, 2) + ' m');
++      var shown = (m.chart_vrms == null ? 'voltage unknown' : fmt(m.chart_vrms, 2) + ' V') +
++        ', ' + (m.model_distance_m == null ? 'distance unknown'
++                : fmt(m.model_distance_m, 2) + ' m');
++      return 'MEASURED at ' + own + (own === shown ? '' : ', rescaled to ' + shown);
++    }
+     var measured = (state.view || {}).measurement;
+     var measuredFits = measured && Array.isArray(measured.f_hz) &&
+       Array.isArray(measured.spl_db) && source.f_hz &&
+@@ -442,13 +450,8 @@
+       measured.f_hz.length === source.f_hz.length &&
+       measured.f_hz.every(function (f, i) { return f === source.f_hz[i]; });
+     if (measuredFits) {
+-      series.push({ name: 'MEASURED (' +
+-                    (measured.chart_vrms == null ? 'voltage unknown'
+-                     : fmt(measured.chart_vrms, 2) + ' V') + ', ' +
+-                    (measured.model_distance_m == null ? 'distance unknown'
+-                     : fmt(measured.model_distance_m, 2) + ' m') + ')',
+-                    y: measured.spl_db, style: 'solid',
+-                    tone: 'measured' });
++      series.push({ name: measuredName(measured), y: measured.spl_db,
++                    style: 'dashed', tone: 'ok' });
+     }
+     var band = source.band_hz;
+     if (window.HornflowCharts) {
+diff --git a/hornflow/viz/viewer/ui/build.js b/hornflow/viz/viewer/ui/build.js
+index c572e81..0d063b5 100644
+--- a/hornflow/viz/viewer/ui/build.js
++++ b/hornflow/viz/viewer/ui/build.js
+@@ -1063,7 +1063,7 @@
+           'This run has no skeleton horn block: it was made before the skeleton build ' +
+           'existed. The portable build below is what it carries.' })]);
+       if (p.manufacturing_geometry_note) {
+-        notice.appendChild(el('p', { class: 'note', role: 'note',
++        notice.appendChild(el('p', { class: 'app-note warn', role: 'alert',
+                                      text: p.manufacturing_geometry_note }));
+       }
+       pane.appendChild(el('div', { class: 'build-layout' }, [
+@@ -1073,7 +1073,7 @@
+     var design = (view || {}).design || {};
+     var main = el('div', { class: 'build-main', 'data-portable': 'section' }, []);
+     if (p.manufacturing_geometry_note) {
+-      main.appendChild(el('p', { class: 'note', role: 'note',
++      main.appendChild(el('p', { class: 'app-note warn', role: 'alert',
+                                  text: p.manufacturing_geometry_note }));
+     }
+     if (design.build_note) {
+diff --git a/hornflow/workflow/orchestrator.py b/hornflow/workflow/orchestrator.py
+index cc26ff9..0817984 100644
+--- a/hornflow/workflow/orchestrator.py
++++ b/hornflow/workflow/orchestrator.py
+@@ -454,13 +454,15 @@ class Pipeline:
+ 
+         shown = next((c for c in self.fold_candidates
+                       if c.fold_id == design.get("fold_id")), None)
+-        if shown is None:
+-            raise ValueError("the displayed design has no matching fold geometry")
+         from ..fold.base import geometry_fingerprint
+ 
+-        self.design_fold = shown
+-        design["geometry_sha256"] = geometry_fingerprint(shown)
+-        shown.metadata["side_view"] = side_view(shown)
++        # Without a matching candidate the 3-D result has nothing to be matched
++        # to: the fingerprint stays empty and the display withholds it.
++        self.design_fold = shown if shown is not None else self.chosen_fold
++        design["geometry_sha256"] = (geometry_fingerprint(shown)
++                                     if shown is not None else None)
++        if shown is not None:
++            shown.metadata["side_view"] = side_view(shown)
+         self.state.fold_candidates = [c.to_dict() for c in self.fold_candidates]
+         self.state.validation = {
+             "fold_id": self.chosen_fold.fold_id,
+diff --git a/tests/test_agent_guard.py b/tests/test_agent_guard.py
+index b31ccb2..6ac5e5f 100644
+--- a/tests/test_agent_guard.py
++++ b/tests/test_agent_guard.py
+@@ -37,6 +37,22 @@ def test_a_merge_inside_tools_task_is_allowed():
+     assert _shell("tools/task land --batch 42")["allow"] is True
+ 
+ 
++def test_a_merge_chained_after_tools_task_is_blocked():
++    assert _shell("tools/task doctor && gh pr merge 42 --admin")["allow"] is False
++    assert _shell("tools/task doctor; gh pr merge 42")["allow"] is False
++
++
++def test_a_raw_worktree_command_is_blocked():
++    decision = _shell("git worktree add ../horn-HORN-1 feat/HORN-1-x")
++    assert decision["allow"] is False
++    assert "tools/task" in decision["message"]
++    assert _shell("tools/task start HORN-1 feat x")["allow"] is True
++
++
++def test_a_raw_jira_helper_call_is_blocked():
++    assert _shell("python3 .superpowers/sdd/phase0/jira.py move HORN-1 Done")["allow"] is False
++
++
+ def test_normal_commands_and_repeated_checks_are_allowed():
+     state = {}
+     for command in ("git worktree list", "python3 -m pytest tests -q",
+diff --git a/tests/test_curves.py b/tests/test_curves.py
+index 4780d60..c95ebab 100644
+--- a/tests/test_curves.py
++++ b/tests/test_curves.py
+@@ -231,3 +231,31 @@ def test_the_travel_goes_through_the_domain_conversion(monkeypatch, pipeline_run
+     analysis = _stored_analysis(state, params)
+     C.curves_from_run(run, params, analysis=analysis)
+     assert calls, "the travel did not go through domain.excursion.rms_to_peak"
++
++
++def test_the_geometry_fingerprint_ignores_float_noise_but_not_a_real_change():
++    import copy
++
++    from hornflow.fold.base import geometry_fingerprint
++
++    class Section:
++        def __init__(self, area):
++            self.area = area
++
++        def to_dict(self):
++            return {"area_m2": self.area}
++
++    class Line:
++        def __init__(self, points):
++            import numpy as np
++            self.points = np.array(points)
++
++    class Candidate:
++        def __init__(self, x, area):
++            self.centreline = Line([[0.0, 0.0], [x, 0.5]])
++            self.sections = [Section(area)]
++
++    base = geometry_fingerprint(Candidate(1.0, 0.1))
++    assert geometry_fingerprint(Candidate(1.0 + 1e-12, 0.1 - 1e-13)) == base
++    assert geometry_fingerprint(Candidate(1.001, 0.1)) != base
++    assert copy.copy(base) == geometry_fingerprint(Candidate(1.0, 0.1))
+diff --git a/tests/test_measure_ui.py b/tests/test_measure_ui.py
+index 93a4f2c..afd9f06 100644
+--- a/tests/test_measure_ui.py
++++ b/tests/test_measure_ui.py
+@@ -122,10 +122,22 @@ def test_the_measured_curve_is_labelled_on_the_level_chart(tmp_path, run_copy):
+     dom = _dom(_render(actions.view()), tab="bench")
+ 
+     assert 'data-measured="overlay"' in dom
+-    assert "MEASURED (" in dom
++    # The fixture was taken at 2 m, the chart is at the model's distance.
++    assert "MEASURED at 2.83 V, 2.00 m, rescaled to" in dom
+     assert "Measured against modelled" in dom
+ 
+ 
++def test_the_measured_curve_differs_from_the_variant_in_colour_and_dash(tmp_path,
++                                                                        run_copy):
++    _skip_without_browser()
++    actions = _actions(run_copy)
++    _import(actions, run_copy)
++
++    dom = _dom(_render(actions.view()), tab="bench")
++
++    assert 'data-tone="ok" data-dash="1"' in dom
++
++
+ def test_measured_curve_is_not_drawn_on_a_different_frequency_grid(tmp_path, run_copy):
+     _skip_without_browser()
+     actions = _actions(run_copy)
+diff --git a/tools/events/agent_guard.py b/tools/events/agent_guard.py
+index 3826963..10d531b 100644
+--- a/tools/events/agent_guard.py
++++ b/tools/events/agent_guard.py
+@@ -17,8 +17,11 @@ import sys
+ 
+ GUARDED = (
+     (re.compile(r"\bgh\s+pr\s+merge\b"), "use tools/task land"),
++    (re.compile(r"\bgit\s+worktree\s+(add|remove|prune)\b"), "use tools/task start or land"),
++    (re.compile(r"jira\.py\b"), "use the jira workflow, not the helper"),
+ )
+ TOOL = re.compile(r"\btools/task\b")
++SEPARATORS = re.compile(r"&&|\|\||[;|\n]")
+ 
+ 
+ def _text(payload: dict) -> str:
+@@ -42,9 +45,13 @@ def decide(event: str, payload: dict, state: dict) -> dict:
+         return {"allow": True, "message": "", "state": state}
+     if not text:
+         return {"allow": True, "message": "", "state": state}
+-    if not TOOL.search(text):
++    # Judge each command of a chain alone, so `tools/task doctor && gh pr merge`
++    # cannot borrow the tool's name.
++    for segment in SEPARATORS.split(text):
++        if TOOL.search(segment):
++            continue
+         for pattern, hint in GUARDED:
+-            if pattern.search(text):
++            if pattern.search(segment):
+                 return {"allow": False,
+                         "message": f"blocked: {pattern.pattern} is the tool's job; {hint}",
+                         "state": state}

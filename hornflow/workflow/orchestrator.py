@@ -454,13 +454,15 @@ class Pipeline:
 
         shown = next((c for c in self.fold_candidates
                       if c.fold_id == design.get("fold_id")), None)
-        if shown is None:
-            raise ValueError("the displayed design has no matching fold geometry")
         from ..fold.base import geometry_fingerprint
 
-        self.design_fold = shown
-        design["geometry_sha256"] = geometry_fingerprint(shown)
-        shown.metadata["side_view"] = side_view(shown)
+        # Without a matching candidate the 3-D result has nothing to be matched
+        # to: the fingerprint stays empty and the display withholds it.
+        self.design_fold = shown if shown is not None else self.chosen_fold
+        design["geometry_sha256"] = (geometry_fingerprint(shown)
+                                     if shown is not None else None)
+        if shown is not None:
+            shown.metadata["side_view"] = side_view(shown)
         self.state.fold_candidates = [c.to_dict() for c in self.fold_candidates]
         self.state.validation = {
             "fold_id": self.chosen_fold.fold_id,

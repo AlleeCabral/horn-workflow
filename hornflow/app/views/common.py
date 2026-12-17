@@ -156,7 +156,7 @@ def check3d_view(validation: dict) -> dict:
                 f"last measured {duration_words(last.get('seconds'))}"
                 + (f" on {when}" if when else "")
                 + f" (run {last.get('run_id')})" if last else
-                "not measured from the app yet."),
+                "not run from the app for this design yet."),
         }
     return out
 

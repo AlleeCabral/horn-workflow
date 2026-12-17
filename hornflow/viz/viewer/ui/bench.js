@@ -435,6 +435,14 @@
       series.push({ name: 'variant (' + conditions(live) + ')', y: live.spl_db, style: 'solid',
                     tone: 'model' });
     }
+    function measuredName(m) {
+      var own = (m.drive_vrms == null ? 'voltage unknown' : fmt(m.drive_vrms, 2) + ' V') +
+        ', ' + (m.distance_m == null ? 'distance unknown' : fmt(m.distance_m, 2) + ' m');
+      var shown = (m.chart_vrms == null ? 'voltage unknown' : fmt(m.chart_vrms, 2) + ' V') +
+        ', ' + (m.model_distance_m == null ? 'distance unknown'
+                : fmt(m.model_distance_m, 2) + ' m');
+      return 'MEASURED at ' + own + (own === shown ? '' : ', rescaled to ' + shown);
+    }
     var measured = (state.view || {}).measurement;
     var measuredFits = measured && Array.isArray(measured.f_hz) &&
       Array.isArray(measured.spl_db) && source.f_hz &&
@@ -442,13 +450,8 @@
       measured.f_hz.length === source.f_hz.length &&
       measured.f_hz.every(function (f, i) { return f === source.f_hz[i]; });
     if (measuredFits) {
-      series.push({ name: 'MEASURED (' +
-                    (measured.chart_vrms == null ? 'voltage unknown'
-                     : fmt(measured.chart_vrms, 2) + ' V') + ', ' +
-                    (measured.model_distance_m == null ? 'distance unknown'
-                     : fmt(measured.model_distance_m, 2) + ' m') + ')',
-                    y: measured.spl_db, style: 'solid',
-                    tone: 'measured' });
+      series.push({ name: measuredName(measured), y: measured.spl_db,
+                    style: 'dashed', tone: 'ok' });
     }
     var band = source.band_hz;
     if (window.HornflowCharts) {

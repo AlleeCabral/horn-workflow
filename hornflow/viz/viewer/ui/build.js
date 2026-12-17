@@ -1063,7 +1063,7 @@
           'This run has no skeleton horn block: it was made before the skeleton build ' +
           'existed. The portable build below is what it carries.' })]);
       if (p.manufacturing_geometry_note) {
-        notice.appendChild(el('p', { class: 'note', role: 'note',
+        notice.appendChild(el('p', { class: 'app-note warn', role: 'alert',
                                      text: p.manufacturing_geometry_note }));
       }
       pane.appendChild(el('div', { class: 'build-layout' }, [
@@ -1073,7 +1073,7 @@
     var design = (view || {}).design || {};
     var main = el('div', { class: 'build-main', 'data-portable': 'section' }, []);
     if (p.manufacturing_geometry_note) {
-      main.appendChild(el('p', { class: 'note', role: 'note',
+      main.appendChild(el('p', { class: 'app-note warn', role: 'alert',
                                  text: p.manufacturing_geometry_note }));
     }
     if (design.build_note) {

@@ -122,8 +122,20 @@ def test_the_measured_curve_is_labelled_on_the_level_chart(tmp_path, run_copy):
     dom = _dom(_render(actions.view()), tab="bench")
 
     assert 'data-measured="overlay"' in dom
-    assert "MEASURED (" in dom
+    # The fixture was taken at 2 m, the chart is at the model's distance.
+    assert "MEASURED at 2.83 V, 2.00 m, rescaled to" in dom
     assert "Measured against modelled" in dom
+
+
+def test_the_measured_curve_differs_from_the_variant_in_colour_and_dash(tmp_path,
+                                                                        run_copy):
+    _skip_without_browser()
+    actions = _actions(run_copy)
+    _import(actions, run_copy)
+
+    dom = _dom(_render(actions.view()), tab="bench")
+
+    assert 'data-tone="ok" data-dash="1"' in dom
 
 
 def test_measured_curve_is_not_drawn_on_a_different_frequency_grid(tmp_path, run_copy):

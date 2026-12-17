@@ -231,3 +231,31 @@ def test_the_travel_goes_through_the_domain_conversion(monkeypatch, pipeline_run
     analysis = _stored_analysis(state, params)
     C.curves_from_run(run, params, analysis=analysis)
     assert calls, "the travel did not go through domain.excursion.rms_to_peak"
+
+
+def test_the_geometry_fingerprint_ignores_float_noise_but_not_a_real_change():
+    import copy
+
+    from hornflow.fold.base import geometry_fingerprint
+
+    class Section:
+        def __init__(self, area):
+            self.area = area
+
+        def to_dict(self):
+            return {"area_m2": self.area}
+
+    class Line:
+        def __init__(self, points):
+            import numpy as np
+            self.points = np.array(points)
+
+    class Candidate:
+        def __init__(self, x, area):
+            self.centreline = Line([[0.0, 0.0], [x, 0.5]])
+            self.sections = [Section(area)]
+
+    base = geometry_fingerprint(Candidate(1.0, 0.1))
+    assert geometry_fingerprint(Candidate(1.0 + 1e-12, 0.1 - 1e-13)) == base
+    assert geometry_fingerprint(Candidate(1.001, 0.1)) != base
+    assert copy.copy(base) == geometry_fingerprint(Candidate(1.0, 0.1))

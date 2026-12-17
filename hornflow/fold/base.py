@@ -85,8 +85,18 @@ def geometry_fingerprint(candidate: FoldCandidate) -> str:
     import hashlib
     import json
 
-    geometry = {"points": candidate.centreline.points.tolist(),
-                "sections": [section.to_dict() for section in candidate.sections]}
+    def rounded(value):
+        # Nanometre rounding keeps the hash equal across machines and BLAS builds.
+        if isinstance(value, float):
+            return round(value, 9) + 0.0
+        if isinstance(value, dict):
+            return {key: rounded(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [rounded(item) for item in value]
+        return value
+
+    geometry = rounded({"points": candidate.centreline.points.tolist(),
+                        "sections": [section.to_dict() for section in candidate.sections]})
     return hashlib.sha256(json.dumps(geometry, sort_keys=True,
                                      separators=(",", ":"), allow_nan=False)
                           .encode("utf-8")).hexdigest()

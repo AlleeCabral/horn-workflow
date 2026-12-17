@@ -1347,3 +1347,11 @@ but no pass or fail is implied for the offset. Older results without matching
 geometry provenance are withheld until rerun. The 3-D stage's oracle badge remains
 distinct from physical validation, and manual visual/keyboard review and required
 pull-request CI and review remain separate checks.
+
+**Guidance and guard.** The Cline guard keeps the raw `gh pr merge`, `git worktree`
+and `jira.py` blocks and judges each command of a chain on its own, so
+`tools/task doctor && gh pr merge` is blocked. Rules tied to one terminal setup
+(foreground full-suite and repeated-poll blocks, the context-budget preflight rule)
+were removed deliberately: they assumed a 30-second terminal and are not safety
+properties. The UI skill keeps the fixed colour meanings and the no-badge-on-empty
+rule. The geometry fingerprint rounds to a nanometre so it matches across machines.

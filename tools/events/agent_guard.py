@@ -17,8 +17,11 @@ import sys
 
 GUARDED = (
     (re.compile(r"\bgh\s+pr\s+merge\b"), "use tools/task land"),
+    (re.compile(r"\bgit\s+worktree\s+(add|remove|prune)\b"), "use tools/task start or land"),
+    (re.compile(r"jira\.py\b"), "use the jira workflow, not the helper"),
 )
 TOOL = re.compile(r"\btools/task\b")
+SEPARATORS = re.compile(r"&&|\|\||[;|\n]")
 
 
 def _text(payload: dict) -> str:
@@ -42,9 +45,13 @@ def decide(event: str, payload: dict, state: dict) -> dict:
         return {"allow": True, "message": "", "state": state}
     if not text:
         return {"allow": True, "message": "", "state": state}
-    if not TOOL.search(text):
+    # Judge each command of a chain alone, so `tools/task doctor && gh pr merge`
+    # cannot borrow the tool's name.
+    for segment in SEPARATORS.split(text):
+        if TOOL.search(segment):
+            continue
         for pattern, hint in GUARDED:
-            if pattern.search(text):
+            if pattern.search(segment):
                 return {"allow": False,
                         "message": f"blocked: {pattern.pattern} is the tool's job; {hint}",
                         "state": state}

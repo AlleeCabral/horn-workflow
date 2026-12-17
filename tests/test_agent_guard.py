@@ -37,6 +37,22 @@ def test_a_merge_inside_tools_task_is_allowed():
     assert _shell("tools/task land --batch 42")["allow"] is True
 
 
+def test_a_merge_chained_after_tools_task_is_blocked():
+    assert _shell("tools/task doctor && gh pr merge 42 --admin")["allow"] is False
+    assert _shell("tools/task doctor; gh pr merge 42")["allow"] is False
+
+
+def test_a_raw_worktree_command_is_blocked():
+    decision = _shell("git worktree add ../horn-HORN-1 feat/HORN-1-x")
+    assert decision["allow"] is False
+    assert "tools/task" in decision["message"]
+    assert _shell("tools/task start HORN-1 feat x")["allow"] is True
+
+
+def test_a_raw_jira_helper_call_is_blocked():
+    assert _shell("python3 .superpowers/sdd/phase0/jira.py move HORN-1 Done")["allow"] is False
+
+
 def test_normal_commands_and_repeated_checks_are_allowed():
     state = {}
     for command in ("git worktree list", "python3 -m pytest tests -q",
