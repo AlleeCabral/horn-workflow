@@ -46,6 +46,15 @@ FIELD_RULES: dict = {
     "model": ("text", None),
     "data_source": ("enum", ("measured", "datasheet", "estimated")),
     "ts_set": ("text", None),
+    # The six numbers a data sheet gives (free air).  Optional as a set: a model
+    # in params/drivers/ needs none of them, and a model that is not there needs
+    # all six - `_driver_block` refuses a partial set rather than guessing.
+    "ts_fs_hz": ("number", (5.0, 1000.0)),
+    "ts_qes": ("number", (0.05, 50.0)),
+    "ts_qms": ("number", (0.2, 100.0)),
+    "ts_vas_l": ("number", (0.1, 5000.0)),
+    "ts_sd_cm2": ("number", (10.0, 5000.0)),
+    "ts_re_ohm": ("number", (0.1, 100.0)),
     "Xmax": ("number", (0.01, 200.0)),
     "xmax_convention": ("enum", ("one-way", "peak-to-peak", "one_way_peak",
                                  "peak_to_peak")),
@@ -149,6 +158,39 @@ def validate_values(values: dict) -> BriefValidation:
         warnings.append("Xmax declared peak-to-peak: the limit is halved to compare "
                         "with one-way peak travel.")
     return BriefValidation(ok=not errors, errors=errors, warnings=warnings)
+
+
+# --------------------------------------------------------------------------- #
+#  the driver a data sheet describes
+# --------------------------------------------------------------------------- #
+# The six numbers a beginner has on the sheet, and the name each one is called
+# there.  FIELD_LABELS in the view carries the long name for the screen.
+TS_FIELDS = ("ts_fs_hz", "ts_qes", "ts_qms", "ts_vas_l", "ts_sd_cm2", "ts_re_ohm")
+TS_NAMES = {"ts_fs_hz": "Fs", "ts_qes": "Qes", "ts_qms": "Qms",
+            "ts_vas_l": "Vas", "ts_sd_cm2": "Sd", "ts_re_ohm": "Re"}
+
+
+def driver_from_ts(ts: dict) -> dict:
+    """The lumped driver the six data-sheet numbers describe, in driver-file units.
+
+    Each line inverts one property of :class:`hornflow.config.Driver`: ``Vas``,
+    ``fs``, ``Qms`` and ``Qes``.  The constants are the driver model's own
+    (rho 1.205 kg/m3, c 343 m/s), so a driver read back through ``config.load``
+    gives the numbers it was built from.
+    Units are the driver YAML's: Sd cm^2, Mms g, Cms m/N, Rms N s/m, Bl T m, Re ohm.
+    """
+    fs = float(ts["ts_fs_hz"])
+    qes, qms = float(ts["ts_qes"]), float(ts["ts_qms"])
+    vas_m3 = float(ts["ts_vas_l"]) * 1e-3
+    sd_cm2 = float(ts["ts_sd_cm2"])
+    sd_m2 = sd_cm2 * 1e-4
+    re = float(ts["ts_re_ohm"])
+    cms = vas_m3 / (1.205 * 343.0 ** 2 * sd_m2 ** 2)
+    mms = 1.0 / ((2.0 * math.pi * fs) ** 2 * cms)
+    rms = 2.0 * math.pi * fs * mms / qms
+    bl = math.sqrt(2.0 * math.pi * fs * mms * re / qes)
+    return {"Sd": sd_cm2, "Mms": mms * 1e3, "Cms": cms, "Rms": rms,
+            "Bl": bl, "Re": re}
 
 
 # --------------------------------------------------------------------------- #
@@ -387,42 +429,116 @@ class BriefStore:
             out["up_axis"] = str(up_axis).strip().lower()
         return out
 
-    def _driver_block(self, raw: dict, values: dict, warnings: list, applied: dict):
+    def _base_driver_file(self):
+        """The driver file the base definition names, resolved, or None."""
+        path = config.driver_path(self.base_definition)
+        return path.resolve() if path is not None else None
+
+    def _library_drivers(self) -> list:
+        """The driver names a model may match in this project (file stems)."""
+        folder = self.definitions_dir / "drivers"
+        return sorted(p.stem for p in folder.glob("*.yaml")) if folder.is_dir() else []
+
+    def _write_ts_driver(self, ts: dict, values: dict, warnings: list, applied: dict,
+                         *, slug: str, revision: int, base_driver) -> str:
+        """Write the driver the six T/S numbers describe, beside the definition.
+
+        The rear chamber (``rear_volume`` and its loss ``rear_q``) is what the
+        horn was designed around, so it is copied from the driver the base
+        definition names; nothing else is.  ``Fr`` is left out on purpose: it is a
+        measured cross-check for the old driver and would be reported as a
+        discrepancy against this one.  Returns the file name to put in the
+        definition - relative, so the two files travel together.
+        """
+        driver = driver_from_ts(ts)
+        driver["name"] = slugify(values.get("model") or "driver", fallback="driver")
+        copied = []
+        if base_driver is not None and Path(base_driver).is_file():
+            found = self._read_yaml(Path(base_driver))
+            for key in ("rear_volume", "rear_q"):
+                if key in found:
+                    driver[key] = found[key]
+                    copied.append(key)
+        if "rear_volume" not in driver:
+            warnings.append(
+                "the base definition's driver has no rear chamber volume, so the "
+                "sealed back chamber behind this speaker is 0 L")
+        name = f"{slug}-r{revision}.driver.yaml"
+        self.generated.mkdir(parents=True, exist_ok=True)
+        self._write_yaml(self.generated / name, driver)
+        applied["driver.from_ts"] = {
+            **{key: float(ts[key]) for key in TS_FIELDS},
+            "derived": {key: driver[key] for key in ("Mms", "Cms", "Rms", "Bl")},
+            "copied_from_base": copied,
+        }
+        return name
+
+    def _driver_block(self, raw: dict, values: dict, warnings: list, applied: dict,
+                      *, slug: str = "brief", revision: int = 1) -> dict:
+        """Put the brief's driver into the definition; return field errors, if any.
+
+        Three cases, in this order:
+
+        * the six T/S numbers are all given: the driver is built from them and
+          written beside the definition, so the horn is the one this speaker
+          needs and not the base definition's;
+        * the model names a driver in ``params/drivers/``: that file is used, with
+          the brief's Xmax laid over it, as before this entry existed;
+        * neither: the freeze is refused.  Keeping the base definition's driver
+          would design a horn for another speaker and only warn once, in a note
+          the next page load forgets.
+
+        The horn geometry stays the base definition's in every case; only the
+        driver's electro-mechanical numbers come from the brief.
+        """
         d = raw.get("driver")
         if isinstance(d, dict):
-            file_ref = d.get("file")
             overrides = {k: v for k, v in d.items() if k != "file"}
         else:
-            file_ref, overrides = d, {}
-        target = None
-        if values.get("model"):
-            target = self.resolve_driver(values["model"], values.get("manufacturer"))
-            if target is None:
+            overrides = {}
+        ts = {key: values.get(key) for key in TS_FIELDS}
+        given = [key for key in TS_FIELDS if ts[key] not in (None, "")]
+        found = (self.resolve_driver(values["model"], values.get("manufacturer"))
+                 if values.get("model") else None)
+        if len(given) == len(TS_FIELDS):
+            target = self._write_ts_driver(ts, values, warnings, applied,
+                                           slug=slug, revision=revision,
+                                           base_driver=self._base_driver_file())
+            if found is not None:
                 warnings.append(
-                    f"no driver file matched model {values['model']!r}; the base "
-                    "definition's driver is kept")
-        if target is None and file_ref:
-            ref = Path(str(file_ref))
-            cand = ref if ref.is_absolute() else self.base_definition.parent / ref
-            if not cand.is_file():
-                cand = self.base_definition.parent / "drivers" / ref.name
-            target = cand.resolve() if cand.is_file() else None
-        if target is None:
-            warnings.append("driver file could not be resolved from the brief or "
-                            "the base definition")
-            return
+                    f"the six T/S numbers were used instead of the library driver "
+                    f"{Path(found).name}; the horn keeps the base definition's "
+                    "geometry")
+        elif found is not None:
+            target = str(Path(found).resolve())
+            if given:
+                warnings.append(
+                    f"only {len(given)} of the six T/S numbers were given, so the "
+                    f"library driver {Path(found).name} is used; fill all six to "
+                    "replace it")
+        else:
+            missing = [TS_NAMES[key] for key in TS_FIELDS if key not in given]
+            library = self._library_drivers()
+            hint = ", ".join(library) if library \
+                else "none in this project's params/drivers/"
+            return {"driver": (
+                f"no driver in the library matches {values.get('model')!r}. "
+                f"Enter the six T/S numbers from the data sheet (missing: "
+                f"{', '.join(missing)}), or use a model that has a driver file: "
+                f"{hint}.")}
         if values.get("Xmax") not in (None, ""):
             overrides["Xmax"] = float(values["Xmax"])
             applied["driver.Xmax"] = overrides["Xmax"]
         if values.get("xmax_convention"):
             overrides["Xmax_convention"] = str(values["xmax_convention"])
             applied["driver.Xmax_convention"] = overrides["Xmax_convention"]
-        raw["driver"] = {"file": str(target), **overrides}
-        applied["driver.file"] = str(target)
+        raw["driver"] = {"file": target, **overrides}
+        applied["driver.file"] = target
         if values.get("thermal_power_w") not in (None, ""):
             warnings.append(
                 "thermal_power_w is recorded in the brief, but the driver model has "
                 "no thermal field yet, so the thermal limit stays estimate-only")
+        return {}
 
     def freeze(self, values: dict, *, author=None, now=None) -> dict:
         """Validate, write the definition, prove it loads, then record the revision."""
@@ -454,6 +570,11 @@ class BriefStore:
 
         raw = copy.deepcopy(self._read_yaml(self.base_definition))
         applied: dict = {}
+        # The name the generated files carry.  It is read before the driver block
+        # so a driver built from the brief's T/S numbers can be named beside the
+        # definition it belongs to, one driver per revision.
+        slug = slugify(values.get("deployment") or values.get("model")
+                       or (raw.get("meta") or {}).get("project") or "brief")
 
         def setp(path, value):
             keys = path.split(".")
@@ -479,16 +600,23 @@ class BriefStore:
             # is about, so the mapping is recorded rather than assumed.
             setp("simulation.half_space", b in ("wall", "corner"))
             applied["simulation.half_space.from_boundary"] = b
-        self._driver_block(raw, values, warnings, applied)
+        errors = self._driver_block(raw, values, warnings, applied,
+                                    slug=slug, revision=revision)
+        if errors:
+            return {"ok": False, "field_errors": errors, "warnings": warnings}
         dance = values.get("dance_floor_m")
         sizes = ([float(v) for v in dance]
                  if isinstance(dance, (list, tuple)) and len(dance) == 2 else None)
         if sizes is not None:
             applied["brief.dance_floor_m"] = sizes
 
-        slug = slugify(values.get("deployment") or values.get("model")
-                       or (raw.get("meta") or {}).get("project") or "brief")
         raw.setdefault("meta", {})
+        if "driver.from_ts" in applied:
+            # The design is the brief's speaker, not the base definition's: the
+            # pages and the run picker label it with the model, so the old
+            # driver's name does not follow the new one around.
+            raw["meta"]["project"] = (slugify(values.get("model") or "",
+                                              fallback="brief") + "_horn")
         raw["meta"]["project"] = raw["meta"].get("project") or slug
         raw["meta"]["notes"] = (
             f"Generated from the HornFlow brief rev {revision} on {stamp}. "

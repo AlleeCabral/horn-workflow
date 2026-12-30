@@ -153,9 +153,15 @@ def test_optional_blank_does_not_block_completion():
     assert "max_external_volume_m3" not in env["blocked_by"]
     assert set(env["blocked_by"]) == {"max_width_mm", "max_height_mm",
                                       "max_mass_kg"}
-    # 20 required of 23 declared fields: exactly the three optional ones drop out
+    # 20 required of 29 declared fields: the nine optional ones drop out (the three
+    # that were already optional, and the six T/S numbers a library driver does not
+    # need).  A required sibling still blocks the group.
     assert view["completion"]["required_fields_total"] == 20
-    assert sum(len(q["fields"]) for q in view["questions"]) == 23
+    assert sum(len(q["fields"]) for q in view["questions"]) == 29
+    drv = {f["key"]: f for f in by_id["Q-DRV-01/02"]["fields"]}
+    for key in ("ts_fs_hz", "ts_qes", "ts_qms", "ts_vas_l", "ts_sd_cm2", "ts_re_ohm"):
+        assert drv[key]["required"] is False, key
+    assert drv["model"]["required"] is True
 
 
 def test_next_required_field_is_the_first_blocker_with_a_label():

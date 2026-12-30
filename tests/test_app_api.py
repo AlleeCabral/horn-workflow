@@ -219,13 +219,103 @@ def test_freeze_reports_the_unmodelled_thermal_limit(project):
 
 def test_freezing_an_unloadable_definition_is_refused_and_leaves_nothing(project):
     proj, _ = project
-    (proj / "params" / "drivers" / "jbl_1200b.yaml").unlink()
+    base = proj / "params" / "horn_jbl_1200b.yaml"
+    raw = yaml.safe_load(base.read_text(encoding="utf-8"))
+    raw["horn"]["throat_diameter"] = -5.0        # the loader refuses a negative throat
+    base.write_text(yaml.safe_dump(raw), encoding="utf-8")
     out = _store(project).freeze(dict(ANSWERS))
     assert out["ok"] is False
     assert "_definition" in out["field_errors"]
     gen = proj / ".hornflow" / "generated"
     assert not list(gen.glob("*.yaml"))
     assert not list(gen.glob(".*staging*"))
+
+
+# --------------------------------------------------------------------------- #
+#  the driver a data sheet describes (Fs, Qes, Qms, Vas, Sd, Re)
+# --------------------------------------------------------------------------- #
+TS_ANSWERS = {"ts_fs_hz": 30.0, "ts_qes": 0.42, "ts_qms": 7.5,
+              "ts_vas_l": 150.0, "ts_sd_cm2": 850.0, "ts_re_ohm": 5.1}
+B_AND_C = {"manufacturer": "B&C", "model": "18TBW100", "data_source": "datasheet"}
+
+
+def test_freeze_with_ts_numbers_writes_a_driver_from_them(project):
+    """A speaker with no file in params/drivers/ is designed from its data sheet."""
+    from hornflow import config
+
+    proj, _ = project
+    s = _store(project)
+    out = s.freeze({**ANSWERS, **B_AND_C, **TS_ANSWERS})
+    assert out["ok"] is True, out
+    assert out["applied"]["driver.file"].endswith(".driver.yaml")
+    definition = proj / out["definition"]
+    written = yaml.safe_load(definition.read_text(encoding="utf-8"))
+    driver_file = definition.parent / written["driver"]["file"]
+    assert driver_file.is_file() and driver_file.parent == definition.parent
+    ts_written = yaml.safe_load(driver_file.read_text(encoding="utf-8"))
+    # the projects name follows the speaker, not the driver file the base named
+    assert written["meta"]["project"] == "18tbw100_horn"
+    # the horn is the base definition's, the rear chamber is the base driver's
+    base = yaml.safe_load((proj / "params" / "drivers" / "jbl_1200b.yaml")
+                          .read_text(encoding="utf-8"))
+    assert ts_written["rear_volume"] == base["rear_volume"]
+    assert ts_written["rear_q"] == base["rear_q"]
+    assert "Fr" not in ts_written          # the old driver's measured resonance
+    # and the pipeline's own loader reads it back as the numbers that went in
+    params = config.load(definition)
+    assert params.driver.name == "18tbw100"
+    assert params.driver.fs == pytest.approx(30.0, rel=1e-6)
+    assert params.driver.Qes == pytest.approx(0.42, rel=1e-6)
+    assert params.driver.Qms == pytest.approx(7.5, rel=1e-6)
+    assert params.driver.Vas == pytest.approx(0.150, rel=1e-6)
+    assert params.driver.Xmax == pytest.approx(0.01135)
+    # the driver copy beside the definition is not offered as a design starter
+    assert written["driver"]["file"] not in [d["name"] for d in s.definitions()]
+
+
+def test_freeze_refuses_an_unknown_model_without_ts_numbers(project):
+    """No file in the library and no T/S numbers: the JBL is not silently kept."""
+    proj, _ = project
+    out = _store(project).freeze({**ANSWERS, **B_AND_C})
+    assert out["ok"] is False
+    message = out["field_errors"]["driver"]
+    assert "18TBW100" in message
+    assert all(name in message for name in ("Fs", "Qes", "Qms", "Vas", "Sd", "Re"))
+    gen = proj / ".hornflow" / "generated"
+    assert not gen.exists() or not list(gen.glob("*.yaml"))
+
+
+def test_a_partial_ts_set_keeps_the_library_driver_and_says_so(project):
+    out = _store(project).freeze({**ANSWERS, "ts_fs_hz": 30.0, "ts_qes": 0.42})
+    assert out["ok"] is True, out
+    assert "jbl_1200b" in out["applied"]["driver.file"]
+    assert any("only 2 of the six T/S numbers" in w for w in out["warnings"])
+
+
+def test_the_six_ts_numbers_win_over_a_library_driver_and_say_so(project):
+    out = _store(project).freeze({**ANSWERS, **TS_ANSWERS})     # model JBL 1200B
+    assert out["ok"] is True, out
+    assert out["applied"]["driver.file"].endswith(".driver.yaml")
+    assert any("instead of the library driver" in w for w in out["warnings"])
+
+
+def test_driver_from_ts_is_the_inverse_of_the_driver_model():
+    """Read the JBL's numbers back through the formulas that define them."""
+    from hornflow import config
+    from hornflow.app.brief import driver_from_ts
+
+    driver = config.load(ROOT / "params" / "horn_jbl_1200b.yaml").driver
+    sd_cm2 = float(yaml.safe_load((ROOT / "params" / "drivers" / "jbl_1200b.yaml")
+                                  .read_text(encoding="utf-8"))["Sd"])
+    got = driver_from_ts({"ts_fs_hz": driver.fs, "ts_qes": driver.Qes,
+                          "ts_qms": driver.Qms, "ts_vas_l": driver.Vas * 1e3,
+                          "ts_sd_cm2": sd_cm2, "ts_re_ohm": driver.Re})
+    assert got["Sd"] == pytest.approx(sd_cm2)
+    assert got["Mms"] == pytest.approx(driver.Mms * 1e3, rel=1e-6)
+    assert got["Cms"] == pytest.approx(driver.Cms, rel=1e-6)
+    assert got["Rms"] == pytest.approx(driver.Rms, rel=1e-6)
+    assert got["Bl"] == pytest.approx(driver.Bl, rel=1e-6)
+    assert got["Re"] == pytest.approx(driver.Re)
 
 
 def test_driver_matching_is_forgiving_but_never_invents_one(project):

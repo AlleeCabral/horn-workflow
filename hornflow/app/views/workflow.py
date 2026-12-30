@@ -47,6 +47,19 @@ FIRST_RUN_QUESTIONS = (
             {"name": "data_source", "type": "enum", "unit": "",
              "enum": ["measured", "datasheet", "estimated"], "path": None},
             {"name": "ts_set", "type": "text", "unit": "", "enum": None, "path": None},
+            # The six numbers off the data sheet.  Optional as a set, and the only
+            # way to design for a speaker that has no file in params/drivers/:
+            # all six, or the freeze names the ones still missing.
+            {"name": "ts_fs_hz", "type": "number", "unit": "Hz", "enum": None,
+             "path": None},
+            {"name": "ts_qes", "type": "number", "unit": "", "enum": None, "path": None},
+            {"name": "ts_qms", "type": "number", "unit": "", "enum": None, "path": None},
+            {"name": "ts_vas_l", "type": "number", "unit": "L", "enum": None,
+             "path": None},
+            {"name": "ts_sd_cm2", "type": "number", "unit": "cm^2", "enum": None,
+             "path": None},
+            {"name": "ts_re_ohm", "type": "number", "unit": "ohm", "enum": None,
+             "path": None},
         ),
     },
     {
@@ -129,6 +142,12 @@ FIELD_LABELS = {
     "model": "Driver model",
     "data_source": "Where the numbers come from",
     "ts_set": "Thiele/Small parameter set",
+    "ts_fs_hz": "Free-air resonance (Fs)",
+    "ts_qes": "Electrical Q (Qes)",
+    "ts_qms": "Mechanical Q (Qms)",
+    "ts_vas_l": "Equivalent volume (Vas)",
+    "ts_sd_cm2": "Piston area (Sd)",
+    "ts_re_ohm": "Voice-coil DC resistance (Re)",
     "Xmax": "Excursion limit (Xmax)",
     "xmax_convention": "Xmax convention",
     "thermal_power_w": "Thermal power rating",
@@ -148,12 +167,21 @@ FIELD_LABELS = {
 # Fields that never block completion because a required sibling already bounds
 # them (W/H/D bound the volume) or because they are genuinely optional.
 OPTIONAL_FIELDS = frozenset({"transport_orientation", "max_external_volume_m3",
-                             "dance_floor_m"})
+                             "dance_floor_m", "ts_fs_hz", "ts_qes", "ts_qms",
+                             "ts_vas_l", "ts_sd_cm2", "ts_re_ohm"})
 
 FIELD_HELP = {
     "deployment": "One line, e.g. 'club subwoofer in a corner'.",
     "data_source": "Measured beats datasheet beats estimated. It sets the "
                    "confidence of every downstream number.",
+    "ts_fs_hz": "The six T/S numbers are the driver model. Fill all six for a "
+                "speaker that has no file in the driver library; leave all six "
+                "blank for one that has.",
+    "ts_qes": "From the data sheet, free air, with mechanical Q and Vas.",
+    "ts_qms": "Free-air mechanical Q, with electrical Q and Vas.",
+    "ts_vas_l": "Equivalent compliance volume, in litres.",
+    "ts_sd_cm2": "Effective piston area, in square centimetres.",
+    "ts_re_ohm": "Voice-coil DC resistance, in ohm. Not the nominal impedance.",
     "xmax_convention": "Data sheets usually quote one-way peak. Choose "
                        "peak-to-peak only if the sheet says so.",
     "thermal_power_w": "The voice-coil power rating, not the amplifier power.",
