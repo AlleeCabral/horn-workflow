@@ -187,9 +187,10 @@ FIELD_HELP = {
     "thermal_power_w": "The voice-coil power rating, not the amplifier power.",
     "max_external_volume_m3": "Optional. Derived from width x height x depth "
                               "when left blank.",
-    "max_depth_mm": "The outside depth of the finished horn: box depth when "
-                    "folded, total extended length when straight. It is not the "
-                    "horn's path length.",
+    "max_depth_mm": "The outside depth of the finished horn. The freeze sizes the "
+                    "horn to it: the cut-off is the lowest that reaches the mouth "
+                    "rule (k*rm = 0.81) inside this depth, and the length follows; "
+                    "a fold that sticks out further is refused.",
     "dance_floor_m": "Optional, width then depth in metres, e.g. 10, 8. The "
                      "floor the sound-at-the-event map draws; two positive "
                      "numbers, default 10 x 8 m.",

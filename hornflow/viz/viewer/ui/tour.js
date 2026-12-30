@@ -213,8 +213,10 @@
       target: '#f-max_depth_mm',
       title: 'The box it has to fit',
       text: '1200 x 1800 x 1600 mm, 60 kg, cut from plywood. The depth is the '
-            + 'outside of the finished horn: the fold check refuses any bend that '
-            + 'would stick out further.',
+            + 'outside of the finished horn: the freeze sizes the horn to it (the '
+            + 'cut-off is the lowest that reaches the mouth rule inside this depth, '
+            + 'then throat, length and mouth follow), and the fold check refuses '
+            + 'any bend that would stick out further.',
       act: function () {
         openStage('envelope_manufacturing');
         fill(pick(['max_width_mm', 'max_height_mm', 'max_depth_mm',
@@ -240,11 +242,12 @@
     {
       target: '.brief-actions',
       title: 'Freeze the brief',
-      text: 'Freeze writes the definition file the pipeline loads: the base horn\u2019s '
-            + 'shape with this speaker\u2019s numbers in it, and the rear chamber the '
-            + 'base driver carried. It refuses while a required answer is missing, '
-            + 'and when a model without a driver file has fewer than six T/S '
-            + 'numbers.',
+      text: 'Freeze writes the definition file the pipeline loads: the throat from '
+            + 'this speaker\u2019s cone, the cut-off, length and mouth from the depth '
+            + 'budget (k*rm = 0.81), and the rear chamber the base driver carried '
+            + '(with a warning that says so). It refuses while a required answer is '
+            + 'missing, or when a model without a driver file has fewer than six '
+            + 'T/S numbers.',
       act: function () {
         var base = byId('f-base');
         if (base) {
