@@ -39,7 +39,7 @@ def test_the_tutorial_fills_the_brief_and_points_at_each_control(tmp_path,
     actions = AppActions(tmp_path)                 # no --base, no run: a fresh project
     server = live_server_factory(actions)
     page = _page()
-    page.goto(server.base + "/?tab=workflow", wait_until="domcontentloaded")
+    page.goto(server.base + "/?tab=bench", wait_until="domcontentloaded")
     page.wait_for_function("() => (window.HornflowView || {}).host === 'local'",
                            timeout=30000)
     page.click("#tour-start")
@@ -76,6 +76,9 @@ def test_the_tutorial_fills_the_brief_and_points_at_each_control(tmp_path,
     assert page.locator(".tour-target").count() == 1
     press_next(8)                  # Save draft ran
     assert "Draft saved" in page.inner_text("#app-note")
+    # The page was opened on tab=bench: the tab the tour chose stays chosen when
+    # the saved draft applies a view, because the step clicked the tab itself.
+    assert page.get_attribute("#tab-workflow", "aria-selected") == "true"
     press_next(9)                  # the base was picked, then Freeze ran
     assert "Brief frozen" in page.inner_text("#app-note")
 

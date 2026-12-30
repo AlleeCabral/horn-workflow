@@ -122,7 +122,12 @@
     found.click();
   }
 
+  // Click the tab itself rather than calling the switcher: a click also remembers
+  // it in the URL and the store, and without that the next applied view put the
+  // tab the address named back over the one the step had chosen.
   function tab(name) {
+    var btn = byId('tab-' + name);
+    if (btn) { btn.click(); return; }
     if (window.HornflowTabs) { window.HornflowTabs.activate(name); }
   }
 
