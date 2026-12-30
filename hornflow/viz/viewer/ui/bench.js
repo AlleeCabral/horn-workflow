@@ -773,7 +773,7 @@
 
   function paint() {
     var nodes = state.nodes;
-    if (!nodes) { return; }
+    if (!nodes || !nodes.rows) { return; }
     paintTiles(nodes.tiles);
     paintStatus(nodes.status);
     paintReadout(nodes.readout);
@@ -860,7 +860,12 @@
       staticPane(pane, v);
       return;
     }
-    if (!state.nodes || state.nodes.pane !== pane) { buildLive(pane, v); }
+    // A skeleton without rows is the static (snapshot) pane: the live host has
+    // arrived, so build the live one over it.  Without this a page opened on
+    // Bench with no run threw in paint() and the view apply stopped half way.
+    if (!state.nodes || state.nodes.pane !== pane || !state.nodes.rows) {
+      buildLive(pane, v);
+    }
     paint();
   }
 
