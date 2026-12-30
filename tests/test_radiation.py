@@ -44,7 +44,7 @@ def test_webster_model_is_the_default_throat_impedance():
         termination=params.simulation.mouth_termination,
         segments=params.simulation.segments,
         observation_distance=params.simulation.observation_distance,
-        half_space=params.simulation.half_space)
+        opening=params.simulation.opening)
     assert isinstance(model, radiation.RadiationModel)
     want = theory.finite_throat_impedance(design, f, params.simulation.mouth_termination,
                                           params.simulation.segments)
@@ -84,9 +84,28 @@ def test_the_webster_model_answers_at_any_point():
     f = params.simulation.frequencies()
     model = radiation.WebsterRadiation(design, c=params.simulation.c,
                                        rho=params.simulation.rho,
-                                       observation_distance=1.0, half_space=True)
+                                       observation_distance=1.0, opening=2.0)
     points = np.array([[0.0, 0.0, design.length + 1.0], [0.0, 0.0, design.length + 2.0]])
     pressure = model.pressure_per_volume_velocity(f, points)
     assert pressure.shape == (len(f), 2)
     ratio = np.abs(pressure[:, 0] / pressure[:, 1])
     assert ratio == pytest.approx(np.full(len(f), 2.0), rel=1e-12)
+
+
+def test_each_halving_of_the_opening_adds_six_db():
+    """The solid angle sets the pressure: half space -> quarter -> eighth, 6.02 dB each."""
+    params = _params()
+    design = theory.solve_design(params.horn, params.target,
+                                 c=params.simulation.c, rho=params.simulation.rho)
+    f = params.simulation.frequencies()
+    level = {}
+    for opening in (2.0, 1.0, 0.5):
+        model = radiation.WebsterRadiation(design, c=params.simulation.c,
+                                           rho=params.simulation.rho,
+                                           opening=opening)
+        pressure = np.abs(model.pressure_per_volume_velocity(f))
+        level[opening] = 20.0 * np.log10(pressure)
+    step = 20.0 * np.log10(2.0)                    # 6.02 dB
+    assert level[1.0] - level[2.0] == pytest.approx(np.full(len(f), step), abs=1e-9)
+    assert level[0.5] - level[1.0] == pytest.approx(np.full(len(f), step), abs=1e-9)
+

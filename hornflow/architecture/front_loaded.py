@@ -20,11 +20,24 @@ def candidate_id(architecture_id: str, design, aspect: float, boundary: str) -> 
     })
 
 
+# The solid angle (in units of pi) a boundary label names.  "free" and
+# "piston_infinite_baffle" are the labels this code has always written; the two
+# tighter spaces are named for the planes that bound them.
+OPENING_LABELS = {4.0: "free", 2.0: "piston_infinite_baffle",
+                  1.0: "quarter_space", 0.5: "eighth_space"}
+
+
+def boundary_label(opening: float) -> str:
+    """The boundary words for a solid angle / pi (4 free, 2 half, 1 quarter, 0.5 corner)."""
+    value = round(float(opening), 3)
+    return OPENING_LABELS.get(value, f"opening_{value:g}")
+
+
 def build_master(params, architecture_id: str) -> tuple:
     """Solve the straight horn and wrap it as an AcousticMaster (no new physics)."""
     design = theory.solve_design(params.horn, params.target,
                                  c=params.simulation.c, rho=params.simulation.rho)
-    boundary = "piston_infinite_baffle" if params.simulation.half_space else "free"
+    boundary = boundary_label(params.simulation.opening)
     aspect = float(getattr(params.horn, "mouth_aspect", 1.6) or 1.6)
     cid = candidate_id(architecture_id, design, aspect, boundary)
     master = AcousticMaster.from_design(

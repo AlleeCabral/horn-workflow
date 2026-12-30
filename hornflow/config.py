@@ -210,7 +210,11 @@ class Simulation:
     segments: int = 200
     observation_distance: float = 1.0
     directivity: str = "piston"
-    half_space: bool = True   # True -> piston in an infinite baffle (2x pressure)
+    # The solid angle the mouth radiates into [sr]: 4*pi free space, 2*pi half
+    # space (a floor), pi quarter space (floor + one wall), pi/2 eighth space (a
+    # corner).  The old boolean `half_space` is the loader's legacy spelling:
+    # true -> 2*pi, false -> 4*pi.
+    solid_angle_sr: float = 2.0 * math.pi
     # the amplifier that will drive it.  The JP150 is voltage limited (PBTL
     # doubles the current, not the voltage), so the safety gate runs at the
     # maximum output voltage; amp_power_w is a label for the report only.
@@ -224,7 +228,17 @@ class Simulation:
     GATE_BANDS = ("passband", "full")
     HIGHPASS_TYPES = ("butterworth",)
 
+    @property
+    def opening(self) -> float:
+        """The solid angle in units of pi: 4 free, 2 half (floor), 1 quarter, 0.5 corner."""
+        return self.solid_angle_sr / math.pi
+
     def __post_init__(self) -> None:
+        if not (0.0 < self.solid_angle_sr <= 4.0 * math.pi):
+            raise ValueError(
+                "simulation.solid_angle_sr must be > 0 and <= 4 pi (12.566 sr): "
+                "4 pi is free space, 2 pi half space (a floor), pi quarter space "
+                "(a floor and one wall), pi/2 eighth space (a corner)")
         if self.f_min <= 0.0 or self.f_max <= self.f_min:
             raise ValueError("simulation.f_min/f_max are inconsistent")
         if self.n_frequencies < 5:
@@ -624,6 +638,21 @@ def build(raw: dict, source_path=None, *, snapshot: bool = False) -> Params:
     )
 
     mt = str(_get(s, "mouth_termination", "simulation", "piston_infinite_baffle"))
+    # `simulation.half_space` is the legacy boolean spelling of the solid angle:
+    # true -> 2*pi, false -> 4*pi.  A file may set one of the two, never both.
+    legacy = s.get("half_space") if isinstance(s, dict) else None
+    angle = s.get("solid_angle_sr") if isinstance(s, dict) else None
+    if legacy is not None and angle is not None:
+        raise ValueError(
+            "simulation.half_space is the legacy spelling of "
+            "simulation.solid_angle_sr; set one of the two, not both")
+    if angle is not None:
+        solid_angle_sr = float(angle)
+    elif legacy is not None:
+        solid_angle_sr = (2.0 * math.pi if _bool(legacy, "simulation.half_space")
+                          else 4.0 * math.pi)
+    else:
+        solid_angle_sr = 4.0 * math.pi if mt == "sphere" else 2.0 * math.pi
     sim = Simulation(
         voltage=float(_get(s, "voltage", "simulation", 2.83)),
         f_min=float(_get(s, "f_min", "simulation", 20.0)),
@@ -636,8 +665,7 @@ def build(raw: dict, source_path=None, *, snapshot: bool = False) -> Params:
         segments=int(_get(s, "segments", "simulation", 200)),
         observation_distance=float(_get(s, "observation_distance", "simulation", 1.0)),
         directivity=str(_get(s, "directivity", "simulation", "piston")),
-        half_space=_bool(_get(s, "half_space", "simulation", mt != "sphere"),
-                         "simulation.half_space"),
+        solid_angle_sr=solid_angle_sr,
         amp_max_vrms=(None if _get(s, "amp_max_vrms", "simulation", None) is None
                       else float(s["amp_max_vrms"])),
         amp_power_w=(None if _get(s, "amp_power_w", "simulation", None) is None

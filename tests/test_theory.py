@@ -185,31 +185,45 @@ def test_directivity_helpers():
     f_i = theory.intercept_frequency(1000.0, 90.0)
     check("directivity intercept, Eq. (26)", close(f_i, 25e6 / (1000.0 * 90.0), 1e-12),
           f"{f_i:.1f} Hz for a 1000 mm mouth at 90 deg")
-    q_small = float(theory.piston_q(np.array([1e-6]), half_space=True)[0])
+    q_small = float(theory.piston_q(np.array([1e-6]), opening=2.0)[0])
     check("piston Q -> 2 (half space) for ka -> 0", close(q_small, 2.0, 1e-4), f"{q_small:.6f}")
-    q_big = float(theory.piston_q(np.array([10.0]), half_space=True)[0])
+    q_big = float(theory.piston_q(np.array([10.0]), opening=2.0)[0])
     check("piston Q ~ (ka)^2 for ka >> 1", 0.8 < q_big / 100.0 < 1.2, f"Q(ka=10) = {q_big:.1f}")
     # free space (no baffle) is omnidirectional at low ka: Q -> 1, DI -> 0 dB.
     # The baffled formula clamped to Q >= 1 gave 3 dB here (audit P4).
-    q_free = float(theory.piston_q(np.array([0.01]), half_space=False)[0])
+    q_free = float(theory.piston_q(np.array([0.01]), opening=4.0)[0])
     check("piston Q -> 1 (free space) for ka -> 0", close(q_free, 1.0, 5e-3), f"Q = {q_free:.4f}")
-    di_free = float(theory.piston_di(0.01, half_space=False)[0])
+    di_free = float(theory.piston_di(0.01, opening=4.0)[0])
     check("piston DI(free space) -> 0 dB for ka -> 0", abs(di_free) < 0.05, f"DI = {di_free:.4f} dB")
-    di_half = float(theory.piston_di(0.01, half_space=True)[0])
+    di_half = float(theory.piston_di(0.01, opening=2.0)[0])
     check("piston DI(half space) -> 3.01 dB for ka -> 0", abs(di_half - 3.0103) < 0.05,
           f"DI = {di_half:.4f} dB")
     # the free-space approximation hands over to the baffled curve at ka = 1, so
     # it must not step there: Q = 1 + ka^2 met it 0.73 dB low (review of #18).
     grid = np.logspace(np.log10(0.2), np.log10(3.0), 20001)
-    di_grid = theory.piston_di(grid, half_space=False)
+    di_grid = theory.piston_di(grid, opening=4.0)
     max_step = float(np.max(np.abs(np.diff(di_grid))))
     check("piston DI(free space) has no step at the ka = 1 hand-over", max_step < 0.01,
           f"max step {max_step:.4f} dB over ka 0.2 to 3")
-    q_free_one = float(theory.piston_q(np.array([1.0]), half_space=False)[0])
-    q_half_one = float(theory.piston_q(np.array([1.0]), half_space=True)[0])
+    q_free_one = float(theory.piston_q(np.array([1.0]), opening=4.0)[0])
+    q_half_one = float(theory.piston_q(np.array([1.0]), opening=2.0)[0])
     check("the free-space curve meets the baffled curve at ka = 1",
           close(q_free_one, q_half_one, 1e-9),
           f"{q_free_one:.6f} vs {q_half_one:.6f}")
+    # a tighter space (a wall, a corner) squeezes the same power into less: the
+    # baffled curve scaled by 2/opening -> Q 4 (6 dB) and Q 8 (9 dB) at low ka.
+    q_quarter = float(theory.piston_q(np.array([1e-6]), opening=1.0)[0])
+    check("piston Q -> 4 (quarter space) for ka -> 0", close(q_quarter, 4.0, 1e-4),
+          f"{q_quarter:.6f}")
+    q_eighth = float(theory.piston_q(np.array([1e-6]), opening=0.5)[0])
+    check("piston Q -> 8 (eighth space) for ka -> 0", close(q_eighth, 8.0, 1e-4),
+          f"{q_eighth:.6f}")
+    di_quarter = float(theory.piston_di(0.01, opening=1.0)[0])
+    check("piston DI(quarter space) -> 6.02 dB for ka -> 0",
+          abs(di_quarter - 6.0206) < 0.05, f"DI = {di_quarter:.4f} dB")
+    di_eighth = float(theory.piston_di(0.01, opening=0.5)[0])
+    check("piston DI(eighth space) -> 9.03 dB for ka -> 0",
+          abs(di_eighth - 9.0309) < 0.05, f"DI = {di_eighth:.4f} dB")
 
 
 def test_driver_electrical():

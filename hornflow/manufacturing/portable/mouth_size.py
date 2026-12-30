@@ -78,10 +78,10 @@ def mouth_options(params, areas=(1.6, 1.2, 0.9), *, length_m=None) -> list:
         target = replace(params.target, fc=None)
         free = response.simulate(replace(
             params, horn=horn, target=target,
-            simulation=replace(params.simulation, half_space=False)))
+            simulation=replace(params.simulation, solid_angle_sr=4.0 * math.pi)))
         ground = response.simulate(replace(
             params, horn=horn, target=target,
-            simulation=replace(params.simulation, half_space=True)))
+            simulation=replace(params.simulation, solid_angle_sr=2.0 * math.pi)))
         if params.horn.mouth_shape == "rectangular":
             aspect = float(params.horn.mouth_aspect)
             width = math.sqrt(float(area) * aspect)

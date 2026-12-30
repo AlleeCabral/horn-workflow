@@ -37,7 +37,7 @@ CURVES = {
 }
 
 # The 1-D ground model at the same 32 frequencies, for the same length (1.499 m)
-# and half_space on: the path mouth_size.mouth_options uses, sampled at the
+# and half space on (2 pi): the path mouth_size.mouth_options uses, sampled at the
 # 3-D run's own frequencies so the Build chart can overlay them.
 CURVES_1D = {
     1.6: [93.912, 95.048, 96.196, 97.357, 98.533, 99.727, 100.939, 102.162, 103.378, 104.539, 105.567, 106.343, 106.764, 106.798, 106.53, 106.097, 105.633, 105.23, 104.943, 104.799, 104.806, 104.942, 105.16, 105.368, 105.444, 105.291, 104.899, 104.373, 103.867, 103.515, 103.406, 103.571],

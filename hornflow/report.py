@@ -366,6 +366,19 @@ def summary_text(params: Params, r: Result) -> str:
     return "\n".join(lines)
 
 
+def _boundary_words(opening: float) -> str:
+    """The mounting in words, from the solid angle / pi (4 free, 2 half, 1 quarter, 0.5 eighth)."""
+    if opening >= 4.0:
+        return "(free space)"
+    if opening == 2.0:
+        return "(piston in an infinite baffle, pressure doubled)"
+    if opening == 1.0:
+        return "(quarter space, floor and one wall)"
+    if opening == 0.5:
+        return "(eighth space, a corner)"
+    return f"({opening:g} pi solid angle)"
+
+
 def write_report(params: Params, r: Result, path: str | Path,
                  figure_paths: list | None = None) -> Path:
     """Markdown report: what was simulated, with which values, and the checks."""
@@ -473,8 +486,7 @@ def write_report(params: Params, r: Result, path: str | Path,
         f"{sim.spacing}",
         f"speed of sound       {sim.c:.1f} m/s    air density {sim.rho:.3f} kg/m^3",
         f"mouth termination    {sim.mouth_termination}"
-        + ("  (piston in an infinite baffle, pressure doubled)" if sim.half_space
-           else "  (free space)"),
+        + "  " + _boundary_words(sim.opening),
         f"two-port segments    {sim.segments}",
         f"observation          {sim.observation_distance:g} m, on axis",
         "```",

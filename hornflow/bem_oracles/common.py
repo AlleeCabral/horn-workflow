@@ -115,15 +115,17 @@ def finish_at(frequencies, z, p_per_volume_velocity, *, half_space: bool = False
     ``frequencies``.  The grid is dense (400 points), so the interpolation only fills
     the gaps between two measured points.  ``half_space`` is the configuration's own
     mounting: off is free-standing 4 pi, which is what the D1 comparison needs, and on is
-    the 2 pi the 3.8 ground case compares with.
+    the 2 pi the 3.8 ground case compares with.  (The keyword keeps its old name for
+    the oracle scripts; the model itself carries the solid angle.)
     """
     from .. import response, theory
 
     from dataclasses import replace
 
     params, _candidate = _straight_candidate()
-    params = replace(params, simulation=replace(params.simulation,
-                                                half_space=bool(half_space)))
+    params = replace(params, simulation=replace(
+        params.simulation,
+        solid_angle_sr=(2.0 if half_space else 4.0) * math.pi))
     grid = np.asarray(params.simulation.frequencies(), dtype=float)
     measured = np.asarray(frequencies, dtype=float)
     z = np.asarray(z, dtype=complex)
@@ -153,7 +155,7 @@ def _one_d_series(freq) -> tuple:
     from .. import theory
 
     params, _candidate = _straight_candidate()
-    sim = replace(params.simulation, half_space=False)
+    sim = replace(params.simulation, solid_angle_sr=4.0 * math.pi)
     design = theory.solve_design(params.horn, params.target, c=sim.c, rho=sim.rho)
     freq = np.asarray(freq, dtype=float)
     z = theory.finite_throat_impedance(design, freq, sim.mouth_termination, sim.segments)

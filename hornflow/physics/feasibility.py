@@ -73,7 +73,7 @@ class FeasibilityEvaluator:
 
         xmax = drv.Xmax if drv.Xmax else 0.0
         f.displacement_spl_db = _displacement_spl(
-            f_low, drv.Sd, xmax, rho, c, half_space=params.simulation.half_space)
+            f_low, drv.Sd, xmax, rho, c, opening=params.simulation.opening)
         f.thermal_spl_db = _thermal_spl(drv, rho, c)
         f.directivity_intercept_hz = 25.0e6 / (2.0 * rm * 1e3 * max(1.0, 2.0 * 45.0))
 
@@ -115,18 +115,18 @@ def _compression_note(x: float) -> str:
     return "high compression (distortion / driver stress risk)"
 
 
-def _displacement_spl(f, Sd, Xmax, rho, c, half_space=True, r=1.0) -> float:
+def _displacement_spl(f, Sd, Xmax, rho, c, opening=2.0, r=1.0) -> float:
     """On-axis SPL from displacement alone, rms-referenced.
 
     p_peak = rho*w^2*Sd*X/(opening*pi*r) is a *peak* pressure (Xmax is a peak
     excursion), while the 20 uPa reference is an rms level, so the pressure is
     divided by :data:`RMS_TO_PEAK` before the log.  The old form reported this
-    figure 3.01 dB high, in the unsafe direction (audit P5).
+    figure 3.01 dB high, in the unsafe direction (audit P5).  ``opening`` is the
+    solid angle in units of pi (2 = half space, 4 = free space, 1 = quarter).
     """
     if Xmax <= 0.0:
         return float("-inf")
     w = 2.0 * np.pi * f
-    opening = 2.0 if half_space else 4.0
     p_peak = rho * w ** 2 * Sd * Xmax / (opening * np.pi * r)
     p_rms = p_peak / RMS_TO_PEAK
     return float(20.0 * np.log10(max(p_rms, 1e-12) / P_REF))

@@ -37,6 +37,13 @@ GENERATED_DIR = "generated"
 # its own 0.7 default: this is the brief's choice, not the advisor's.
 BIEF_K_MIN = 0.81
 
+# The solid angle the mouth radiates into, per boundary answer: free space in the
+# open, half space on the floor, quarter space on the floor against one wall
+# (wall = floor + one wall), eighth space in a corner (floor + two walls).  An
+# answer the table does not have leaves the definition's own default (2*pi).
+BOUNDARY_SOLID_ANGLE = {"free": 4.0 * math.pi, "floor": 2.0 * math.pi,
+                        "wall": math.pi, "corner": math.pi / 2.0}
+
 
 # --------------------------------------------------------------------------- #
 #  the field rules - one table, used by save-draft and by freeze
@@ -45,7 +52,7 @@ BIEF_K_MIN = 0.81
 # or "pair" (two finite numbers in the range, e.g. a width x depth in metres).
 FIELD_RULES: dict = {
     "deployment": ("text", None),
-    "boundary": ("enum", ("free", "wall", "corner")),
+    "boundary": ("enum", ("free", "floor", "wall", "corner")),
     "operating_orientation": ("enum", ("upright", "on_side", "inverted")),
     "transport_orientation": ("enum", ("upright", "on_side", "any")),
     "manufacturer": ("text", None),
@@ -707,11 +714,11 @@ class BriefStore:
                  float(values["measurement_distance_m"]))
         b = values.get("boundary")
         if b:
-            # 'free' radiates into 4*pi; a wall or a corner bounds the mouth to a
-            # half space.  This is the same 2*pi/4*pi question the BEM comparison
-            # is about, so the mapping is recorded rather than assumed.
-            setp("simulation.half_space", b in ("wall", "corner"))
-            applied["simulation.half_space.from_boundary"] = b
+            # The planes around the mouth are a solid angle: free 4*pi, floor
+            # 2*pi (half space), wall pi (quarter space), corner pi/2 (eighth
+            # space).  The mapping is recorded rather than assumed.
+            setp("simulation.solid_angle_sr", BOUNDARY_SOLID_ANGLE.get(str(b), 2.0 * math.pi))
+            applied["simulation.solid_angle_sr.from_boundary"] = b
         errors = self._driver_block(raw, values, warnings, applied,
                                     slug=slug, revision=revision)
         if errors:

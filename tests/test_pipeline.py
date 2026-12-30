@@ -646,7 +646,7 @@ if __name__ == "__main__":
 
 
 def test_the_report_words_the_ground_as_a_half_space_approximation(pipeline_run):
-    """D7: Stage 1 keeps ``half_space`` and the report says what that is."""
+    """D7: Stage 1 keeps the half-space mount and the report says what that is."""
     report = (pipeline_run / "deliverables" / "report.md").read_text(encoding="utf-8")
     assert ("Stage 1 radiation condition: ground placement approximated as half "
             "space" in report)
