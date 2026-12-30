@@ -156,12 +156,21 @@
     else { node.removeAttribute('title'); }
   }
 
+  var actionsTimer = null;
   function refreshActions() {
     // Re-render only the summary band: cheap, and it cannot disturb a form field
-    // the user is typing into elsewhere on the page.
-    var pane = document.getElementById('pane-workflow');
-    if (!pane || !pane.firstChild) return;
-    pane.replaceChild(summaryBand(), pane.firstChild);
+    // the user is typing into elsewhere on the page.  Deferred by a tick: the
+    // change event fires during the blur that a click on a band button causes,
+    // and rebuilding the band inside that event replaced the button before the
+    // click landed - the first click on Save draft did nothing (HORN-260).
+    if (actionsTimer) { return; }
+    actionsTimer = window.setTimeout(function () {
+      actionsTimer = null;
+      var pane = document.getElementById('pane-workflow');
+      var first = pane && pane.firstChild;
+      if (!first || !first.classList || !first.classList.contains('wf-band')) return;
+      pane.replaceChild(summaryBand(), first);
+    }, 0);
   }
 
   function setField(key, raw, isNumber) {

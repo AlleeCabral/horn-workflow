@@ -385,6 +385,46 @@ def test_the_page_asks_which_definition_to_start_from(tmp_path,
         timeout=15000)
 
 
+def test_one_click_saves_the_value_that_was_still_focused(tmp_path,
+                                                          live_server_factory):
+    """The blur inside the click must not rebuild the band before the click lands."""
+    import shutil
+
+    from dom_support import _page, skip_unless_available
+    from hornflow.app.actions import AppActions
+
+    skip_unless_available()
+    shutil.copytree(ROOT / "params", tmp_path / "params")
+    actions = AppActions(tmp_path,
+                         base_definition=tmp_path / "params" / "horn_jbl_1200b.yaml")
+    server = live_server_factory(actions)
+    page = _page()
+    page.goto(server.base + "/?tab=workflow", wait_until="domcontentloaded")
+    page.wait_for_selector("#f-max_mass_kg", state="attached", timeout=30000)
+    head = page.locator("#acc-h-envelope_manufacturing")
+    if head.get_attribute("aria-expanded") != "true":
+        head.click()
+    page.wait_for_selector("#f-max_depth_mm", state="visible", timeout=15000)
+
+    page.locator("#f-max_mass_kg").click()
+    page.keyboard.type("55")
+    page.keyboard.press("Tab")                 # the first edit turns Save draft on
+    save = page.locator(".brief-actions button", has_text="Save draft")
+    page.wait_for_function(
+        "() => !document.querySelector('.brief-actions button').disabled",
+        timeout=15000)
+    page.locator("#f-max_depth_mm").click()
+    page.keyboard.type("1500")                 # focus stays in this field
+    save.click()                               # one click, no Tab first
+    page.wait_for_function(
+        "() => (document.getElementById('app-note') || {}).textContent"
+        ".includes('Draft saved')", timeout=15000)
+
+    values = actions.brief.draft()["values"]
+    assert values["max_mass_kg"] == 55
+    assert values["max_depth_mm"] == 1500
+
+
 def test_driver_matching_is_forgiving_but_never_invents_one(project):
     s = _store(project)
     assert s.resolve_driver("JBL 1200B")
