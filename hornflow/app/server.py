@@ -295,7 +295,7 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/api/brief":
             out = self.actions.save_draft(body.get("values") or body)
         elif path == "/api/brief/freeze":
-            out = self.actions.freeze(body.get("values") or body)
+            out = self.actions.freeze(body.get("values") or body, base=body.get("base"))
         elif path == "/api/run":
             # `run_3d` is the Viewer's Run 3-D check button (and the brief's
             # run_3d field is the persistent form of the same choice): one run,

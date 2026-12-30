@@ -106,6 +106,7 @@
   var live = {
     on: false,          // the local host answered GET /api/view
     dirty: {},          // field key -> value typed but not saved
+    base: null,         // the starting definition chosen on a fresh project
     poll: null,
     lastState: null,
   };
@@ -525,15 +526,45 @@
       ]));
       return btn;
     }
+    // A fresh project with more than one definition in params/ has no run to say
+    // which horn the brief is built on: the page asks here, rather than leaving
+    // the freeze to a refusal that names files (HORN-260).
+    var basePick = null;
+    var defs = view.definitions || [];
+    if (live.on && !currentRunId() && defs.length > 1
+        && !(view.brief_draft || {}).definition) {
+      basePick = h('select', { id: 'f-base', class: 'finput',
+                               'aria-label': 'Starting definition' });
+      basePick.appendChild(h('option', { value: '' }, ['Choose the starting definition']));
+      defs.forEach(function (d) {
+        var opt = h('option', { value: d.name }, [d.name]);
+        if (live.base === d.name) { opt.selected = true; }
+        basePick.appendChild(opt);
+      });
+      basePick.addEventListener('change', function () {
+        live.base = basePick.value || null;
+        refreshActions();
+      });
+      acts.appendChild(h('div', { class: 'ba' }, [
+        h('label', { class: 'fl', for: 'f-base', text: 'Start from' }),
+        basePick,
+        h('div', { class: 'ba-why muted',
+                   text: 'This project holds more than one horn to start from: pick '
+                         + 'the one this brief is built on.' })
+      ]));
+    }
+    var baseChosen = !basePick || !!basePick.value;
     var canSave = live.on && dirty > 0;
-    var canFreeze = live.on && (act.freeze_brief || {}).enabled && dirty === 0;
+    var canFreeze = live.on && (act.freeze_brief || {}).enabled && dirty === 0
+      && baseChosen;
     var saveWhy = live.on ? (dirty
       ? dirty + ' edited value' + (dirty === 1 ? '' : 's') + ' not saved yet.'
       : (act.save_draft || {}).reason) : (act.save_draft || {}).reason;
     var freezeWhy = live.on ? (dirty
       ? 'Save the draft first: ' + dirty + ' edited value'
         + (dirty === 1 ? '' : 's') + '.'
-      : (act.freeze_brief || {}).reason) : (act.freeze_brief || {}).reason;
+      : (!baseChosen ? 'Choose the starting definition first.'
+         : (act.freeze_brief || {}).reason)) : (act.freeze_brief || {}).reason;
 
     actionBtn('Save draft', canSave, saveWhy, function () {
       post('/api/brief', { values: live.dirty }).then(function (out) {
@@ -544,7 +575,8 @@
       }).catch(function (e) { note('Save failed: ' + e.message, 'bad'); });
     });
     actionBtn('Freeze brief', canFreeze, freezeWhy, function () {
-      post('/api/brief/freeze', { values: currentValues(), run_id: currentRunId() })
+      post('/api/brief/freeze', { values: currentValues(), run_id: currentRunId(),
+                                  base: (basePick && basePick.value) || live.base || undefined })
         .then(function (out) {
         live.dirty = {};
         applyView(out.view);

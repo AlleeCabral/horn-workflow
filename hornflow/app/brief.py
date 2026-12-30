@@ -540,14 +540,28 @@ class BriefStore:
                 "no thermal field yet, so the thermal limit stays estimate-only")
         return {}
 
-    def freeze(self, values: dict, *, author=None, now=None) -> dict:
-        """Validate, write the definition, prove it loads, then record the revision."""
+    def freeze(self, values: dict, *, author=None, now=None, base=None) -> dict:
+        """Validate, write the definition, prove it loads, then record the revision.
+
+        ``base`` names the definition the brief is built on, by file name, when
+        the project holds more than one and no run has chosen one yet (a fresh
+        project).  It is remembered for the rest of this session.
+        """
         import copy
         import hashlib
 
         from ..domain.ids import canonical_json
         from .actions import ApiError            # lazy: actions imports this module
 
+        if base:
+            picks = {p.name: p for p in self.definition_choices()}
+            if base not in picks:
+                raise ApiError(
+                    "unknown_base",
+                    f"{base!r} is not one of the project's definitions: "
+                    f"{', '.join(sorted(picks))}",
+                    status=400, choices=sorted(picks))
+            self.base_definition = picks[base]
         if self.base_definition is None:
             choices = [str(p.relative_to(self.root)) for p in self.definition_choices()]
             raise ApiError(

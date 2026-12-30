@@ -532,8 +532,12 @@ class AppActions:
         out["view"] = self.view()
         return out
 
-    def freeze(self, values: dict) -> dict:
-        """Freeze only when the model says every hard-required answer is present."""
+    def freeze(self, values: dict, *, base=None) -> dict:
+        """Freeze only when the model says every hard-required answer is present.
+
+        ``base`` is the starting definition's file name, chosen in the page when
+        a fresh project holds more than one; the brief store resolves it.
+        """
         check = _view.build_view(self._state() or {}, run_dir=self.run_dir,
                                 brief=values or {}, host="local")
         completion = check["completion"]
@@ -542,7 +546,7 @@ class AppActions:
                 "_completion": f"{completion['blocker_count']} required answer(s) "
                                f"still missing"},
                 "warnings": [], "view": self.view()}
-        out = self.brief.freeze(values or {}, author=self.author)
+        out = self.brief.freeze(values or {}, author=self.author, base=base)
         out["view"] = self.view()
         return out
 

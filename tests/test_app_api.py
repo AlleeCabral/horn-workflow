@@ -318,6 +318,73 @@ def test_driver_from_ts_is_the_inverse_of_the_driver_model():
     assert got["Re"] == pytest.approx(driver.Re)
 
 
+# --------------------------------------------------------------------------- #
+#  HORN-260: a fresh project picks the definition the brief starts from
+# --------------------------------------------------------------------------- #
+def test_a_fresh_project_takes_its_base_by_name(tmp_path):
+    """Two definitions and no run: the freeze asks, and a bad name is refused."""
+    import shutil
+
+    from hornflow.app.actions import ApiError
+
+    shutil.copytree(ROOT / "params", tmp_path / "params")
+    s = BriefStore(tmp_path)
+    assert s.base_definition is None
+    with pytest.raises(ApiError) as exc:
+        s.freeze(dict(ANSWERS))
+    assert exc.value.code == "base_ambiguous"
+    with pytest.raises(ApiError) as exc:
+        s.freeze(dict(ANSWERS), base="no_such_file.yaml")
+    assert exc.value.code == "unknown_base" and exc.value.status == 400
+
+    out = s.freeze(dict(ANSWERS), base="horn_jbl_1200b.yaml")
+
+    assert out["ok"] is True, out
+    assert s.base_definition.name == "horn_jbl_1200b.yaml"
+    gen = yaml.safe_load((tmp_path / out["definition"]).read_text(encoding="utf-8"))
+    # 260 mm is the JBL's throat; the other file in params/ has 300 mm, so the
+    # chosen base and not the first file in params/ was used.
+    assert gen["horn"]["throat_diameter"] == 260.0
+
+
+def test_freeze_through_the_actions_uses_the_chosen_base(tmp_path):
+    import shutil
+
+    from hornflow.app.actions import AppActions
+
+    shutil.copytree(ROOT / "params", tmp_path / "params")
+    a = AppActions(tmp_path)                 # no --base, no run: a fresh project
+    out = a.freeze(dict(ANSWERS), base="horn_jbl_1200b.yaml")
+    assert out["ok"] is True, out
+    assert out["view"]["current_state"]["brief_revision"] == 1
+    assert a.brief.base_definition.name == "horn_jbl_1200b.yaml"
+
+
+def test_the_page_asks_which_definition_to_start_from(tmp_path,
+                                                      live_server_factory):
+    """The select is in the page on a fresh project and gone once a brief exists."""
+    import shutil
+
+    from dom_support import _page, skip_unless_available
+    from hornflow.app.actions import AppActions
+
+    skip_unless_available()
+    shutil.copytree(ROOT / "params", tmp_path / "params")
+    server = live_server_factory(AppActions(tmp_path))
+    page = _page()
+    page.goto(server.base + "/?tab=workflow", wait_until="domcontentloaded")
+    page.wait_for_selector("#f-base", timeout=30000)
+    names = page.eval_on_selector_all("#f-base option",
+                                      "els => els.map(e => e.value)")
+    assert names == ["", "horn_80_250Hz.yaml", "horn_jbl_1200b.yaml"]
+    freeze = page.locator(".brief-actions button", has_text="Freeze brief")
+    assert freeze.is_disabled()
+    page.select_option("#f-base", "horn_jbl_1200b.yaml")
+    page.wait_for_function(
+        "() => document.querySelector('#f-base').value === 'horn_jbl_1200b.yaml'",
+        timeout=15000)
+
+
 def test_driver_matching_is_forgiving_but_never_invents_one(project):
     s = _store(project)
     assert s.resolve_driver("JBL 1200B")
