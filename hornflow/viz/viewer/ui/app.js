@@ -494,6 +494,21 @@
     row('3-D check', cs.three_d_label || 'not started');
     b.body.appendChild(kv);
 
+    // The run's own warnings (a manufacturing output the pipeline skipped): the
+    // count is the row above, the words are here, where the brief's own
+    // warnings sit too.
+    var runWarnings = cs.run_warnings || [];
+    if (runWarnings.length) {
+      b.body.appendChild(h('div', { class: 'brief-warnings', 'data-run-warnings': 'true' },
+        [h('div', { class: 'ba-why warn',
+                    text: runWarnings.length + ' warning'
+                          + (runWarnings.length === 1 ? '' : 's')
+                          + ' on this run:' })]
+          .concat(runWarnings.map(function (w) {
+            return h('div', { class: 'ba-why muted', text: '\u2022 ' + w });
+          }))));
+    }
+
     // exactly one primary action, visually obvious
     var primary = h('div', { class: 'primary-action' });
     primary.appendChild(h('div', { class: 'pa-label', text: na.label || 'nothing to do' }));

@@ -46,13 +46,19 @@ overlaid. These previews are models, not measurements or 3-D validation.
 The **Tutorial** button in the header (or `?tour=1` on the address) walks a fresh
 project from an empty brief to the comparison in eighteen numbered steps. It
 fills the brief for a speaker that is not in the driver library (a B&C 18TBW100
-from its data sheet), freezes it, runs the horn, tunes a second cut-off on the
-Bench and saves it as its own run, opens the Diary comparison, and ends at the
-Sound tab's 3-D check. Each step rings the control it is about and does what its
-text says when you press Next. The 3-D step starts the shipped HORN example
-(`params/horn_jbl_1200b.yaml`) because the 3-D check in CI can only build a
-design that is committed in the repository, and a brief-frozen horn lives in
-`.hornflow/`.
+from its data sheet: Fs 35 Hz, Qes 0.41, Qms 8, Vas 175 L, Sd 1210 cm2, Re 5.3
+ohm, Xmax 12 mm), freezes it (throat 395 mm, cut-off 50.7 Hz, length 1600 mm,
+mouth 2.39 m2), runs the horn, tunes a second cut-off on the Bench (40 Hz, a
+1.28 m2 mouth; 63.2 kg against 74.8 kg and 1636 mm against 1993 mm outside) and
+saves it as its own run, opens the Diary comparison, and ends at the Sound tab's
+3-D check. The 395 mm throat is wider than the 256 mm print bed, so the run
+skips the printed-ring (portable/skeleton) build with a stored warning ("make
+this part from plywood") and completes with the additive and plywood variants;
+the summary band and the report print that warning. Each step rings the control
+it is about and does what its text says when you press Next. The 3-D step starts
+the shipped HORN example (`params/horn_jbl_1200b.yaml`) because the 3-D check in
+CI can only build a design that is committed in the repository, and a
+brief-frozen horn lives in `.hornflow/`.
 
 Run a design from the command line with
 `python3 run_pipeline.py params/horn_jbl_1200b.yaml --out runs`, and check the

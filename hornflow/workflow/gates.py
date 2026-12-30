@@ -278,10 +278,22 @@ def _full_range_warning(a: dict) -> GateResult:
                       "ONE_DIMENSIONAL_SIMULATION", measurement=meas)
 
 
+def _skipped_variant_gate(name: str, detail: str) -> GateResult:
+    """A gate with no manufacturing variant to read: skipped, with a warning.
+
+    A manufacturing output that could not be built is a warning on the run
+    (``Pipeline.stage_manufacturing``), not a hard rejection of the acoustics,
+    so the gate passes with status ``warning`` and says what was skipped.
+    """
+    return GateResult(name, True, detail, "ANALYTICAL_ESTIMATE", status="warning")
+
+
 def hard_gates(params, feasibility, runs, variants=None, limits=None,
-               excursion=None) -> list:
+               excursion=None, manufacturing_warnings=None) -> list:
     limits = dict(limits or {})
     out = []
+    why = ("; ".join(str(w) for w in manufacturing_warnings or [])
+           or "the manufacturing stage built no variant")
 
     # excursion vs Xmax at the amplifier voltage (decision D2); the analysis is
     # computed once by the pipeline, so state.json and the report agree
@@ -315,6 +327,10 @@ def hard_gates(params, feasibility, runs, variants=None, limits=None,
             out.append(GateResult("size<=max", ok,
                                   f"min gross volume {min(vols):.3f} m^3 vs {max_vol}",
                                   "ANALYTICAL_ESTIMATE"))
+        elif not variants:
+            out.append(_skipped_variant_gate(
+                "size<=max", "no manufacturing variant built, so the size gate "
+                f"was skipped: {why}"))
 
     # manufacturing watertight (any valid variant must be watertight)
     if variants:
@@ -322,6 +338,10 @@ def hard_gates(params, feasibility, runs, variants=None, limits=None,
         out.append(GateResult("watertight_variant", ok,
                               "at least one watertight manufacturing variant",
                               "ANALYTICAL_ESTIMATE"))
+    else:
+        out.append(_skipped_variant_gate(
+            "watertight_variant", "no manufacturing variant built, so the "
+            f"watertight check was skipped: {why}"))
     return out
 
 

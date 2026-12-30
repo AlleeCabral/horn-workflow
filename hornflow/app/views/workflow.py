@@ -630,6 +630,10 @@ def _current_state(state: dict, check: dict, gates: list, questions: list,
                       if f["provenance"] in ("DEFAULT", "ESTIMATED"))
     comp = completion or {}
     current = next((r for r in (stages or []) if r.get("open_by_default")), None)
+    # The run's own warnings: a manufacturing output the pipeline skipped (a
+    # throat ring wider than the print bed, say).  They are kept on the state so
+    # the summary band counts and lists them, not only logs.jsonl.
+    run_warnings = [str(w) for w in (state.get("manufacturing_warnings") or [])]
     return {
         "brief_revision": (validation.get("brief") or {}).get("revision"),
         "input_hash": (validation.get("brief") or {}).get("input_hash"),
@@ -648,7 +652,8 @@ def _current_state(state: dict, check: dict, gates: list, questions: list,
         "solver": check["solver"],
         "solver_version": check["solver_version"],
         "assumptions": assumptions,
-        "warnings": 0,
+        "warnings": len(run_warnings),
+        "run_warnings": run_warnings,
         # completion is emitted by the model, never derived in the browser
         "questions_complete": comp.get("complete"),
         "required_fields_total": comp.get("required_fields_total"),

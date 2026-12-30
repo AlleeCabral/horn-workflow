@@ -51,11 +51,19 @@ def review(state, *, gates, runs, fold_candidates, variants, scores) -> list:
                             "reject" if bad_folds else "info"))
 
     # 5. manufacturing variants revalidated against the master
-    bad_var = [v.variant_id for v in variants
-               if "area_law_rms" not in (v.deviations or {})]
-    findings.append(Finding("variant_revalidation", not bad_var,
-                            "every variant reports area-law deviation"
-                            if not bad_var else f"{len(bad_var)} variant(s) unvalidated"))
+    if variants:
+        bad_var = [v.variant_id for v in variants
+                   if "area_law_rms" not in (v.deviations or {})]
+        findings.append(Finding("variant_revalidation", not bad_var,
+                                "every variant reports area-law deviation"
+                                if not bad_var else f"{len(bad_var)} variant(s) unvalidated"))
+    else:
+        # No variant was built (a manufacturing output was skipped with a
+        # warning): there is nothing to revalidate, and the run says so rather
+        # than claiming every variant passed.
+        findings.append(Finding("variant_revalidation", False,
+                                "no manufacturing variant was built, so none "
+                                "could be revalidated", "warning"))
 
     # 6. folded horn not chosen *only* because of preference
     findings.append(_preference_check(scores))

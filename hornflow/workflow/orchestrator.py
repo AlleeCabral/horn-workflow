@@ -724,30 +724,63 @@ class Pipeline:
 
     # ------------------------------------------------------------------ 12
     def stage_manufacturing(self):
+        """Build the three manufacturing outputs; a failed one is a warning.
+
+        Each output is wrapped on its own: a part that cannot be printed (a
+        throat ring wider than the 256 mm bed, say) is a warning about that
+        build, not a failure of the run.  The acoustic and safety stages have
+        already run and their numbers stand, so the stage still passes; the
+        message is logged and kept on the state (``manufacturing_warnings``),
+        where the report and the app can say what was skipped.
+        """
         from ..manufacturing import meshbuild as _mb
         c = self.chosen_fold
         wall = float(self.limits.get("wall_mm", 18.0))
-        add = AdditiveTransformer().transform(
-            c, {"wall_mm": wall, "build_volume_mm": (350, 350, 350)})
-        shell = _mb.shell_mesh(c, wall_mm=wall, k=4)
-        stl = self.deliverables / "printed.stl"
-        exporters.write_stl(shell, stl, "printed")
-        add.artifacts["stl"] = self._rel(stl)
-        ply = PlywoodTransformer().transform(
-            c, {"master": self.master,
-                "facet_len_mm": float(self.limits.get("facet_len_mm", 250.0))})
-        port = PortableTransformer().transform(
-            c, {"master": self.master,
-                "split_mm": self.params.portable.split_mm,
-                "variant": self.params.portable.variant,
-                "panel_material": self.params.manufacturing.panel_material,
-                "panel_thickness_mm": self.params.manufacturing.panel_thickness_mm})
+        warnings: list = []
+        built = []
+
+        def skip(output: str, exc: Exception) -> None:
+            message = f"{output}: {exc}"
+            warnings.append(message)
+            self.log.log(Stage.MANUFACTURING_TRANSFORMATION.value,
+                         "manufacturing_output_skipped", severity="warning",
+                         detail=message)
+
+        try:
+            add = AdditiveTransformer().transform(
+                c, {"wall_mm": wall, "build_volume_mm": (350, 350, 350)})
+            shell = _mb.shell_mesh(c, wall_mm=wall, k=4)
+            stl = self.deliverables / "printed.stl"
+            exporters.write_stl(shell, stl, "printed")
+            add.artifacts["stl"] = self._rel(stl)
+            built.append(add)
+        except Exception as exc:                       # noqa: BLE001 - one output only
+            skip("3D-print (additive) build", exc)
+        try:
+            built.append(PlywoodTransformer().transform(
+                c, {"master": self.master,
+                    "facet_len_mm": float(self.limits.get("facet_len_mm", 250.0))}))
+        except Exception as exc:                       # noqa: BLE001
+            skip("plywood build", exc)
+        try:
+            port = PortableTransformer().transform(
+                c, {"master": self.master,
+                    "split_mm": self.params.portable.split_mm,
+                    "variant": self.params.portable.variant,
+                    "panel_material": self.params.manufacturing.panel_material,
+                    "panel_thickness_mm": self.params.manufacturing.panel_thickness_mm})
+            portable_report.write_run_folder(self.deliverables, self.params, self.master)
+            self.state.extra["portable"] = portable_report.portable_block(
+                self.params, self.master)
+            built.append(port)
+        except Exception as exc:                       # noqa: BLE001
+            self.state.extra.pop("portable", None)
+            skip("portable / skeleton build", exc)
         self._deferred = {kind: str(exporters.deferred_stub(kind, self.deliverables, reason))
                           for kind, reason in exporters.DEFERRED.items()}
-        self.variants = [add, ply, port]
-        portable_report.write_run_folder(self.deliverables, self.params, self.master)
-        self.state.extra["portable"] = portable_report.portable_block(
-            self.params, self.master)
+        self.variants = built
+        if warnings:
+            self.state.extra["manufacturing_warnings"] = list(warnings)
         self.state.manufacturing_variants = [v.to_dict() for v in self.variants]
         return "passed"
 
@@ -764,9 +797,10 @@ class Pipeline:
     def stage_critique(self):
         self.excursion = gate_mod.excursion_analysis(self.params,
                                                      list(self.runs.values()))
-        self.gates = gate_mod.hard_gates(self.params, self.feasibility,
-                                         list(self.runs.values()), self.variants,
-                                         self.limits, excursion=self.excursion)
+        self.gates = gate_mod.hard_gates(
+            self.params, self.feasibility, list(self.runs.values()), self.variants,
+            self.limits, excursion=self.excursion,
+            manufacturing_warnings=self.state.extra.get("manufacturing_warnings"))
         # the gates were never stored: a report could not be re-read without them
         self.state.validation["gates"] = [g.to_dict() for g in self.gates]
         self.state.validation["excursion"] = self.excursion
@@ -837,6 +871,8 @@ class Pipeline:
             "input_rel": ((self.state.run or {}).get("inputs") or {}).get(
                 "definition", "inputs/definition.yaml"),
             "variants": self.variants, "sensitivity": self.sensitivity,
+            "manufacturing_warnings": list(self.state.extra.get("manufacturing_warnings")
+                                           or []),
             "gates": self.gates, "critic": self.findings, "viz_files": self.viz_files,
             "excursion": self.excursion,
         }

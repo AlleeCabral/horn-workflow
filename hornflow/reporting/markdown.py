@@ -510,6 +510,12 @@ def _render_tail(ctx: dict) -> str:
 
     geometry_note = manufacturing_geometry_note(ctx.get("validation"))
     L += ["## 14. 3D-print variant", ""]
+    # A manufacturing output that could not be built was skipped with a warning
+    # by the pipeline; the run stands, and the report says what was left out.
+    for warning in ctx.get("manufacturing_warnings") or []:
+        L += [f"* WARNING: {warning}"]
+    if ctx.get("manufacturing_warnings"):
+        L += [""]
     if geometry_note:
         L += [f"* {geometry_note}", ""]
     L += _variant_block(_by_method(variants, "additive"))

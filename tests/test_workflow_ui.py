@@ -459,6 +459,25 @@ def test_the_workflow_tab_still_counts_blockers_on_a_run_that_has_stages_left():
     assert "Answers for the next brief revision" not in pane
 
 
+def test_the_summary_band_lists_a_runs_own_warnings():
+    """A manufacturing output the pipeline skipped is shown, not only logged.
+
+    The state carries ``manufacturing_warnings``; the summary band counts them
+    in ``validation warnings`` and lists the words under it.
+    """
+    state = _state()
+    state["manufacturing_warnings"] = [
+        "portable / skeleton build: S00 R4 throat ring wide wall 1/2: a 346 mm "
+        "wide piece does not fit this bed even when short: make this part from "
+        "plywood"]
+    view = V.build_view(state, now=FIXED_NOW)
+
+    assert view["current_state"]["warnings"] == 1
+    pane = _rendered_pane(_dom(_render(view), tab="workflow"))
+    assert "1 warning on this run" in pane
+    assert "make this part from plywood" in pane
+
+
 
 
 def _preview_body(mean):

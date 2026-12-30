@@ -28,21 +28,24 @@
     model: '18TBW100',
     data_source: 'datasheet',
     ts_set: 'datasheet',
-    ts_fs_hz: '30', ts_qes: '0.42', ts_qms: '7.5',
-    ts_vas_l: '150', ts_sd_cm2: '850', ts_re_ohm: '5.1',
-    Xmax: '11', xmax_convention: 'one-way',
+    // the B&C 18TBW100 sheet: Fs 35, Qes 0.41, Qms 8, Vas 175 L, Sd 1210 cm2,
+    // Re 5.3 ohm; Xmax 12 mm one-way.  The freeze writes throat 395 mm,
+    // cut-off 50.7 Hz, length 1600 mm, mouth 2.39 m2 (the 1600 mm depth budget).
+    ts_fs_hz: '35', ts_qes: '0.41', ts_qms: '8',
+    ts_vas_l: '175', ts_sd_cm2: '1210', ts_re_ohm: '5.3',
+    Xmax: '12', xmax_convention: 'one-way',
     thermal_power_w: '1000', min_safe_impedance_ohm: '4',
     f_min_hz: '35', f_max_hz: '160',
     spl_continuous_db: '105', measurement_distance_m: '1',
-    max_width_mm: '1200', max_height_mm: '1800', max_depth_mm: '1600',
-    max_mass_kg: '60', method: 'plywood'
+    max_width_mm: '1200', max_height_mm: '2000', max_depth_mm: '1600',
+    max_mass_kg: '80', method: 'plywood'
   };
   // The shipped definition the 3-D check can solve: CI builds what is in the
   // repository, and a brief-frozen horn lives in .hornflow/, which is not.
   var EXAMPLE_DEFINITION = 'horn_jbl_1200b.yaml';
   // The second design: the same horn cut lower.  The flare then reaches a
-  // smaller mouth (0.83 m2) - the compare says what that costs.
-  var SECOND_CUTOFF_HZ = 50;
+  // smaller mouth (1.28 m2) - the compare says what that costs.
+  var SECOND_CUTOFF_HZ = 40;
 
   function view() { return window.HornflowView || {}; }
   function byId(id) { return document.getElementById(id); }
@@ -174,7 +177,7 @@
     {
       target: '#f-ts_fs_hz',
       title: 'The six numbers a data sheet gives',
-      text: 'Fs 30 Hz, Qes 0.42, Qms 7.5, Vas 150 L, Sd 850 cm\u00b2, Re 5.1 \u03a9: '
+      text: 'Fs 35 Hz, Qes 0.41, Qms 8, Vas 175 L, Sd 1210 cm\u00b2, Re 5.3 \u03a9: '
             + 'together they are the speaker model (moving mass, compliance, loss '
             + 'and motor force follow from them). All six, or none: without them a '
             + 'model that has no driver file is refused, and the note names what '
@@ -187,7 +190,7 @@
     {
       target: '#f-Xmax',
       title: 'The limits that protect the speaker',
-      text: 'Xmax is how far the cone may travel one way, 11 mm here; the '
+      text: 'Xmax is how far the cone may travel one way, 12 mm here; the '
             + 'convention says whether the sheet quotes one-way or peak-to-peak. '
             + 'The thermal rating and the amplifier\u2019s minimum impedance feed '
             + 'the other two safety checks.',
@@ -212,7 +215,7 @@
     {
       target: '#f-max_depth_mm',
       title: 'The box it has to fit',
-      text: '1200 x 1800 x 1600 mm, 60 kg, cut from plywood. The depth is the '
+      text: '1200 x 2000 x 1600 mm, 80 kg, cut from plywood. The depth is the '
             + 'outside of the finished horn: the freeze sizes the horn to it (the '
             + 'cut-off is the lowest that reaches the mouth rule inside this depth, '
             + 'then throat, length and mouth follow), and the fold check refuses '
@@ -243,9 +246,10 @@
       target: '.brief-actions',
       title: 'Freeze the brief',
       text: 'Freeze writes the definition file the pipeline loads: the throat from '
-            + 'this speaker\u2019s cone, the cut-off, length and mouth from the depth '
-            + 'budget (k*rm = 0.81), and the rear chamber the base driver carried '
-            + '(with a warning that says so). It refuses while a required answer is '
+            + 'this speaker\u2019s cone (1.00 x Sd, 395 mm), the cut-off, length and '
+            + 'mouth from the depth budget (k*rm = 0.81: 50.7 Hz, 1600 mm, 2.39 m\u00b2), '
+            + 'and the rear chamber the base driver carried (with a warning that '
+            + 'says so). It refuses while a required answer is '
             + 'missing, or when a model without a driver file has fewer than six '
             + 'T/S numbers.',
       act: function () {
@@ -269,8 +273,10 @@
       target: '.run-btns',
       title: 'Start the run',
       text: 'The pipeline runs here, in a few seconds: the gate checks, the folded '
-            + 'layouts, the portable build, the report and this page. Next presses '
-            + 'Start run and waits for it to end.',
+            + 'layouts, the portable build, the report and this page. The 395 mm '
+            + 'throat is wider than the 256 mm print bed, so the printed-ring build '
+            + 'is skipped with a warning ("make this part from plywood") and the run '
+            + 'still finishes. Next presses Start run and waits for it to end.',
       act: function () {
         clickButton('.run-btns', 'Start run');
         return waitRun(((view().run || {}).run_id) || null)
@@ -280,10 +286,10 @@
     {
       target: '[data-key="target.fc"]',
       title: 'Design 2: the same horn, cut lower',
-      text: 'The Bench tunes a finished run. Moving the cut-off from 62 Hz to '
-            + '50 Hz changes the flare, and with the same throat and length the '
-            + 'mouth it reaches gets smaller (about 0.83 m\u00b2). Next switches to '
-            + 'the Bench and sets 50 Hz; the curve previews live.',
+      text: 'The Bench tunes a finished run. Moving the cut-off from 50.7 Hz to '
+            + '40 Hz changes the flare, and with the same throat and length the '
+            + 'mouth it reaches gets smaller (about 1.28 m\u00b2). Next switches to '
+            + 'the Bench and sets 40 Hz; the curve previews live.',
       act: function () {
         tab('bench');
         return waitFor(function () {
@@ -309,7 +315,7 @@
       target: '#tab-diary',
       title: 'Compare the two designs',
       text: 'The Diary keeps every run. Next opens it and picks the two: A the '
-            + 'horn at 62 Hz, B the same horn at 50 Hz.',
+            + 'horn at 50.7 Hz (2.39 m\u00b2 mouth), B the same horn at 40 Hz (1.28 m\u00b2).',
       act: function () {
         tab('diary');
         return waitFor(function () {
@@ -331,9 +337,10 @@
       target: '[data-compare="card"]',
       title: 'What the comparison says',
       text: 'Mean level and variation are each run\u2019s own 1-D model, at one drive '
-            + 'and one distance. Mass, outside size, mouth area and path length are '
-            + 'the build differences. The two mouths differ (1.60 and 0.83 m\u00b2), so '
-            + 'the 1-D model shows both levels and names no winner on them: a '
+            + 'and one distance. The build differences: mass 74.8 kg against 63.2 kg, '
+            + 'outside 1993 mm against 1636 mm, mouth 2.39 m\u00b2 against 1.28 m\u00b2 '
+            + '(4 panels each, the same 1.60 m path). The two mouths differ (1.28 and 2.39 m\u00b2), '
+            + 'so the 1-D model shows both levels and names no winner on them: a '
             + 'bigger mouth radiates differently, and only a 3-D solve can judge '
             + 'that. The rows under "What differs" are the comparison to act on.',
       act: null
