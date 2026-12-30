@@ -690,6 +690,43 @@ def test_a_run_that_stores_no_distance_ranks_no_level(diary_root, tmp_path):
     assert rows["mass_kg"]["better"] in ("a", "b")
 
 
+def test_two_runs_of_one_mouth_are_ranked_on_their_own_1d_level(diary_root, tmp_path):
+    """The level compared is each run's own simulation, not the best-overall screen.
+
+    ``diary_root``'s two runs carry two mouths (the length moves the mouth with
+    the flare), which the mouth sentence answers.  With one mouth the level rows
+    are ranked, and the number in them is the one ``simulation_runs[0]`` measured:
+    the sealed box the best-overall recommendation shows is another architecture.
+    """
+    short, long = _ids(diary_root)
+    root = tmp_path / "runs"
+    for run_id in (short, long):
+        shutil.copytree(Path(diary_root) / run_id, root / run_id)
+    source = json.loads((Path(diary_root) / short / "state.json").read_text(encoding="utf-8"))
+    mouth = source["architecture_candidates"][0]["master"]["mouth_area_m2"]
+    target = root / long / "state.json"
+    raw = json.loads(target.read_text(encoding="utf-8"))
+    raw["architecture_candidates"][0]["master"]["mouth_area_m2"] = mouth
+    target.write_text(json.dumps(raw), encoding="utf-8")
+
+    out = diary.compare(root, short, long)
+    rows = {row["key"]: row for row in out["rows"]}
+
+    for side, run_id in (("a", short), ("b", long)):
+        state = json.loads((Path(diary_root) / run_id / "state.json")
+                           .read_text(encoding="utf-8"))
+        metrics = state["simulation_runs"][0]["metrics"]
+        for key in ("spl_mean_db", "spl_variation_db"):
+            assert rows[key][side] == pytest.approx(metrics[key]), (key, side)
+    level = rows["spl_mean_db"]
+    assert level["better"] in ("a", "b", None)
+    assert level["better_text"] in ("A", "B", "even")
+    assert level["note"].startswith("at ") and level["note"].endswith(" m")
+    assert rows["spl_variation_db"]["note"] == level["note"]
+    assert out["note"] is None                      # one mouth: no mouth sentence
+    assert out["reason"] is None
+
+
 @pytest.mark.parametrize("field,value", [
     ("solver", "different-solver"),
     ("solver_version", None),

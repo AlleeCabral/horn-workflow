@@ -225,12 +225,18 @@ def design_values(state: dict) -> dict:
 
     The design is the run's own record (ADR-0019): its fold candidate carries the mass,
     the panels and the box, the master carries the mouth the design was built with, and
-    the recommendation carries the level.  A run stored before one of those blocks
-    existed has no value, not a zero.
+    the run's own 1-D simulation carries the level.  The level is the horn's, not the
+    best-overall recommendation's: that one is the sealed box screen, and ranking two
+    horns on it showed the same 90.3 dB for both (the architecture the simulation
+    belongs to never matched it).  A run stored before the simulation metrics existed
+    falls back to the recommendation, and ``_level_comparison_problem`` then refuses to
+    rank it.  A run stored before one of those blocks existed has no value, not a zero.
     """
     from ..bend import design_fold
 
     best = (state.get("final_recommendations") or {}).get("best_overall") or {}
+    sim = (state.get("simulation_runs") or [{}])[0] or {}
+    metrics = sim.get("metrics") or {}
     candidates = state.get("architecture_candidates") or []
     master = ((candidates[0] or {}).get("master") or {}) if candidates else {}
     fold = design_fold(state)
@@ -240,8 +246,11 @@ def design_values(state: dict) -> dict:
              packaging.get("bbox_d_m")) if value]
     area_law = (fold.get("area_report") or {}).get("rms")
     return {
-        "spl_mean_db": best.get("spl_mean_db"),
-        "spl_variation_db": best.get("spl_variation_db"),
+        "spl_mean_db": (metrics["spl_mean_db"] if metrics.get("spl_mean_db") is not None
+                        else best.get("spl_mean_db")),
+        "spl_variation_db": (metrics["spl_variation_db"]
+                             if metrics.get("spl_variation_db") is not None
+                             else best.get("spl_variation_db")),
         "mass_kg": packaging.get("mass_kg"),
         "panel_count": packaging.get("unique_panel_count"),
         "outside_mm": int(round(max(dims) * 1e3)) if dims else None,
@@ -353,9 +362,11 @@ def _level_comparison_problem(a_state: dict, b_state: dict) -> str | None:
             return f"{label} is not stored for both runs"
         if left != right:
             return f"the runs have different {label}"
-    for state, run in zip((a_state, b_state), runs):
-        best = (state.get("final_recommendations") or {}).get("best_overall") or {}
-        if not best.get("architecture_id") or best["architecture_id"] != run.get("architecture_id"):
+    for run in runs:
+        # The level compared is the one this simulation measured.  A run stored
+        # before the metrics were written falls back to the best-overall
+        # recommendation, which is another architecture; it is not ranked.
+        if (run.get("metrics") or {}).get("spl_mean_db") is None:
             return "the reported level cannot be matched to the simulation"
     bands = [((state.get("constraints") or {}).get("acoustic") or {})
              for state in (a_state, b_state)]
