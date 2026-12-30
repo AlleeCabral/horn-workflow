@@ -596,6 +596,19 @@
           out.ok ? ((out.warnings || []).length ? 'warn' : 'ok') : 'bad');
       }).catch(function (e) { note('Freeze failed: ' + e.message, 'bad'); });
     }, true);
+    // The frozen brief's own warnings, kept on the page: the note bar moves on
+    // and a reload shows nothing of it (the tutorial's sizing warnings, say).
+    var briefWarnings = (view.brief_draft || {}).warnings || [];
+    if (briefWarnings.length) {
+      acts.appendChild(h('div', { class: 'brief-warnings', 'data-brief-warnings': 'true' },
+        [h('div', { class: 'ba-why warn',
+                    text: briefWarnings.length + ' warning'
+                          + (briefWarnings.length === 1 ? '' : 's')
+                          + ' on the frozen brief:' })]
+          .concat(briefWarnings.map(function (w) {
+            return h('div', { class: 'ba-why muted', text: '\u2022 ' + w });
+          }))));
+    }
     b.body.appendChild(acts);
     b.body.appendChild(runBox());
     return b.root;

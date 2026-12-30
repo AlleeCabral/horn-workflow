@@ -480,6 +480,9 @@ class AppActions:
         if draft["revision"] is not None:
             v["current_state"]["brief_revision"] = draft["revision"]
             v["current_state"]["input_hash"] = draft["input_hash"]
+        # the frozen brief's own warnings stay on the page (their count is the
+        # summary band's warning count too)
+        v["current_state"]["warnings"] = len(draft.get("warnings") or [])
         v["brief_actions"] = _view.brief_actions_for(
             v["completion"], editable=True,
             changed=bool(draft["values"]) and not self._frozen_matches(draft))

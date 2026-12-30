@@ -23,13 +23,19 @@ from pathlib import Path
 
 import yaml
 
-from .. import config
+from .. import advise, config
 from ..io.artifacts import atomic_write
 
 BRIEF_DIR = ".hornflow"
 DRAFT_NAME = "brief.draft.yaml"
 FROZEN_NAME = "brief.yaml"
 GENERATED_DIR = "generated"
+
+# The mouth criterion the brief sizes a horn to: k*rm at the cut-off.  It is the
+# shipped JBL horn's own target (0.81; the paper's window is 0.7 to 1.0), so the
+# brief reproduces that design when the speaker is the JBL's.  advise.run keeps
+# its own 0.7 default: this is the brief's choice, not the advisor's.
+BIEF_K_MIN = 0.81
 
 
 # --------------------------------------------------------------------------- #
@@ -254,7 +260,9 @@ class BriefStore:
                 "revision": frozen.get("revision"),
                 "input_hash": frozen.get("input_hash"),
                 "frozen_utc": frozen.get("frozen_utc"),
-                "definition": frozen.get("definition")}
+                "definition": frozen.get("definition"),
+                # the frozen record's own warnings: they outlive the freeze response
+                "warnings": list(frozen.get("warnings") or [])}
 
     def save_draft(self, values: dict) -> dict:
         values = {k: v for k, v in (values or {}).items() if v not in (None, "")}
@@ -418,8 +426,9 @@ class BriefStore:
             out["max_external_volume_m3"] = float(vol)
         depth = values.get("max_depth_mm")
         if depth not in (None, ""):
-            # D6: the depth budget bounds the outside of the finished horn; it is
-            # not the path length (HORN-41).
+            # The depth budget bounds the finished horn's outside (HORN-41) and,
+            # since HORN-261, sizes the horn itself (_size_horn): the path length
+            # it sets is this budget, and a fold that sticks out further is refused.
             out["max_outside_depth_mm"] = float(depth)
         run_3d = values.get("run_3d")
         if run_3d not in (None, ""):
@@ -463,6 +472,10 @@ class BriefStore:
             warnings.append(
                 "the base definition's driver has no rear chamber volume, so the "
                 "sealed back chamber behind this speaker is 0 L")
+        elif copied:
+            warnings.append(
+                f"the rear chamber ({float(driver['rear_volume']) / 1000:g} L) was "
+                "copied from the base driver, not derived from your speaker")
         name = f"{slug}-r{revision}.driver.yaml"
         self.generated.mkdir(parents=True, exist_ok=True)
         self._write_yaml(self.generated / name, driver)
@@ -488,8 +501,8 @@ class BriefStore:
           would design a horn for another speaker and only warn once, in a note
           the next page load forgets.
 
-        The horn geometry stays the base definition's in every case; only the
-        driver's electro-mechanical numbers come from the brief.
+        The horn geometry is sized next, by ``_size_horn``: the throat follows
+        this speaker's Sd and the cut-off and length follow the depth budget.
         """
         d = raw.get("driver")
         if isinstance(d, dict):
@@ -539,6 +552,91 @@ class BriefStore:
                 "thermal_power_w is recorded in the brief, but the driver model has "
                 "no thermal field yet, so the thermal limit stays estimate-only")
         return {}
+
+    def _driver_sd_cm2(self, raw: dict, values: dict, applied: dict):
+        """The piston area of the driver this freeze wrote, in cm^2, or None.
+
+        The inline T/S set carries it as ts_sd_cm2, a driver block written inline
+        carries Sd, and a library driver carries Sd in its own file.  Nothing is
+        guessed from a name.
+        """
+        if applied.get("driver.from_ts") is not None:
+            return float(values["ts_sd_cm2"])
+        d = raw.get("driver")
+        if isinstance(d, dict) and d.get("Sd") not in (None, ""):
+            return float(d["Sd"])
+        ref = d.get("file") if isinstance(d, dict) else d
+        if not ref:
+            return None
+        path = Path(str(ref))
+        if not path.is_absolute():
+            beside = self.generated / path
+            path = beside if beside.is_file() else self.base_definition.parent / path
+        found = self._read_yaml(path) if path.is_file() else {}
+        if found.get("Sd") not in (None, ""):
+            return float(found["Sd"])
+        return None
+
+    def _size_horn(self, raw: dict, values: dict, warnings: list, applied: dict) -> None:
+        """Size the horn from the speaker's cone and the brief's depth budget.
+
+        The rule the shipped JBL horn was drawn by hand with: the throat is
+        1.00 x Sd (rounded to 5 mm, a number a builder can cut), and the cut-off
+        is the lowest that still reaches the mouth criterion (k*rm =
+        BIEF_K_MIN) inside the depth budget, with the length and mouth that
+        cut-off reaches.  The relations are advise.py's own (floor_fc,
+        make_candidate), so the advisor and the brief cannot disagree.
+
+        The requested f_low is left as asked: when the floor sits above it, the
+        warning says so and the horn is sized at the floor.
+        """
+        sd = self._driver_sd_cm2(raw, values, applied)
+        horn = raw.setdefault("horn", {})
+        if sd is None:
+            warnings.append("this driver has no piston area (Sd): the base "
+                            "definition's throat is kept")
+            return
+        throat_mm = round(math.sqrt(4.0 * sd * 1e-4 / math.pi) * 1e3 / 5.0) * 5.0
+        horn["throat_diameter"] = throat_mm
+        applied["horn.throat_diameter"] = throat_mm
+        depth = values.get("max_depth_mm")
+        if depth in (None, ""):
+            warnings.append("no depth budget entered; the base horn's fc and "
+                            "length are kept")
+            return
+        depth_mm = float(depth)
+        depth_m = depth_mm / 1e3
+        c = float((raw.get("simulation") or {}).get("c", 343.0) or 343.0)
+        aspect = float(horn.get("mouth_aspect", 1.6) or 1.6)
+        rt = throat_mm / 2.0 * 1e-3
+        fc_raw = advise.floor_fc(rt, depth_m, BIEF_K_MIN, c)
+        if not math.isfinite(fc_raw):
+            warnings.append(
+                f"a {depth_mm:g} mm horn cannot reach k*rm = {BIEF_K_MIN:g} at any "
+                "cut-off; the base horn's fc and length are kept")
+            return
+        cand = advise.make_candidate(fc_raw, rt, depth_m, aspect, BIEF_K_MIN, 1.0, c)
+        fc = round(fc_raw, 1)
+        target = raw.setdefault("target", {})
+        target["fc"] = fc
+        target["krm_target"] = BIEF_K_MIN
+        horn["length"] = cand.depth * 1e3
+        horn["mouth_area"] = cand.mouth_area * 1e4
+        horn["mouth_radius"] = "auto"
+        applied.update({
+            "target.fc": fc, "target.krm_target": BIEF_K_MIN,
+            "horn.length": cand.depth * 1e3, "horn.mouth_area": cand.mouth_area * 1e4,
+            "horn.mouth_radius": "auto",
+            "horn.sizing": {"sd_cm2": sd, "throat_mm": throat_mm,
+                            "depth_mm": depth_mm, "aspect": aspect,
+                            "k_min": BIEF_K_MIN, "k_rm": cand.k_rm},
+        })
+        f_low = values.get("f_min_hz")
+        if f_low not in (None, "") and float(f_low) < fc:
+            warnings.append(
+                f"{float(f_low):g} Hz is below the {fc:.1f} Hz a {depth_mm:g} mm horn "
+                f"reaches with a proper mouth (k*rm = {BIEF_K_MIN:g}); the horn is "
+                f"sized at {fc:.1f} Hz")
 
     def freeze(self, values: dict, *, author=None, now=None, base=None) -> dict:
         """Validate, write the definition, prove it loads, then record the revision.
@@ -618,6 +716,7 @@ class BriefStore:
                                     slug=slug, revision=revision)
         if errors:
             return {"ok": False, "field_errors": errors, "warnings": warnings}
+        self._size_horn(raw, values, warnings, applied)
         dance = values.get("dance_floor_m")
         sizes = ([float(v) for v in dance]
                  if isinstance(dance, (list, tuple)) and len(dance) == 2 else None)

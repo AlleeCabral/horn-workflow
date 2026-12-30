@@ -164,7 +164,7 @@ def test_freeze_writes_a_definition_the_pipeline_can_load(project):
     assert params.target.f_low == 60.0
     assert params.target.f_high == 200.0
     assert params.simulation.observation_distance == 1.0
-    assert params.horn.length == pytest.approx(1.499)  # the definition's own value
+    assert params.horn.length == pytest.approx(1.500)  # the depth budget, from _size_horn
     assert out["limits"]["max_outside_depth_mm"] == pytest.approx(1500.0)
     assert params.driver.Xmax == pytest.approx(0.01135)
     assert params.simulation.half_space is True       # boundary = corner
@@ -194,16 +194,23 @@ def test_freeze_records_revision_hash_and_what_it_applied(project):
     assert (proj / first["definition"]).is_file()
 
 
-def test_brief_depth_no_longer_sets_path_length(project):
-    """The brief's depth is the outside size, not `horn.length` (D6, HORN-41)."""
+def test_the_brief_depth_now_sizes_the_horn(project):
+    """The freeze sizes the horn: the depth budget sets length, cut-off and mouth.
+
+    It replaced D6 (HORN-41), where the brief's depth only bounded the fold: the
+    brief now designs the horn (throat from Sd, cut-off from the mouth criterion
+    inside the budget), and the fold gates still read limits.max_outside_depth_mm.
+    """
     from hornflow import config
 
     proj, _ = project
     out = _store(project).freeze({**ANSWERS, "max_depth_mm": 1200})
     assert out["ok"] is True, out
     params = config.load(proj / out["definition"])
-    assert params.horn.length == pytest.approx(1.499)          # untouched
+    assert params.horn.length == pytest.approx(1.200)         # the budget, not 1.499
+    assert out["applied"]["horn.length"] == pytest.approx(1200.0)
     assert out["limits"]["max_outside_depth_mm"] == pytest.approx(1200.0)
+    assert out["applied"]["target.fc"] > 62.0                 # a shorter horn, higher floor
 
 
 def test_the_input_hash_is_stable_for_the_same_values(project):
@@ -217,11 +224,107 @@ def test_freeze_reports_the_unmodelled_thermal_limit(project):
     assert any("thermal" in w for w in out["warnings"])
 
 
+def test_a_freeze_matched_to_the_jbl_gives_the_shipped_horn(project):
+    """Golden: the JBL's own numbers size the horn the base file was drawn to.
+
+    Throat 1.00 x Sd (528.6 cm2 -> 260 mm), cut-off from the mouth criterion
+    (k*rm = 0.81) inside the 1500 mm budget -> 62.0 Hz, mouth 1.60 m2, length
+    1500 mm.  That is params/horn_jbl_1200b.yaml to its own precision, so the
+    sizing rule is checked against the hand-made design it generalises.
+    """
+    from hornflow import config
+
+    proj, _ = project
+    out = _store(project).freeze(dict(ANSWERS))
+    assert out["ok"] is True, out
+    gen = yaml.safe_load((proj / out["definition"]).read_text(encoding="utf-8"))
+    assert gen["horn"]["throat_diameter"] == 260.0
+    assert gen["target"]["fc"] == pytest.approx(62.0, abs=0.1)
+    assert gen["target"]["krm_target"] == pytest.approx(0.81)
+    assert gen["horn"]["length"] == pytest.approx(1500.0, abs=1.0)
+    assert gen["horn"]["mouth_area"] == pytest.approx(16000.0, rel=0.01)
+    assert gen["horn"]["mouth_radius"] == "auto"
+    params = config.load(proj / out["definition"])
+    assert params.horn.throat_diameter == pytest.approx(0.260)
+    assert out["applied"]["horn.sizing"]["k_rm"] == pytest.approx(0.81, abs=0.01)
+
+
+def test_a_fifteen_inch_cone_sets_its_own_throat_and_cutoff(project):
+    """Sd 850 cm2 (the tour's speaker) -> throat 330 mm, 56.6 Hz, mouth 1.92 m2."""
+    proj, _ = project
+    out = _store(project).freeze({**ANSWERS, **B_AND_C, **TS_ANSWERS})
+    assert out["ok"] is True, out
+    gen = yaml.safe_load((proj / out["definition"]).read_text(encoding="utf-8"))
+    assert gen["horn"]["throat_diameter"] == 330.0
+    assert gen["target"]["fc"] == pytest.approx(56.6, abs=0.15)
+    assert gen["horn"]["mouth_area"] / 1e4 == pytest.approx(1.92, abs=0.02)
+    assert gen["horn"]["length"] == pytest.approx(1500.0, abs=1.0)
+
+
+def test_the_18tbw100_data_sheet_sizes_its_own_horn(project):
+    """The real B&C 18TBW100 sheet: Sd 1210 cm2, Fs 35, Qes 0.41, Qms 8, Vas 175 L."""
+    proj, _ = project
+    real = {"ts_fs_hz": 35.0, "ts_qes": 0.41, "ts_qms": 8.0,
+            "ts_vas_l": 175.0, "ts_sd_cm2": 1210.0, "ts_re_ohm": 5.3}
+    out = _store(project).freeze({**ANSWERS, "Xmax": 12.0, **B_AND_C, **real})
+    assert out["ok"] is True, out
+    gen = yaml.safe_load((proj / out["definition"]).read_text(encoding="utf-8"))
+    assert gen["horn"]["throat_diameter"] == 395.0
+    assert gen["target"]["fc"] == pytest.approx(52.7, abs=0.15)
+    assert gen["horn"]["mouth_area"] / 1e4 == pytest.approx(2.21, abs=0.03)
+
+
+def test_a_band_below_the_mouth_floor_is_named_and_f_low_is_kept(project):
+    """35 Hz asked, 62 Hz reached at 1500 mm: warn, size at the floor, keep f_low."""
+    from hornflow import config
+
+    proj, _ = project
+    s = _store(project)
+    out = s.freeze({**ANSWERS, "f_min_hz": 35})
+    assert out["ok"] is True, out
+    line = [w for w in out["warnings"] if "is below the" in w]
+    assert line, out["warnings"]
+    assert "35 Hz is below the 62.0 Hz a 1500 mm horn reaches" in line[0]
+    assert "k*rm = 0.81" in line[0]
+    params = config.load(proj / out["definition"])
+    assert params.target.f_low == 35.0                # the request stays as asked
+    # the warning outlives the response: frozen brief and the app view both carry it
+    assert line[0] in (s.draft()["warnings"])
+    frozen = yaml.safe_load((proj / ".hornflow" / "brief.yaml").read_text(encoding="utf-8"))
+    assert line[0] in frozen["warnings"]
+
+
+def test_no_depth_budget_keeps_the_base_fc_and_length(project):
+    proj, _ = project
+    values = {k: v for k, v in ANSWERS.items() if k != "max_depth_mm"}
+    out = _store(project).freeze(values)
+    assert out["ok"] is True, out
+    gen = yaml.safe_load((proj / out["definition"]).read_text(encoding="utf-8"))
+    assert any("no depth budget entered" in w for w in out["warnings"])
+    assert gen["target"]["fc"] == 62.0                # the base horn's own
+    assert gen["horn"]["length"] == 1499.0
+    assert gen["horn"]["throat_diameter"] == 260.0    # the throat still follows Sd
+
+
+def test_the_app_view_carries_the_brief_warnings(project):
+    from conftest import _actions
+
+    actions = _actions(project)
+    out = actions.freeze({**ANSWERS, "f_min_hz": 35})
+    assert out["ok"] is True, out
+    view = actions.view()
+    assert view["brief_draft"]["warnings"] == out["warnings"] or \
+        set(out["warnings"]) <= set(view["brief_draft"]["warnings"])
+    assert view["current_state"]["warnings"] == len(view["brief_draft"]["warnings"])
+    assert view["current_state"]["warnings"] >= 1
+
+
 def test_freezing_an_unloadable_definition_is_refused_and_leaves_nothing(project):
     proj, _ = project
     base = proj / "params" / "horn_jbl_1200b.yaml"
     raw = yaml.safe_load(base.read_text(encoding="utf-8"))
-    raw["horn"]["throat_diameter"] = -5.0        # the loader refuses a negative throat
+    # the profile is the base's own, not one the brief writes: the loader refuses it
+    raw["horn"]["profile"] = "no_such_profile"
     base.write_text(yaml.safe_dump(raw), encoding="utf-8")
     out = _store(project).freeze(dict(ANSWERS))
     assert out["ok"] is False
@@ -260,6 +363,8 @@ def test_freeze_with_ts_numbers_writes_a_driver_from_them(project):
                           .read_text(encoding="utf-8"))
     assert ts_written["rear_volume"] == base["rear_volume"]
     assert ts_written["rear_q"] == base["rear_q"]
+    assert any("the rear chamber (28 L) was copied from the base driver" in w
+               for w in out["warnings"])
     assert "Fr" not in ts_written          # the old driver's measured resonance
     # and the pipeline's own loader reads it back as the numbers that went in
     params = config.load(definition)
