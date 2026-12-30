@@ -75,7 +75,7 @@ class WebsterSolver:
             mouth_velocity_m_s=u_mouth / sm,
             group_delay_s=gd,
             input_power_w=power,
-            radiation_angle_sr=(2.0 * np.pi if p.simulation.half_space else 4.0 * np.pi),
+            radiation_angle_sr=float(p.simulation.solid_angle_sr),
             grid={"f_min": float(f[0]), "f_max": float(f[-1]), "n": int(len(f)),
                   "spacing": p.simulation.spacing},
             boundary=boundary or p.simulation.mouth_termination,

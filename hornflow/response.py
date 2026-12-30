@@ -146,7 +146,7 @@ def simulate(params: Params, *, throat_impedance=None, transfer=None) -> Result:
 
     r_obs = sim.observation_distance
     k = theory.k_of(f, sim.c)
-    opening = 2.0 if sim.half_space else 4.0        # baffled piston: pressure doubles
+    opening = sim.opening              # 4 free, 2 half space, 1 quarter, 0.5 eighth
     if transfer is None:
         p_axis = (1j * w * sim.rho * u_mouth * np.exp(-1j * k * r_obs)
                   / (opening * math.pi * r_obs))
@@ -155,7 +155,7 @@ def simulate(params: Params, *, throat_impedance=None, transfer=None) -> Result:
 
         p_axis = as_transfer(transfer, f) * u_mouth
     spl = 20.0 * np.log10(np.maximum(np.abs(p_axis), 1e-12) / theory.P_REF)
-    di = theory.piston_di(k * design.rm, sim.half_space)
+    di = theory.piston_di(k * design.rm, opening)
 
     derived = design.derived(params.target.f_low, params.target.krm_target)
     align = sealed_box_alignment(driver, sim.c, sim.rho)

@@ -188,7 +188,7 @@ def test_displacement_spl_is_rms_referenced():
     """Peak pressure from a peak Xmax is compared with 20 uPa *rms* (P5)."""
     from hornflow.physics.feasibility import _displacement_spl
 
-    v = _displacement_spl(50.0, 0.05286, 0.01135, 1.205, 343.0, half_space=True)
+    v = _displacement_spl(50.0, 0.05286, 0.01135, 1.205, 343.0, opening=2.0)
     peak = 20 * np.log10(1.205 * (2 * np.pi * 50) ** 2 * 0.05286 * 0.01135
                          / (2 * np.pi * 1.0) / 20e-6)
     assert abs(v - (peak - 20 * np.log10(np.sqrt(2)))) < 1e-9

@@ -8,6 +8,7 @@ the validation, the CLI exit codes and the advise fix.
 
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 
@@ -268,6 +269,45 @@ def test_an_unknown_highpass_key_is_rejected(tmp_path):
     hp = {"fc_hz": 40, "order": 4, "type": "butterworth", "fc": 60}
     with pytest.raises(ConfigError, match=r"unknown key 'simulation\.highpass\.fc'"):
         config.load(_copy_def(tmp_path, _set("simulation.highpass", hp)))
+
+
+# ------------------------------------------------- the solid angle (HORN-262)
+def test_half_space_is_the_legacy_spelling_of_the_solid_angle(tmp_path):
+    """true -> 2 pi (half space), false -> 4 pi (free space); old files keep working."""
+    for index, (value, angle) in enumerate(((True, 2.0 * math.pi), (False, 4.0 * math.pi))):
+        path = _copy_def(tmp_path / f"case{index}", _set("simulation.half_space", value))
+        assert config.load(path).simulation.solid_angle_sr == pytest.approx(angle)
+    shipped = config.load(ROOT / "params" / EXAMPLE)      # no key: half space by default
+    assert shipped.simulation.solid_angle_sr == pytest.approx(2.0 * math.pi)
+    assert shipped.simulation.opening == pytest.approx(2.0)
+
+
+def test_a_definition_gives_half_space_or_the_solid_angle_not_both(tmp_path):
+    def edit(raw):
+        raw["simulation"]["half_space"] = True
+        raw["simulation"]["solid_angle_sr"] = 6.2831853
+
+    with pytest.raises(ConfigError, match="half_space.*legacy spelling.*solid_angle_sr"):
+        config.load(_copy_def(tmp_path, edit))
+
+
+def test_the_solid_angle_is_checked_for_range(tmp_path):
+    with pytest.raises(ConfigError, match=r"solid_angle_sr.*must be > 0"):
+        config.load(_copy_def(tmp_path / "zero", _set("simulation.solid_angle_sr", 0.0)))
+    with pytest.raises(ConfigError, match=r"<= 4 pi"):
+        config.load(_copy_def(tmp_path / "over", _set("simulation.solid_angle_sr", 13.0)))
+
+
+def test_a_sphere_termination_defaults_to_free_space(tmp_path):
+    path = _copy_def(tmp_path, _set("simulation.mouth_termination", "sphere"))
+    assert config.load(path).simulation.solid_angle_sr == pytest.approx(4.0 * math.pi)
+
+
+def test_a_solid_angle_of_pi_is_the_quarter_space(tmp_path):
+    path = _copy_def(tmp_path, _set("simulation.solid_angle_sr", 3.141592653589793))
+    sim = config.load(path).simulation
+    assert sim.opening == pytest.approx(1.0)
+    assert sim.solid_angle_sr == pytest.approx(math.pi)
 
 
 if __name__ == "__main__":

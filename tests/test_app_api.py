@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import math
 import re
 import shutil
 import sys
@@ -167,8 +168,29 @@ def test_freeze_writes_a_definition_the_pipeline_can_load(project):
     assert params.horn.length == pytest.approx(1.500)  # the depth budget, from _size_horn
     assert out["limits"]["max_outside_depth_mm"] == pytest.approx(1500.0)
     assert params.driver.Xmax == pytest.approx(0.01135)
-    assert params.simulation.half_space is True       # boundary = corner
+    # boundary = corner: a floor and two walls, the eighth space (pi/2 sr)
+    assert params.simulation.solid_angle_sr == pytest.approx(math.pi / 2)
+    assert params.simulation.opening == pytest.approx(0.5)
     assert "jbl_1200b" in out["applied"]["driver.file"]
+
+
+def test_the_boundary_answer_is_a_solid_angle(project):
+    """free 4 pi, floor 2 pi, wall pi, corner pi/2: the planes around the mouth."""
+    from hornflow import config
+
+    proj, _ = project
+    s = _store(project)
+    for answer, angle in (("free", 4.0 * math.pi), ("floor", 2.0 * math.pi),
+                          ("wall", math.pi), ("corner", math.pi / 2.0)):
+        out = s.freeze({**ANSWERS, "boundary": answer})
+        assert out["ok"] is True, (answer, out)
+        gen = yaml.safe_load((proj / out["definition"]).read_text(encoding="utf-8"))
+        assert gen["simulation"]["solid_angle_sr"] == pytest.approx(angle), answer
+        assert out["applied"]["simulation.solid_angle_sr.from_boundary"] == answer
+        assert "half_space" not in gen["simulation"]
+    params = config.load(proj / out["definition"])          # the corner, last above
+    assert params.simulation.opening == pytest.approx(0.5)
+    assert params.simulation.solid_angle_sr == pytest.approx(math.pi / 2)
 
 
 def test_freeze_records_revision_hash_and_what_it_applied(project):

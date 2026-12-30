@@ -21,13 +21,15 @@ FIRST_RUN_QUESTIONS = (
         "id": "Q-PRJ-01",
         "prompt": "What is this for, and where will it stand?",
         "wave": "A", "required": True,
-        "why": "The boundary condition changes mouth loading and the whole "
-               "path-length budget; it is the most common reason a design works "
-               "but not in situ.",
+        "why": "The boundary condition is the solid angle the mouth radiates into: "
+               "free = in the open (4 pi); floor = on the floor (2 pi, half space); "
+               "wall = on the floor against one wall (pi, quarter space); corner = "
+               "on the floor in two walls' corner (pi/2, eighth space). It changes "
+               "mouth loading and the whole path-length budget.",
         "fields": (
             {"name": "deployment", "type": "text", "unit": "", "enum": None, "path": None},
             {"name": "boundary", "type": "enum", "unit": "",
-             "enum": ["free", "wall", "corner"], "path": None},
+             "enum": ["free", "floor", "wall", "corner"], "path": None},
             {"name": "operating_orientation", "type": "enum", "unit": "",
              "enum": ["upright", "on_side", "inverted"], "path": None},
             {"name": "transport_orientation", "type": "enum", "unit": "",
@@ -172,6 +174,10 @@ OPTIONAL_FIELDS = frozenset({"transport_orientation", "max_external_volume_m3",
 
 FIELD_HELP = {
     "deployment": "One line, e.g. 'club subwoofer in a corner'.",
+    "boundary": "The planes around the mouth: free is in the open (4 pi); floor "
+                "is standing on the floor (2 pi, half space); wall is on the floor "
+                "against one wall (pi, quarter space); corner is on the floor in "
+                "two walls' corner (pi/2, eighth space).",
     "data_source": "Measured beats datasheet beats estimated. It sets the "
                    "confidence of every downstream number.",
     "ts_fs_hz": "The six T/S numbers are the driver model. Fill all six for a "

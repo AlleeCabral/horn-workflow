@@ -437,17 +437,32 @@ def _render_sections(ctx: dict) -> str:
     return "\n".join(L)
 
 
+def _radiation_words(opening: float) -> str:
+    """The Stage 1 radiation condition in words, from the solid angle / pi."""
+    if opening >= 4.0:
+        return "free space (no ground, 4 pi)."
+    if opening == 2.0:
+        return ("ground placement approximated as half space (piston in an "
+                "infinite baffle, pressure doubled).")
+    if opening == 1.0:
+        return "quarter space (a floor and one wall, pressure four times free space)."
+    if opening == 0.5:
+        return ("eighth space (a floor and two walls, a corner, pressure eight "
+                "times free space).")
+    return f"solid angle {opening:g} pi."
+
+
 def _radiation_lines(ctx: dict) -> list:
     """How the mouth radiates: the Stage 1 model text, then the 3.8 cases.
 
     Stage 1 keeps the half-space approximation (D7); the 3-D cases are the
     evidence about it, and they carry the badge the oracle record gives them.
+    The solid angle a definition carries is printed as the space it names: free
+    space, half space, quarter space or eighth space.
     """
     sim = getattr(ctx.get("params"), "simulation", None)
-    half = bool(getattr(sim, "half_space", True))
-    lines = [("* Stage 1 radiation condition: ground placement approximated as half "
-              "space (piston in an infinite baffle, pressure doubled).") if half else
-             "* Stage 1 radiation condition: free space (no ground, 4 pi)."]
+    opening = float(getattr(sim, "opening", 2.0) or 2.0)
+    lines = [f"* Stage 1 radiation condition: {_radiation_words(opening)}"]
     validation = ctx.get("validation") or {}
     three_d = validation.get("three_d") or {}
     comparison = three_d.get("comparison") or {}

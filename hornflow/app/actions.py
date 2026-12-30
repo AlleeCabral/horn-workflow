@@ -912,9 +912,11 @@ class AppActions:
         model_distance = float(curves.get("distance_m")
                                or params.simulation.observation_distance)
         free = response.simulate(replace(
-            params, simulation=replace(params.simulation, half_space=False)))
+            params, simulation=replace(params.simulation,
+                                       solid_angle_sr=4.0 * math.pi)))
         ground = response.simulate(replace(
-            params, simulation=replace(params.simulation, half_space=True)))
+            params, simulation=replace(params.simulation,
+                                       solid_angle_sr=2.0 * math.pi)))
         model_curves = {
             "free": {"f_hz": free.f, "spl_db": free.spl},
             "ground": {"f_hz": ground.f, "spl_db": ground.spl},

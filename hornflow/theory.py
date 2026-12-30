@@ -600,36 +600,54 @@ def intercept_frequency(mouth_size_mm: float, coverage_deg: float) -> float:
     return 25.0e6 / (mouth_size_mm * coverage_deg)
 
 
-def piston_q(ka, half_space: bool = True) -> np.ndarray:
-    """Directivity factor of a piston (mouth radiation).
+def piston_q(ka, opening: float = 2.0) -> np.ndarray:
+    """Directivity factor of a piston radiating into a solid angle.
 
-    In an infinite baffle (``half_space=True``): Q = (ka)^2 / (1 - J1(2ka)/ka),
-    so Q -> 2 for ka -> 0 (half space) and Q ~ (ka)^2 for large ka (see the DI
-    discussion in Part 2).
+    ``opening`` is the solid angle in units of pi: 2 = half space (a piston in
+    an infinite baffle), 4 = free space, 1 = quarter space (floor and one
+    wall), 0.5 = eighth space (a corner).  The low-ka limit is Q = 4/opening.
 
-    In free space (``half_space=False``) there is no baffle, so the
-    low-frequency limit is omnidirectional: Q -> 1 (DI 0 dB).  The baffled
-    formula clamped to Q >= 1 answered 3 dB here, which is the error the audit
-    calls P4.  There is no closed form for the unbaffled piston across ka, so
-    this is a screening approximation: ``Q = 1 + (Qb(1) - 1) * (ka)^2`` for
-    ``ka < 1``, where ``Qb(1)`` is the baffled value at ``ka = 1``.  It reaches
-    the free-space limit at low ka and meets the baffled curve exactly at
-    ``ka = 1``, where the baffled expression takes over, so the DI has no step
-    there (``Q = 1 + (ka)^2`` met it 0.73 dB low).  Source for the limits:
-    Beranek, Acoustics (1954), ch. 4, piston radiation; cf. the DI discussion
-    in Part 2.  ANALYTICAL_ESTIMATE, not a BEM replacement.
+    Half space: Q = (ka)^2 / (1 - J1(2ka)/ka), so Q -> 2 for ka -> 0 and
+    Q ~ (ka)^2 for large ka (see the DI discussion in Part 2).
+
+    Free space: there is no baffle, so the low-frequency limit is
+    omnidirectional: Q -> 1 (DI 0 dB).  The baffled formula clamped to Q >= 1
+    answered 3 dB here, which is the error the audit calls P4.  There is no
+    closed form for the unbaffled piston across ka, so this is a screening
+    approximation: ``Q = 1 + (Qb(1) - 1) * (ka)^2`` for ``ka < 1``, where
+    ``Qb(1)`` is the baffled value at ``ka = 1``.  It reaches the free-space
+    limit at low ka and meets the baffled curve exactly at ``ka = 1``, where the
+    baffled expression takes over, so the DI has no step there (``Q = 1 + (ka)^2``
+    met it 0.73 dB low).  Source for the limits: Beranek, Acoustics (1954),
+    ch. 4, piston radiation; cf. the DI discussion in Part 2.  ANALYTICAL_ESTIMATE,
+    not a BEM replacement.
+
+    A tighter space (opening < 2) scales the baffled curve by 2/opening: the
+    wall bounds the wave further, so the piston's power is squeezed into a
+    quarter (Q -> 4, DI 6 dB) or an eighth (Q -> 8, DI 9 dB) of the half-space.
+    A solid angle between the two anchors (2 < opening < 4) blends the two
+    curves; the four multiples of pi/2 are the ones the brief writes.
     """
+    opening = float(opening)
+    if not opening > 0.0:
+        raise ValueError("piston opening must be > 0 (solid angle / pi)")
     ka = np.atleast_1d(np.asarray(ka, dtype=float))
     safe = np.maximum(ka, 1e-12)
     zr = 1.0 - special.j1(2.0 * safe) / safe
     baffled = np.maximum(safe ** 2 / np.maximum(zr, 1e-12), 2.0)
-    if half_space:
+    if opening == 2.0:
         return baffled
+    if opening < 2.0:
+        return baffled * (2.0 / opening)
     qb1 = max(1.0 / (1.0 - float(special.j1(2.0))), 2.0)   # baffled Q at ka = 1
     free = 1.0 + (qb1 - 1.0) * safe ** 2
-    return np.where(safe < 1.0, free, baffled)
+    free_curve = np.where(safe < 1.0, free, baffled)
+    if opening >= 4.0:
+        return free_curve
+    t = (opening - 2.0) / 2.0
+    return baffled + (free_curve - baffled) * t
 
 
-def piston_di(ka, half_space: bool = True) -> np.ndarray:
+def piston_di(ka, opening: float = 2.0) -> np.ndarray:
     """Directivity index [dB] of the mouth radiation."""
-    return 10.0 * np.log10(piston_q(ka, half_space))
+    return 10.0 * np.log10(piston_q(ka, opening))

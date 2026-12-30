@@ -45,7 +45,7 @@ class WebsterRadiation:
 
     def __init__(self, design, *, c: float = 343.0, rho: float = 1.205,
                  termination: str = "piston_infinite_baffle", segments: int = 200,
-                 observation_distance: float = 1.0, half_space: bool = True,
+                 observation_distance: float = 1.0, opening: float = 2.0,
                  mouth=None) -> None:
         self.design = design
         self.c = float(c)
@@ -53,7 +53,9 @@ class WebsterRadiation:
         self.termination = str(termination)
         self.segments = int(segments)
         self.observation_distance = float(observation_distance)
-        self.half_space = bool(half_space)
+        # the solid angle in units of pi: 2 half space (a floor), 4 free space,
+        # 1 quarter space, 0.5 eighth space (a corner)
+        self.opening = float(opening)
         self.mouth = (np.array([0.0, 0.0, float(design.length)]) if mouth is None
                       else np.asarray(mouth, dtype=float))
 
@@ -65,7 +67,7 @@ class WebsterRadiation:
         f = np.asarray(f, dtype=float)
         k = theory.k_of(f, self.c)
         w = 2.0 * math.pi * f
-        opening = 2.0 if self.half_space else 4.0
+        opening = self.opening
         if points is None:
             r = self.observation_distance
             return (1j * w * self.rho * np.exp(-1j * k * r)) / (opening * math.pi * r)
