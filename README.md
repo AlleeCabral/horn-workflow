@@ -43,6 +43,17 @@ Use the run picker to reopen it, and Diary to compare two saved runs. Level and
 travel curves show their drive conditions; an incompatible frequency grid is not
 overlaid. These previews are models, not measurements or 3-D validation.
 
+The **Tutorial** button in the header (or `?tour=1` on the address) walks a fresh
+project from an empty brief to the comparison in eighteen numbered steps. It
+fills the brief for a speaker that is not in the driver library (a B&C 18TBW100
+from its data sheet), freezes it, runs the horn, tunes a second cut-off on the
+Bench and saves it as its own run, opens the Diary comparison, and ends at the
+Sound tab's 3-D check. Each step rings the control it is about and does what its
+text says when you press Next. The 3-D step starts the shipped HORN example
+(`params/horn_jbl_1200b.yaml`) because the 3-D check in CI can only build a
+design that is committed in the repository, and a brief-frozen horn lives in
+`.hornflow/`.
+
 Run a design from the command line with
 `python3 run_pipeline.py params/horn_jbl_1200b.yaml --out runs`, and check the
 repository with `tools/check.sh`. The `hornflow.cli` commands are the same work,

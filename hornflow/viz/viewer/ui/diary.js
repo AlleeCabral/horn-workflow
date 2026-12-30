@@ -243,6 +243,7 @@
   function compareTable(compare) {
     if (!compare) { return null; }
     var box = tableCard('Designs side by side');
+    box.setAttribute('data-compare', 'card');
     if (!compare.rows) {
       box.appendChild(el('p', { class: 'note muted',
         text: compare.reason || 'no comparison' }));
